@@ -391,6 +391,7 @@ def _compile(
     graphfile: str,
     upgrade: bool,
     simplified: bool,
+    mockcreds: bool = False,
 ) -> Dict[str, Any]:
     """Run preflight plus the full parse/enrich pipeline.
 
@@ -417,6 +418,7 @@ def _compile(
             planfile,
             graphfile,
             upgrade,
+            mockcreds=mockcreds,
         )
     finally:
         # For a real Terraform source, tfwrapper.tf_initplan() ends with
@@ -470,6 +472,7 @@ def run_architecture_graph(
     graphfile: str = "",
     upgrade: bool = False,
     simplified: bool = False,
+    mockcreds: bool = False,
     services_only: bool = False,
 ) -> Dict[str, Any]:
     """Build the architecture graph for a Terraform source.
@@ -492,6 +495,7 @@ def run_architecture_graph(
             graphfile,
             upgrade,
             simplified,
+            mockcreds=mockcreds,
         )
         graphdict = tfdata.get("graphdict", {})
         provider = _provider_of(tfdata)
@@ -765,6 +769,7 @@ def run_diagram(
     graphfile: str = "",
     upgrade: bool = False,
     simplified: bool = False,
+    mockcreds: bool = False,
     format: str = "png",
     outfile: str = "architecture",
     use_tf_names: bool = False,
@@ -822,6 +827,7 @@ def run_diagram(
             graphfile,
             upgrade,
             simplified,
+            mockcreds=mockcreds,
         )
         provider = _provider_of(tfdata)
 
@@ -903,6 +909,7 @@ def run_interactive_html(
     graphfile: str = "",
     upgrade: bool = False,
     simplified: bool = False,
+    mockcreds: bool = False,
     outfile: str = "architecture",
     use_tf_names: bool = False,
     use_resource_names: bool = False,
@@ -938,6 +945,7 @@ def run_interactive_html(
             graphfile,
             upgrade,
             simplified,
+            mockcreds=mockcreds,
         )
         provider = _provider_of(tfdata)
 

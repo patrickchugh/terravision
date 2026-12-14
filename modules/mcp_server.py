@@ -191,6 +191,16 @@ _GraphfileArg = Annotated[
 _UpgradeArg = Annotated[
     bool, Field(description="Run `terraform init -upgrade` to refresh modules.")
 ]
+_MockcredsArg = Annotated[
+    bool,
+    Field(
+        description="Plan AWS or Google Cloud Terraform with placeholder "
+        "credentials, for a sandbox with no cloud access. Also tried "
+        "automatically when a plan fails for lack of credentials. Data "
+        "sources that look up existing resources still need real "
+        "credentials; Azure always needs a login."
+    ),
+]
 _SimplifiedArg = Annotated[
     bool,
     Field(
@@ -380,6 +390,7 @@ def build_server() -> MCPServer:
         upgrade: Annotated[
             bool, Field(description="Run `terraform init -upgrade` to refresh modules.")
         ] = False,
+        mockcreds: _MockcredsArg = False,
         simplified: Annotated[
             bool,
             Field(description="Show only services, omitting networking containers."),
@@ -423,8 +434,13 @@ def build_server() -> MCPServer:
         Uses the official AWS, Azure and GCP icon sets. Because the diagram is
         derived from `terraform plan`, it reflects what the code actually
         deploys rather than an approximation. Runs `terraform init` and
-        `terraform plan` (cloud credentials needed) unless planfile and
-        graphfile are given, so a first call can take minutes.
+        `terraform plan` unless planfile and graphfile are given, so a first
+        call can take minutes. Any environment can be drawn from its
+        variables file (varfile) without access to its account, except code
+        that looks things up while planning (data sources reading existing
+        resources, terraform_remote_state, assume_role). For AWS and Google
+        Cloud, a plan with no usable credentials is retried with placeholder
+        ones (mockcreds=true forces this); Azure needs a login.
 
         Returns {"path", "format", "provider", "title", "files"}, plus a
         preview image. "files" holds the PNG, SVG, draw.io file and the
@@ -444,6 +460,7 @@ def build_server() -> MCPServer:
                     graphfile=graphfile,
                     upgrade=upgrade,
                     simplified=simplified,
+                    mockcreds=mockcreds,
                     use_tf_names=use_tf_names,
                     use_resource_names=use_resource_names,
                     fontsize=fontsize,
@@ -478,6 +495,7 @@ def build_server() -> MCPServer:
         graphfile: _GraphfileArg = "",
         upgrade: _UpgradeArg = False,
         simplified: _SimplifiedArg = False,
+        mockcreds: _MockcredsArg = False,
         services_only: Annotated[
             bool,
             Field(
@@ -510,6 +528,7 @@ def build_server() -> MCPServer:
                 graphfile=graphfile,
                 upgrade=upgrade,
                 simplified=simplified,
+                mockcreds=mockcreds,
                 services_only=services_only,
             )
 
@@ -527,6 +546,7 @@ def build_server() -> MCPServer:
         graphfile: _GraphfileArg = "",
         upgrade: _UpgradeArg = False,
         simplified: _SimplifiedArg = False,
+        mockcreds: _MockcredsArg = False,
         use_tf_names: _UseTfNamesArg = False,
         use_resource_names: _UseResourceNamesArg = False,
         fontsize: Annotated[Optional[int], Field(description=_FONTSIZE_DOC)] = None,
@@ -579,6 +599,7 @@ def build_server() -> MCPServer:
                 graphfile=graphfile,
                 upgrade=upgrade,
                 simplified=simplified,
+                mockcreds=mockcreds,
                 use_tf_names=use_tf_names,
                 use_resource_names=use_resource_names,
                 fontsize=fontsize,
