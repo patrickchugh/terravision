@@ -405,6 +405,13 @@ RESOURCE_HANDLER_CONFIGS = {
         # TEMPORARILY COMMENTED OUT FOR FUTURE IMPLEMENTATION
         # "additional_handler_function": "aws_handle_firehose",
     },
+    "aws_bedrockagentcore_gateway_target": {
+        "description": "Pure Function: Draw a gateway target that calls a Lambda as gateway -> function; other targets stay as nodes from their gateway",
+        # Custom function: the target is linked from both ends in Terraform,
+        # and a literal lambda_arn needs matching by function name, which no
+        # transformer does
+        "additional_handler_function": "aws_handle_agentcore_gateway_targets",
+    },
     "aws_lambda_event_source_mapping": {
         "description": "Pure Function: Create direct connections from event sources (SQS, Kinesis, DynamoDB) to Lambda functions",
         # Creates transitive links and removes intermediary mapping node
@@ -428,6 +435,19 @@ RESOURCE_HANDLER_CONFIGS = {
                         "aws_secretsmanager",
                     ],
                     "group_name": "aws_group.shared_services",
+                },
+            },
+            {
+                # The agent's AgentCore parts in one box, so they read as one
+                # system. Parts already in a network box (a VPC-mode code
+                # interpreter in its subnet) stay there.
+                "operation": "group_shared_services",
+                "params": {
+                    "service_patterns": ["aws_bedrockagentcore_"],
+                    "group_name": "aws_group.bedrock_agentcore",
+                    "always_include": "",
+                    "skip_contained": True,
+                    "minimum": 2,
                 },
             },
             {

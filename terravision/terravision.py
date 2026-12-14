@@ -5,6 +5,7 @@ import sys
 import traceback
 import click
 
+import modules.agentcore_project as agentcore_project
 import modules.annotations as annotations
 import modules.drawing as drawing
 import modules.graphmaker as graphmaker
@@ -163,6 +164,7 @@ def _enrich_graph_data(
         resource_handlers.handle_special_cases,
         graphmaker.inject_data_source_nodes,
         graphmaker.add_relations,
+        agentcore_project.inject_agentcore_project,
         graphmaker.consolidate_nodes,
         annotations.add_annotations,
         graphmaker.detect_and_set_counts,

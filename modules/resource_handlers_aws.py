@@ -854,6 +854,64 @@ def aws_handle_ecs(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     return tfdata
 
 
+_LAMBDA_ARN = re.compile(r"arn:aws[a-z-]*:lambda:[^:]+:[^:]+:function:([A-Za-z0-9_-]+)")
+
+
+def aws_handle_agentcore_gateway_targets(tfdata: Dict[str, Any]) -> Dict[str, Any]:
+    """Draw an AgentCore gateway target that calls a Lambda as gateway -> function.
+
+    Pure Function: a target references both its gateway and its function, so
+    Terraform links both of them to the target and nothing links the gateway
+    to the tool it calls. Without this the diagram shows a target icon per
+    tool between two arrows pointing at it, which reads as backwards. The
+    function is found from the graph, or by name from the target's
+    ``lambda_arn`` when that is a literal ARN rather than a reference.
+    Targets that are not Lambdas (connectors, OpenAPI, MCP servers) stay as
+    nodes, linked from their gateway.
+    """
+    graph = tfdata["graphdict"]
+    metadata = tfdata.get("original_metadata") or tfdata.get("meta_data") or {}
+
+    def kind(node: str) -> str:
+        return helpers.get_no_module_name(node).split(".")[0]
+
+    functions_by_name = {}
+    for node in graph:
+        if kind(node) == "aws_lambda_function":
+            name = (metadata.get(node) or {}).get("function_name")
+            if isinstance(name, str):
+                functions_by_name[name] = node
+
+    for target in [
+        n for n in graph if kind(n) == "aws_bedrockagentcore_gateway_target"
+    ]:
+        linked = set(graph.get(target, [])) | {
+            n for n, links in graph.items() if target in links
+        }
+        gateways = sorted(
+            n for n in linked if kind(n) == "aws_bedrockagentcore_gateway"
+        )
+        functions = sorted(n for n in linked if kind(n) == "aws_lambda_function")
+        if not functions:
+            names = _LAMBDA_ARN.findall(str(metadata.get(target, "")))
+            functions = sorted(
+                {functions_by_name[n] for n in names if n in functions_by_name}
+            )
+        if not functions:
+            # Not a Lambda tool: keep the target, drawn from its gateway
+            for gateway in gateways:
+                helpers.safe_remove_connection(tfdata, target, gateway)
+                if target not in graph[gateway]:
+                    graph[gateway].append(target)
+            continue
+        for gateway in gateways:
+            for function in functions:
+                if function not in graph[gateway]:
+                    graph[gateway].append(function)
+        helpers.delete_node(tfdata, target, delete_meta_data=True)
+    return tfdata
+
+
 def aws_handle_lambda_event_source_mapping(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Handle Lambda event source mappings by creating direct event source → Lambda connections.
 

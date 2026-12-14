@@ -527,6 +527,23 @@ For large infrastructures, generate high-level overview:
 terravision draw --source ./path-to-your-terraform --simplified --outfile overview
 ```
 
+### Amazon Bedrock AgentCore
+
+AgentCore parts in Terraform (`aws_bedrockagentcore_*`) are drawn as one agent system in a "Bedrock AgentCore" box: the runtime points at the gateway, memory, code interpreter, browser and data it uses, and the gateway points at each Lambda tool directly. Configuration-only parts (a runtime's endpoint, a memory's strategy, gateway rules, the token vault's key setting) are not drawn separately.
+
+Many projects deploy the agent itself (runtimes, gateway, memory) with the AgentCore CLI and keep everything else in Terraform. TerraVision then reads the CLI's `agentcore/agentcore.json` (or `agentcore.json`), found in the source folder or a folder above it up to the repository root, and adds its runtimes, memories, gateways, gateway targets, credential providers and policy engines, linked to the Terraform resources they use:
+
+| Link | Found from |
+|------|------------|
+| Runtime → role | `executionRoleArn` |
+| Runtime → table, topic, queue, bucket or function | an environment variable holding its name or ARN |
+| Runtime → gateway, memory | a gateway URL or memory ID in an environment variable |
+| Runtime → Cognito user pool | a Cognito JWT authorizer, when the plan has one user pool |
+| Gateway → Lambda tool | the target's `lambdaArn` |
+| Gateway target → credential provider | the target's `outboundAuth` |
+
+Environment variable values are only matched against the plan, never copied into the diagram. Set `TV_AGENTCORE` to a path to use another file, or to `off` to leave the agent layer out.
+
 ### AI-Powered Annotations
 
 When you pass `--ai-annotate <backend>`, TerraVision uses an LLM to generate a `terravision.ai.yml` annotation file containing AI-suggested edge labels, titles, external actors, and flow sequences. The deterministic graph is never modified by the AI — all suggestions are written to the annotation file and merged with any existing `terravision.yml` at render time.

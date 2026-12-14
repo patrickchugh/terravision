@@ -472,6 +472,8 @@ def group_shared_services(
     service_patterns: List[str],
     group_name: str = "aws_group.shared_services",
     always_include: str = "aws_iam_group.of_services",
+    skip_contained: bool = False,
+    minimum: int = 1,
 ) -> Dict[str, Any]:
     """Group shared services into a shared services group.
 
@@ -482,6 +484,9 @@ def group_shared_services(
         always_include: Node added to the group whether or not it exists in the
             plan. Defaults to the AWS IAM node the AWS handlers expect; other
             providers pass "" so an AWS node does not appear on their diagrams.
+        skip_contained: Leave out resources already drawn inside another box
+            (a subnet, security group or VPC), so no node sits in two boxes.
+        minimum: Fewest matches worth a box; below it nothing is grouped.
 
     Returns:
         Updated tfdata with shared services grouped
@@ -489,6 +494,15 @@ def group_shared_services(
     # A resource the user already put in a group of this kind (a logical
     # group from terravision.yml) stays there: user groups take precedence
     grouped = _in_other_groups_of_type(tfdata, group_name)
+    if skip_contained:
+        box_types = set(_group_node_types(tfdata))
+        grouped |= {
+            child
+            for parent, children in tfdata["graphdict"].items()
+            if parent != group_name
+            and helpers.get_no_module_name(parent).split(".")[0] in box_types
+            for child in children
+        }
     matches = [
         node
         for node in sorted(tfdata["graphdict"].keys())
@@ -496,6 +510,8 @@ def group_shared_services(
     ]
     # An empty box is worse than no box, and creating one unconditionally puts
     # a stray node in every diagram whether or not it has shared services
+    if len(matches) < minimum and not always_include:
+        return tfdata
     if not matches and not always_include:
         return tfdata
 
