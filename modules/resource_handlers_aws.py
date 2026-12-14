@@ -1808,6 +1808,8 @@ def match_resources(tfdata: Dict[str, Any]) -> Dict[str, Any]:
 
     # Match security groups to subnets by suffix
     tfdata["graphdict"] = match_sg_to_subnets(tfdata["graphdict"])
+    # Keyed (for_each) subnets that share a copy number get one copy each
+    _spread_copies_over_keyed_subnets(tfdata["graphdict"])
     # Link EC2 instances to IAM roles
     tfdata["graphdict"] = link_ec2_to_iam_roles(tfdata["graphdict"])
     # Split NAT gateways per subnet
@@ -2855,6 +2857,37 @@ def link_sqs_queue_policy(terraform_data: Dict[str, List[str]]) -> Dict[str, Lis
                 if sqs_queue not in result[resource]:
                     result[resource].append(sqs_queue)
     return result
+
+
+def _spread_copies_over_keyed_subnets(graph: Dict[str, List[str]]) -> None:
+    """Give each subnet of a for_each set its own numbered copy.
+
+    Subnets made with for_each are numbered by key, so each comes out as
+    copy ``~1`` (``aws_subnet.app["az1"]~1``, ``aws_subnet.app["az2"]~1``).
+    A resource placed in all of them is split into copies ``~1``, ``~2``,
+    but matching by copy number then put copy 1 in every subnet, and the
+    zone boxes nested inside each other (issue #313). Here the subnets of
+    one set are taken in order and the n-th gets copy ``~n`` of each
+    numbered resource it holds, when that copy exists.
+    """
+    sets: Dict[str, List[str]] = {}
+    for node in graph:
+        match = re.match(r'^(.*aws_subnet\.[^.\[]+)\["[^"]*"\]~(\d+)$', node)
+        if match:
+            sets.setdefault(match.group(1), []).append(node)
+    for subnets in sets.values():
+        numbers = [s.rsplit("~", 1)[1] for s in subnets]
+        if len(subnets) < 2 or len(set(numbers)) == len(numbers):
+            continue
+        for position, subnet in enumerate(sorted(subnets), start=1):
+            children = []
+            for child in graph[subnet]:
+                base = re.match(r"^(.*)~\d+$", child)
+                if base and f"{base.group(1)}~{position}" in graph:
+                    child = f"{base.group(1)}~{position}"
+                if child not in children:
+                    children.append(child)
+            graph[subnet] = children
 
 
 def match_sg_to_subnets(terraform_data: Dict[str, List[str]]) -> Dict[str, List[str]]:

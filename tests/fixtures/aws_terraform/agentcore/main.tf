@@ -260,3 +260,11 @@ resource "aws_s3vectors_index" "documents" {
   dimension          = 1024
   distance_metric    = "cosine"
 }
+
+module "sandbox" {
+  source = "./modules/sandbox"
+  zones = {
+    "euw1-az1" = "10.77.0.0/26"
+    "euw1-az2" = "10.77.0.64/26"
+  }
+}
