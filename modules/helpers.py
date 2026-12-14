@@ -1562,6 +1562,25 @@ def is_bundled_image(path: str) -> bool:
     return resolved.is_file() and resolved.is_relative_to(_IMAGE_ROOT)
 
 
+def load_hcl(handle) -> Dict[str, Any]:
+    """Parse HCL with python-hcl2, in the shape TerraVision reads.
+
+    python-hcl2 8 keeps string quotes, marks blocks and keeps comments by
+    default; these options give the 4.x shape (issue #271). One difference
+    remains: an expression holding an object, such as jsonencode({...}),
+    comes back as its HCL text rather than a Python-style dict.
+    """
+    import hcl2
+
+    options = hcl2.SerializationOptions(
+        strip_string_quotes=True,
+        explicit_blocks=False,
+        with_comments=False,
+        preserve_heredocs=False,
+    )
+    return hcl2.load(handle, serialization_options=options)
+
+
 SIMPLIFY_TIP_OVER = 60
 
 

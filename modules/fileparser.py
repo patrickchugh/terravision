@@ -15,8 +15,8 @@ from sys import exit
 from typing import Dict, List, Tuple, Any, Optional
 
 import click
+import modules.helpers as helpers
 import yaml
-import hcl2
 
 import modules.gitlibs as gitlibs
 
@@ -403,12 +403,12 @@ def iterative_parse(
 
         # Attempt to parse HCL2 content
         try:
-            hcl_dict[filename] = hcl2.load(io.StringIO(raw_content))
+            hcl_dict[filename] = helpers.load_hcl(io.StringIO(raw_content))
         except Exception:
             # Retry with preprocessed content to fix known parser limitations
             try:
                 preprocessed = _preprocess_hcl(raw_content)
-                hcl_dict[filename] = hcl2.load(io.StringIO(preprocessed))
+                hcl_dict[filename] = helpers.load_hcl(io.StringIO(preprocessed))
             except Exception as error:
                 click.echo(
                     click.style(
@@ -499,7 +499,7 @@ def load_varfile_values(varfile_list: List[str]) -> Dict[str, Any]:
     for varfile in varfile_list:
         try:
             with click.open_file(varfile, encoding="utf8", mode="r") as f:
-                variable_values = hcl2.load(f)
+                variable_values = helpers.load_hcl(f)
         except Exception as exc:
             click.echo(
                 click.style(
