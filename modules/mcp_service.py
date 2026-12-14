@@ -909,6 +909,7 @@ def run_interactive_html(
     fontsize: Optional[int] = None,
     iconsize: Optional[int] = None,
     title: Optional[str] = None,
+    statefile: str = "",
 ) -> Dict[str, Any]:
     """Render a self-contained interactive HTML diagram.
 
@@ -947,6 +948,15 @@ def run_interactive_html(
         if title:
             tfdata.setdefault("annotations", {})["title"] = title
 
+        messages: List[str] = []
+        if statefile:
+            import modules.state_reader as state_reader
+
+            try:
+                messages = state_reader.attach_state(tfdata, statefile)
+            except state_reader.StateError as e:
+                raise McpServiceError(str(e)) from e
+
         final_name = _provider_suffixed(name, tfdata)
         html_renderer.render_html(tfdata, False, final_name, source)
 
@@ -957,7 +967,10 @@ def run_interactive_html(
                 "not found. See the server log on stderr."
             )
 
-        return {"path": str(produced), "provider": provider}
+        result: Dict[str, Any] = {"path": str(produced), "provider": provider}
+        if messages:
+            result["messages"] = messages
+        return result
 
 
 def run_render_graph(

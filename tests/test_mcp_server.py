@@ -124,6 +124,7 @@ def test_server_advertises_name_and_instructions(server):
                 "iconsize",
                 "title",
                 "upgrade",
+                "statefile",
             },
         ),
     ],

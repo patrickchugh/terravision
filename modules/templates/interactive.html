@@ -505,10 +505,12 @@
         <div class="panel-tabs">
             <div class="panel-tab active" data-tab="processed">Plan Attributes</div>
             <div class="panel-tab" data-tab="raw">Enriched</div>
+            <div class="panel-tab" data-tab="deployed" id="tab-deployed" style="display:none">Deployed</div>
         </div>
         <div class="panel-body">
             <div class="panel-section active" id="section-processed"></div>
             <div class="panel-section" id="section-raw"></div>
+            <div class="panel-section" id="section-deployed"></div>
         </div>
         <div class="related-section" id="related-section" style="display:none">
             <div id="related-links"></div>
@@ -884,6 +886,7 @@
             var planAttrs = (origMeta && Object.keys(origMeta).length > 0) ? origMeta : meta;
             sectionProcessed.innerHTML = buildAttrTable(planAttrs);
             sectionRaw.innerHTML = buildAttrTable(meta);
+            showDeployed(deployedFor(tfName, origKey));
 
             // Activate first tab
             document.querySelectorAll('.panel-tab').forEach(function(t) { t.classList.remove('active'); });
@@ -1022,6 +1025,7 @@
             var planAttrs = (origMeta && Object.keys(origMeta).length > 0) ? origMeta : meta;
             sectionProcessed.innerHTML = buildAttrTable(planAttrs);
             sectionRaw.innerHTML = buildAttrTable(meta);
+            showDeployed(deployedFor(tfName, tfName));
 
             document.querySelectorAll('.panel-tab').forEach(function(t) { t.classList.remove('active'); });
             document.querySelectorAll('.panel-section').forEach(function(s) { s.classList.remove('active'); });
@@ -1032,6 +1036,27 @@
             buildRelatedLinks(tfName);
 
             removeHighlight();
+        }
+
+        // Deployed values from a state file (visualise --state). A numbered
+        // copy aws_x.y~2 is the state's aws_x.y[1] when Terraform counted it.
+        function deployedFor(tfName, origKey) {
+            var deployed = TERRAVISION_DATA.deployed || {};
+            var base = tfName.split('~')[0];
+            var copy = tfName.indexOf('~') > -1 ? parseInt(tfName.split('~')[1], 10) : 0;
+            var names = [origKey, tfName, base];
+            if (copy) names.push(base + '[' + (copy - 1) + ']');
+            for (var i = 0; i < names.length; i++) {
+                if (names[i] && deployed[names[i]]) return deployed[names[i]];
+            }
+            return null;
+        }
+
+        function showDeployed(values) {
+            var tab = document.getElementById('tab-deployed');
+            var section = document.getElementById('section-deployed');
+            tab.style.display = values ? '' : 'none';
+            section.innerHTML = values ? buildAttrTable(values) : '';
         }
 
         function closePanel() {

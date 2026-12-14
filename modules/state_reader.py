@@ -1,0 +1,194 @@
+"""Read a Terraform state file for the interactive HTML diagram (issue #316).
+
+A plan shows many attributes as "known after apply". A state file holds what
+was actually deployed: ARNs, IDs, endpoints, IP addresses. ``terravision
+visualise --state <file>`` reads one and shows those values in each
+resource's details panel, beside the plan's.
+
+Accepted formats:
+
+- ``terraform show -json`` (or ``terraform show -json <statefile>``): the
+  ``values.root_module`` tree;
+- a raw state file, format version 4, as ``terraform state pull`` prints it
+  or as found in ``terraform.tfstate``.
+
+TerraVision never fetches remote state itself, so it still needs no access to
+a backend or cloud account: the user pulls the state with their own access.
+
+State holds secrets in plain text. Every value Terraform marks sensitive is
+replaced with "(sensitive)", and so is any attribute whose name says it holds
+a secret (password, token, private key...), before anything reaches the page.
+"""
+
+import json
+import re
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Tuple
+
+REDACTED = "(sensitive)"
+
+# Attribute names that hold secrets whether or not the provider marks them
+_SECRET_NAMES = re.compile(
+    r"(password|passwd|secret|token|private_key|api_key|access_key|credential"
+    r"|connection_string|auth_key|master_key|client_secret|sas)",
+    re.IGNORECASE,
+)
+
+
+class StateError(ValueError):
+    """The file is not a Terraform state TerraVision can read."""
+
+
+def load_state(path: str) -> Dict[str, Dict[str, Any]]:
+    """Resource address -> its deployed attributes, secrets redacted."""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as err:
+        raise StateError(f"cannot read state file {path}: {err}") from err
+    if not isinstance(data, dict):
+        raise StateError(f"{path} is not a Terraform state file")
+    if isinstance(data.get("values"), dict) and "root_module" in data["values"]:
+        return dict(_from_show_json(data["values"]["root_module"]))
+    if data.get("version") == 4 and isinstance(data.get("resources"), list):
+        return dict(_from_raw_state(data["resources"]))
+    if "resource_changes" in data or "planned_values" in data:
+        raise StateError(
+            f"{path} is a plan, not a state: pass the output of "
+            "`terraform show -json` without a plan file, or `terraform state pull`"
+        )
+    raise StateError(f"{path} is not a Terraform state file TerraVision can read")
+
+
+def _from_show_json(module: Dict[str, Any]) -> Iterable[Tuple[str, Dict[str, Any]]]:
+    for resource in module.get("resources") or []:
+        if resource.get("mode") != "managed" or "address" not in resource:
+            continue
+        values = resource.get("values") or {}
+        yield resource["address"], _redact(
+            values, resource.get("sensitive_values") or {}
+        )
+    for child in module.get("child_modules") or []:
+        yield from _from_show_json(child)
+
+
+def _from_raw_state(resources: List[Dict[str, Any]]) -> Iterable[Tuple[str, Dict]]:
+    for resource in resources:
+        if resource.get("mode") != "managed":
+            continue
+        base = f"{resource['type']}.{resource['name']}"
+        if resource.get("module"):
+            base = f"{resource['module']}.{base}"
+        for instance in resource.get("instances") or []:
+            key = instance.get("index_key")
+            if isinstance(key, int):
+                address = f"{base}[{key}]"
+            elif isinstance(key, str):
+                address = f'{base}["{key}"]'
+            else:
+                address = base
+            values = instance.get("attributes") or {}
+            yield address, _redact(
+                values, _paths_to_mask(instance.get("sensitive_attributes") or [])
+            )
+
+
+def _paths_to_mask(paths: List[Any]) -> Dict[str, Any]:
+    """Raw state's list of sensitive paths, as a show-json style mask."""
+    mask: Dict[str, Any] = {}
+    for path in paths:
+        steps = path if isinstance(path, list) else [path]
+        node = mask
+        names = [s.get("value") for s in steps if isinstance(s, dict) and "value" in s]
+        if not names:
+            continue
+        for name in names[:-1]:
+            child = node.get(str(name))
+            if not isinstance(child, dict):
+                child = node[str(name)] = {}
+            node = child
+        node[str(names[-1])] = True
+    return mask
+
+
+def _redact(value: Any, mask: Any, key: str = "") -> Any:
+    """``value`` with every sensitive part replaced by REDACTED."""
+    if mask is True or (key and _SECRET_NAMES.search(key) and value not in (None, "")):
+        return REDACTED
+    if isinstance(value, dict):
+        sub = mask if isinstance(mask, dict) else {}
+        return {k: _redact(v, sub.get(k, False), k) for k, v in value.items()}
+    if isinstance(value, list):
+        if isinstance(mask, list):
+            return [
+                _redact(v, mask[i] if i < len(mask) else False, key)
+                for i, v in enumerate(value)
+            ]
+        sub = mask if isinstance(mask, dict) else {}
+        return [_redact(v, sub.get(str(i), False), key) for i, v in enumerate(value)]
+    if isinstance(value, str) and "PRIVATE KEY-----" in value:
+        return REDACTED
+    return value
+
+
+def match_to_diagram(
+    state: Dict[str, Dict[str, Any]], tfdata: Dict[str, Any]
+) -> Tuple[Dict[str, Dict[str, Any]], List[str], List[str]]:
+    """Split the state into what the diagram knows and drift.
+
+    Returns (deployed values by address, addresses only in state, addresses
+    only in the code). Data sources are not compared.
+    """
+    planned = {
+        k
+        for k in (tfdata.get("original_metadata") or {})
+        if not k.startswith("data.") and ".data." not in k
+    }
+    deployed = {k: v for k, v in state.items() if k in planned}
+    only_state = sorted(k for k in state if k not in planned)
+    metadata = tfdata.get("original_metadata") or {}
+    only_code = sorted(
+        k
+        for k in planned
+        if k not in state
+        and _ADDRESS.match(k)
+        and not (metadata.get(k) or {}).get("_agentcore_json")
+    )
+    return deployed, only_state, only_code
+
+
+# A Terraform resource address, not one of TerraVision's own nodes (zones,
+# groups, tv_ pseudo-nodes)
+_ADDRESS = re.compile(
+    r"^(module\.[^.\[]+(\[[^\]]+\])?\.)*(?!tv_|aws_az\.|aws_group\.)"
+    r"[a-z0-9]+_[a-z0-9_]+\.[^.~]+$"
+)
+
+
+def attach_state(tfdata: Dict[str, Any], path: str) -> List[str]:
+    """Add a state file's deployed values to ``tfdata`` for the HTML page.
+
+    Returns the messages to show: how much matched, the drift, and a
+    reminder that the page now holds deployed values.
+    """
+    deployed, only_state, only_code = match_to_diagram(load_state(path), tfdata)
+    tfdata["deployed_state"] = deployed
+    tfdata["state_drift"] = {"only_in_state": only_state, "only_in_code": only_code}
+    messages = [
+        f"State: deployed values for {len(deployed)} resource(s) added to the "
+        "details panel (Deployed tab). Values Terraform marks sensitive, and "
+        "attributes named like secrets, are replaced with (sensitive), but the "
+        "page holds deployed values (ARNs, IDs, endpoints): share it with care."
+    ]
+    if only_state:
+        messages.append(
+            f"In the state but not in the code ({len(only_state)}): "
+            + ", ".join(only_state[:10])
+            + (" ..." if len(only_state) > 10 else "")
+        )
+    if only_code:
+        messages.append(
+            f"In the code but not deployed ({len(only_code)}): "
+            + ", ".join(only_code[:10])
+            + (" ..." if len(only_code) > 10 else "")
+        )
+    return messages
