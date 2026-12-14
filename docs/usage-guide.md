@@ -192,6 +192,7 @@ terravision visualise [OPTIONS]
 | `--planfile` | Pre-generated Terraform plan JSON | None | `--planfile plan.json` |
 | `--graphfile` | Pre-generated Terraform graph DOT | None | `--graphfile graph.dot` |
 | `--engine` | Infra engine binary: `terraform`, `tofu` (OpenTofu), or `auto` (detect) | `auto` | `--engine tofu` |
+| `--state` | Terraform state, to show deployed values in a **Deployed** tab (see below) | None | `--state state.json` |
 | `--debug` | Enable debug output | False | `--debug` |
 
 **Interactive features in the generated HTML:**
@@ -204,6 +205,15 @@ terravision visualise [OPTIONS]
 - **Copy/Expand buttons** on each metadata field for clipboard copy and full-text modal view
 - **Escape key** closes the detail panel
 - **Empty/computed fields** hidden by default with a "Show N fields" toggle
+
+**Deployed values from state.** A plan shows ARNs, IDs and endpoints as "known after apply". Pass a state file and each resource gets a **Deployed** tab with its real values, and TerraVision lists resources that are in the state but not the code, or the reverse:
+
+```bash
+terraform state pull > state.json          # or: terraform show -json > state.json
+terravision visualise --source ./infra --state state.json
+```
+
+TerraVision never fetches state itself: you pull it with your own access. State holds secrets in plain text, so every value Terraform marks sensitive, and any attribute named like a secret (password, token, private key...), is replaced with `(sensitive)` before it reaches the page. The page still holds deployed values, so share it with care. The MCP tool `generate_interactive_html` takes the same file as `statefile`.
 
 **Examples:**
 

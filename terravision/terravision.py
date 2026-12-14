@@ -16,6 +16,7 @@ import modules.tfwrapper as tfwrapper
 import modules.tgwrapper as tgwrapper
 import modules.resource_handlers as resource_handlers
 import modules.llm as llm
+import modules.state_reader as state_reader
 import modules.validators as validators
 import modules.fileparser as fileparser
 from modules.config_loader import load_config
@@ -844,6 +845,13 @@ def graphdata(
     default="",
     help="Diagram title (overrides any title in annotation files)",
 )
+@click.option(
+    "--state",
+    "statefile",
+    default="",
+    type=click.Path(),
+    help="Terraform state (terraform show -json, or terraform state pull) to show deployed values in the details panel; secrets are redacted",
+)
 def visualise(
     debug: bool,
     source: str,
@@ -865,6 +873,7 @@ def visualise(
     fontsize: int,
     iconsize: int,
     title: str,
+    statefile: str,
 ) -> None:
     """Generate interactive HTML architecture diagram"""
     if helpers.is_graph_file_source(source):
@@ -930,6 +939,14 @@ def visualise(
         provider = tfdata["provider_detection"].get("primary_provider", "aws")
         if not outfile.endswith(f"-{provider}"):
             final_outfile = f"{outfile}-{provider}"
+
+    if statefile:
+        try:
+            for message in state_reader.attach_state(tfdata, statefile):
+                click.echo(click.style(f"\n{message}", fg="yellow"))
+        except state_reader.StateError as err:
+            click.echo(click.style(f"\nERROR: {err}", fg="red", bold=True))
+            sys.exit(1)
 
     html_renderer.render_html(tfdata, show, final_outfile, source)
 

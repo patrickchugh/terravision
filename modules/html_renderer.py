@@ -79,6 +79,8 @@ def render_html(
 
     # Serialize metadata for embedding
     metadata = _serialize_metadata(tfdata)
+    # Deployed values from a state file (visualise --state, issue #316)
+    metadata["deployed"] = tfdata.get("deployed_state") or {}
     metadata["node_id_map"] = node_id_map
     metadata["cluster_id_map"] = cluster_id_map
     metadata_json = json.dumps(metadata, indent=None, default=str)

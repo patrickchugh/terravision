@@ -538,6 +538,15 @@ def build_server() -> MCPServer:
                 "annotation file."
             ),
         ] = None,
+        statefile: Annotated[
+            str,
+            Field(
+                description="Optional path to Terraform state (the output of "
+                "`terraform show -json` or `terraform state pull`), to show each "
+                "resource's deployed values in its details panel. Secrets are "
+                "redacted. TerraVision never fetches state itself."
+            ),
+        ] = "",
     ) -> Dict[str, Any]:
         """Render a self-contained interactive HTML diagram for a human to open.
 
@@ -547,7 +556,8 @@ def build_server() -> MCPServer:
         architecture themselves rather than read a static picture. Needs
         Terraform code; for a JSON graph use render_graph with format "svg".
 
-        Returns {"path", "provider"} pointing at the generated .html file.
+        Returns {"path", "provider"} pointing at the generated .html file, and
+        "messages" about the state file when one was given.
         """
         with _tool_errors():
             return mcp_service.run_interactive_html(
@@ -565,6 +575,7 @@ def build_server() -> MCPServer:
                 fontsize=fontsize,
                 iconsize=iconsize,
                 title=title,
+                statefile=statefile,
             )
 
     @mcp.tool()
