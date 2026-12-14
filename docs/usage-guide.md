@@ -527,6 +527,10 @@ For large infrastructures, generate high-level overview:
 terravision draw --source ./path-to-your-terraform --simplified --outfile overview
 ```
 
+The overview leaves out networks, subnets, security groups and IAM detail, bridging arrows through them. IAM is still shown, as counted icons in an IAM box ("IAM roles ×20", "IAM policies ×24"), and several shared services of one type (ECR repositories, parameters) become one counted icon. When a full diagram draws more than 60 resources, TerraVision suggests `--simplified` after drawing it.
+
+Even in the full diagram, repeated types are kept readable: IAM roles sit in an IAM box with their policies folded in, three or more Lambdas share a box, and three or more arrows between a box's members and one other box or resource are drawn as one line between them. Which resource uses which stays in the interactive HTML details.
+
 ### Amazon Bedrock AgentCore
 
 AgentCore parts in Terraform (`aws_bedrockagentcore_*`) are drawn as one agent system in a "Bedrock AgentCore" box: the runtime points at the gateway, memory, code interpreter, browser and data it uses, and the gateway points at each Lambda tool directly. Configuration-only parts (a runtime's endpoint, a memory's strategy, gateway rules, the token vault's key setting) are not drawn separately.

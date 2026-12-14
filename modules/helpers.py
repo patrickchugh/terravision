@@ -1562,6 +1562,35 @@ def is_bundled_image(path: str) -> bool:
     return resolved.is_file() and resolved.is_relative_to(_IMAGE_ROOT)
 
 
+SIMPLIFY_TIP_OVER = 60
+
+
+def drawn_resource_count(tfdata: Dict[str, Any]) -> int:
+    """Resources the diagram draws as icons: not boxes, not hidden types."""
+    from modules.config_loader import load_config
+    from modules.provider_detector import get_primary_provider_or_default
+
+    provider = get_primary_provider_or_default(tfdata)
+    config = load_config(provider)
+    skip = set(getattr(config, f"{provider.upper()}_GROUP_NODES", [])) | set(
+        tfdata.get("hidden") or getattr(config, f"{provider.upper()}_HIDE_NODES", [])
+    )
+    graph = tfdata.get("graphdict") or {}
+    nodes = set(graph) | {n for links in graph.values() for n in links}
+    return sum(1 for n in nodes if get_no_module_name(n).split(".")[0] not in skip)
+
+
+def simplify_tip(tfdata: Dict[str, Any]) -> str:
+    """A suggestion to try --simplified, for a diagram too big to read, or ""."""
+    count = drawn_resource_count(tfdata)
+    if count <= SIMPLIFY_TIP_OVER:
+        return ""
+    return (
+        f"This diagram draws {count} resources. For an overview that leaves out "
+        "networking and IAM detail, draw it again with --simplified."
+    )
+
+
 def dot_text(text: str) -> str:
     """Text from an annotation or the plan, made safe to place in a label.
 

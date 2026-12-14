@@ -461,6 +461,7 @@ tv_aws_forums: general-icons/forums
 tv_aws_generic_application: general-icons/generic-application
 tv_aws_git_repository: general-icons/git-repository
 tv_aws_globe: general-icons/globe
+tv_aws_iam_policy: security-identity/identity-access-management-permissions
 tv_aws_internet: general-icons/internet-alt1
 tv_aws_iot_sensor: iot/iot-sensor
 tv_aws_json_script: general-icons/json-script

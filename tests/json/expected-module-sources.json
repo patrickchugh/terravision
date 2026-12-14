@@ -7,6 +7,9 @@
   "aws_az.availability_zone_us_east_1": [
     "module.local_vpc.aws_subnet.local"
   ],
+  "aws_group.iam": [
+    "module.github_short_path.aws_iam_role.this[0]~1"
+  ],
   "aws_group.shared_services": [
     "aws_iam_group.of_services",
     "aws_kms_key.kms"
