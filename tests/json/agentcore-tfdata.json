@@ -1083,6 +1083,201 @@
                             "tags_all": {}
                         }
                     }
+                ],
+                "child_modules": [
+                    {
+                        "resources": [
+                            {
+                                "address": "module.sandbox.aws_bedrockagentcore_code_interpreter.vpc",
+                                "mode": "managed",
+                                "type": "aws_bedrockagentcore_code_interpreter",
+                                "name": "vpc",
+                                "provider_name": "registry.terraform.io/hashicorp/aws",
+                                "schema_version": 0,
+                                "values": {
+                                    "certificate": [],
+                                    "description": null,
+                                    "execution_role_arn": null,
+                                    "name": "agent_vpc_sandbox",
+                                    "network_configuration": [
+                                        {
+                                            "network_mode": "VPC",
+                                            "vpc_config": [
+                                                {
+                                                    "security_groups": [
+                                                        null
+                                                    ],
+                                                    "subnets": [
+                                                        null,
+                                                        null
+                                                    ]
+                                                }
+                                            ]
+                                        }
+                                    ],
+                                    "region": "eu-west-1",
+                                    "tags": null,
+                                    "tags_all": {},
+                                    "timeouts": null
+                                },
+                                "sensitive_values": {
+                                    "certificate": [],
+                                    "network_configuration": [
+                                        {
+                                            "vpc_config": [
+                                                {
+                                                    "security_groups": [
+                                                        false
+                                                    ],
+                                                    "subnets": [
+                                                        false,
+                                                        false
+                                                    ]
+                                                }
+                                            ]
+                                        }
+                                    ],
+                                    "tags_all": {}
+                                }
+                            },
+                            {
+                                "address": "module.sandbox.aws_security_group.sandbox",
+                                "mode": "managed",
+                                "type": "aws_security_group",
+                                "name": "sandbox",
+                                "provider_name": "registry.terraform.io/hashicorp/aws",
+                                "schema_version": 1,
+                                "values": {
+                                    "description": "Managed by Terraform",
+                                    "name": "agent-sandbox",
+                                    "region": "eu-west-1",
+                                    "revoke_rules_on_delete": false,
+                                    "tags": null,
+                                    "timeouts": null
+                                },
+                                "sensitive_values": {
+                                    "egress": [],
+                                    "ingress": [],
+                                    "tags_all": {}
+                                },
+                                "identity_schema_version": 0,
+                                "identity": {
+                                    "account_id": null,
+                                    "id": null,
+                                    "region": null
+                                }
+                            },
+                            {
+                                "address": "module.sandbox.aws_subnet.sandbox[\"euw1-az1\"]",
+                                "mode": "managed",
+                                "type": "aws_subnet",
+                                "name": "sandbox",
+                                "index": "euw1-az1",
+                                "provider_name": "registry.terraform.io/hashicorp/aws",
+                                "schema_version": 1,
+                                "values": {
+                                    "assign_ipv6_address_on_creation": false,
+                                    "availability_zone_id": "euw1-az1",
+                                    "cidr_block": "10.77.0.0/26",
+                                    "customer_owned_ipv4_pool": null,
+                                    "enable_dns64": false,
+                                    "enable_lni_at_device_index": null,
+                                    "enable_resource_name_dns_a_record_on_launch": false,
+                                    "enable_resource_name_dns_aaaa_record_on_launch": false,
+                                    "ipv4_ipam_pool_id": null,
+                                    "ipv4_netmask_length": null,
+                                    "ipv6_ipam_pool_id": null,
+                                    "ipv6_native": false,
+                                    "ipv6_netmask_length": null,
+                                    "map_customer_owned_ip_on_launch": null,
+                                    "map_public_ip_on_launch": false,
+                                    "outpost_arn": null,
+                                    "region": "eu-west-1",
+                                    "tags": null,
+                                    "timeouts": null
+                                },
+                                "sensitive_values": {
+                                    "tags_all": {}
+                                },
+                                "identity_schema_version": 0,
+                                "identity": {
+                                    "account_id": null,
+                                    "id": null,
+                                    "region": null
+                                }
+                            },
+                            {
+                                "address": "module.sandbox.aws_subnet.sandbox[\"euw1-az2\"]",
+                                "mode": "managed",
+                                "type": "aws_subnet",
+                                "name": "sandbox",
+                                "index": "euw1-az2",
+                                "provider_name": "registry.terraform.io/hashicorp/aws",
+                                "schema_version": 1,
+                                "values": {
+                                    "assign_ipv6_address_on_creation": false,
+                                    "availability_zone_id": "euw1-az2",
+                                    "cidr_block": "10.77.0.64/26",
+                                    "customer_owned_ipv4_pool": null,
+                                    "enable_dns64": false,
+                                    "enable_lni_at_device_index": null,
+                                    "enable_resource_name_dns_a_record_on_launch": false,
+                                    "enable_resource_name_dns_aaaa_record_on_launch": false,
+                                    "ipv4_ipam_pool_id": null,
+                                    "ipv4_netmask_length": null,
+                                    "ipv6_ipam_pool_id": null,
+                                    "ipv6_native": false,
+                                    "ipv6_netmask_length": null,
+                                    "map_customer_owned_ip_on_launch": null,
+                                    "map_public_ip_on_launch": false,
+                                    "outpost_arn": null,
+                                    "region": "eu-west-1",
+                                    "tags": null,
+                                    "timeouts": null
+                                },
+                                "sensitive_values": {
+                                    "tags_all": {}
+                                },
+                                "identity_schema_version": 0,
+                                "identity": {
+                                    "account_id": null,
+                                    "id": null,
+                                    "region": null
+                                }
+                            },
+                            {
+                                "address": "module.sandbox.aws_vpc.sandbox",
+                                "mode": "managed",
+                                "type": "aws_vpc",
+                                "name": "sandbox",
+                                "provider_name": "registry.terraform.io/hashicorp/aws",
+                                "schema_version": 1,
+                                "values": {
+                                    "assign_generated_ipv6_cidr_block": null,
+                                    "cidr_block": "10.77.0.0/24",
+                                    "enable_dns_support": true,
+                                    "instance_tenancy": "default",
+                                    "ipv4_ipam_pool_id": null,
+                                    "ipv4_netmask_length": null,
+                                    "ipv6_ipam_pool_id": null,
+                                    "ipv6_netmask_length": null,
+                                    "region": "eu-west-1",
+                                    "tags": null
+                                },
+                                "sensitive_values": {
+                                    "network_firewall_association": [],
+                                    "tags_all": {}
+                                },
+                                "identity_schema_version": 0,
+                                "identity": {
+                                    "account_id": null,
+                                    "id": null,
+                                    "region": null
+                                }
+                            }
+                        ],
+                        "address": "module.sandbox"
+                    }
                 ]
             }
         },
@@ -2904,6 +3099,347 @@
                         "tags_all": {}
                     }
                 }
+            },
+            {
+                "address": "module.sandbox.aws_bedrockagentcore_code_interpreter.vpc",
+                "module_address": "module.sandbox",
+                "mode": "managed",
+                "type": "aws_bedrockagentcore_code_interpreter",
+                "name": "vpc",
+                "provider_name": "registry.terraform.io/hashicorp/aws",
+                "change": {
+                    "actions": [
+                        "create"
+                    ],
+                    "before": null,
+                    "after": {
+                        "certificate": [],
+                        "description": null,
+                        "execution_role_arn": null,
+                        "name": "agent_vpc_sandbox",
+                        "network_configuration": [
+                            {
+                                "network_mode": "VPC",
+                                "vpc_config": [
+                                    {
+                                        "security_groups": [
+                                            null
+                                        ],
+                                        "subnets": [
+                                            null,
+                                            null
+                                        ]
+                                    }
+                                ]
+                            }
+                        ],
+                        "region": "eu-west-1",
+                        "tags": null,
+                        "tags_all": {},
+                        "timeouts": null,
+                        "code_interpreter_arn": true,
+                        "code_interpreter_id": true,
+                        "module": "sandbox"
+                    },
+                    "after_unknown": {
+                        "certificate": [],
+                        "code_interpreter_arn": true,
+                        "code_interpreter_id": true,
+                        "network_configuration": [
+                            {
+                                "vpc_config": [
+                                    {
+                                        "security_groups": [
+                                            true
+                                        ],
+                                        "subnets": [
+                                            true,
+                                            true
+                                        ]
+                                    }
+                                ]
+                            }
+                        ],
+                        "tags_all": {}
+                    },
+                    "before_sensitive": false,
+                    "after_sensitive": {
+                        "certificate": [],
+                        "network_configuration": [
+                            {
+                                "vpc_config": [
+                                    {
+                                        "security_groups": [
+                                            false
+                                        ],
+                                        "subnets": [
+                                            false,
+                                            false
+                                        ]
+                                    }
+                                ]
+                            }
+                        ],
+                        "tags_all": {}
+                    }
+                }
+            },
+            {
+                "address": "module.sandbox.aws_security_group.sandbox",
+                "module_address": "module.sandbox",
+                "mode": "managed",
+                "type": "aws_security_group",
+                "name": "sandbox",
+                "provider_name": "registry.terraform.io/hashicorp/aws",
+                "change": {
+                    "actions": [
+                        "create"
+                    ],
+                    "before": null,
+                    "after": {
+                        "description": "Managed by Terraform",
+                        "name": "agent-sandbox",
+                        "region": "eu-west-1",
+                        "revoke_rules_on_delete": false,
+                        "tags": null,
+                        "timeouts": null,
+                        "arn": true,
+                        "egress": true,
+                        "id": true,
+                        "ingress": true,
+                        "name_prefix": true,
+                        "owner_id": true,
+                        "tags_all": true,
+                        "vpc_id": true,
+                        "module": "sandbox"
+                    },
+                    "after_unknown": {
+                        "arn": true,
+                        "egress": true,
+                        "id": true,
+                        "ingress": true,
+                        "name_prefix": true,
+                        "owner_id": true,
+                        "tags_all": true,
+                        "vpc_id": true
+                    },
+                    "before_sensitive": false,
+                    "after_sensitive": {
+                        "egress": [],
+                        "ingress": [],
+                        "tags_all": {}
+                    },
+                    "after_identity": {
+                        "account_id": null,
+                        "id": null,
+                        "region": null
+                    }
+                }
+            },
+            {
+                "address": "module.sandbox.aws_subnet.sandbox[\"euw1-az1\"]",
+                "module_address": "module.sandbox",
+                "mode": "managed",
+                "type": "aws_subnet",
+                "name": "sandbox",
+                "index": "euw1-az1",
+                "provider_name": "registry.terraform.io/hashicorp/aws",
+                "change": {
+                    "actions": [
+                        "create"
+                    ],
+                    "before": null,
+                    "after": {
+                        "assign_ipv6_address_on_creation": false,
+                        "availability_zone_id": "euw1-az1",
+                        "cidr_block": "10.77.0.0/26",
+                        "customer_owned_ipv4_pool": null,
+                        "enable_dns64": false,
+                        "enable_lni_at_device_index": null,
+                        "enable_resource_name_dns_a_record_on_launch": false,
+                        "enable_resource_name_dns_aaaa_record_on_launch": false,
+                        "ipv4_ipam_pool_id": null,
+                        "ipv4_netmask_length": null,
+                        "ipv6_ipam_pool_id": null,
+                        "ipv6_native": false,
+                        "ipv6_netmask_length": null,
+                        "map_customer_owned_ip_on_launch": null,
+                        "map_public_ip_on_launch": false,
+                        "outpost_arn": null,
+                        "region": "eu-west-1",
+                        "tags": null,
+                        "timeouts": null,
+                        "arn": true,
+                        "availability_zone": true,
+                        "id": true,
+                        "ipv6_cidr_block": true,
+                        "ipv6_cidr_block_association_id": true,
+                        "network_firewall_connectivity_type": true,
+                        "owner_id": true,
+                        "private_dns_hostname_type_on_launch": true,
+                        "tags_all": true,
+                        "vpc_id": true,
+                        "module": "sandbox"
+                    },
+                    "after_unknown": {
+                        "arn": true,
+                        "availability_zone": true,
+                        "id": true,
+                        "ipv6_cidr_block": true,
+                        "ipv6_cidr_block_association_id": true,
+                        "network_firewall_connectivity_type": true,
+                        "owner_id": true,
+                        "private_dns_hostname_type_on_launch": true,
+                        "tags_all": true,
+                        "vpc_id": true
+                    },
+                    "before_sensitive": false,
+                    "after_sensitive": {
+                        "tags_all": {}
+                    },
+                    "after_identity": {
+                        "account_id": null,
+                        "id": null,
+                        "region": null
+                    }
+                }
+            },
+            {
+                "address": "module.sandbox.aws_subnet.sandbox[\"euw1-az2\"]",
+                "module_address": "module.sandbox",
+                "mode": "managed",
+                "type": "aws_subnet",
+                "name": "sandbox",
+                "index": "euw1-az2",
+                "provider_name": "registry.terraform.io/hashicorp/aws",
+                "change": {
+                    "actions": [
+                        "create"
+                    ],
+                    "before": null,
+                    "after": {
+                        "assign_ipv6_address_on_creation": false,
+                        "availability_zone_id": "euw1-az2",
+                        "cidr_block": "10.77.0.64/26",
+                        "customer_owned_ipv4_pool": null,
+                        "enable_dns64": false,
+                        "enable_lni_at_device_index": null,
+                        "enable_resource_name_dns_a_record_on_launch": false,
+                        "enable_resource_name_dns_aaaa_record_on_launch": false,
+                        "ipv4_ipam_pool_id": null,
+                        "ipv4_netmask_length": null,
+                        "ipv6_ipam_pool_id": null,
+                        "ipv6_native": false,
+                        "ipv6_netmask_length": null,
+                        "map_customer_owned_ip_on_launch": null,
+                        "map_public_ip_on_launch": false,
+                        "outpost_arn": null,
+                        "region": "eu-west-1",
+                        "tags": null,
+                        "timeouts": null,
+                        "arn": true,
+                        "availability_zone": true,
+                        "id": true,
+                        "ipv6_cidr_block": true,
+                        "ipv6_cidr_block_association_id": true,
+                        "network_firewall_connectivity_type": true,
+                        "owner_id": true,
+                        "private_dns_hostname_type_on_launch": true,
+                        "tags_all": true,
+                        "vpc_id": true,
+                        "module": "sandbox"
+                    },
+                    "after_unknown": {
+                        "arn": true,
+                        "availability_zone": true,
+                        "id": true,
+                        "ipv6_cidr_block": true,
+                        "ipv6_cidr_block_association_id": true,
+                        "network_firewall_connectivity_type": true,
+                        "owner_id": true,
+                        "private_dns_hostname_type_on_launch": true,
+                        "tags_all": true,
+                        "vpc_id": true
+                    },
+                    "before_sensitive": false,
+                    "after_sensitive": {
+                        "tags_all": {}
+                    },
+                    "after_identity": {
+                        "account_id": null,
+                        "id": null,
+                        "region": null
+                    }
+                }
+            },
+            {
+                "address": "module.sandbox.aws_vpc.sandbox",
+                "module_address": "module.sandbox",
+                "mode": "managed",
+                "type": "aws_vpc",
+                "name": "sandbox",
+                "provider_name": "registry.terraform.io/hashicorp/aws",
+                "change": {
+                    "actions": [
+                        "create"
+                    ],
+                    "before": null,
+                    "after": {
+                        "assign_generated_ipv6_cidr_block": null,
+                        "cidr_block": "10.77.0.0/24",
+                        "enable_dns_support": true,
+                        "instance_tenancy": "default",
+                        "ipv4_ipam_pool_id": null,
+                        "ipv4_netmask_length": null,
+                        "ipv6_ipam_pool_id": null,
+                        "ipv6_netmask_length": null,
+                        "region": "eu-west-1",
+                        "tags": null,
+                        "arn": true,
+                        "default_network_acl_id": true,
+                        "default_route_table_id": true,
+                        "default_security_group_id": true,
+                        "dhcp_options_id": true,
+                        "enable_dns_hostnames": true,
+                        "enable_network_address_usage_metrics": true,
+                        "id": true,
+                        "ipv6_association_id": true,
+                        "ipv6_cidr_block": true,
+                        "ipv6_cidr_block_network_border_group": true,
+                        "main_route_table_id": true,
+                        "network_firewall_association": true,
+                        "owner_id": true,
+                        "tags_all": true,
+                        "module": "sandbox"
+                    },
+                    "after_unknown": {
+                        "arn": true,
+                        "default_network_acl_id": true,
+                        "default_route_table_id": true,
+                        "default_security_group_id": true,
+                        "dhcp_options_id": true,
+                        "enable_dns_hostnames": true,
+                        "enable_network_address_usage_metrics": true,
+                        "id": true,
+                        "ipv6_association_id": true,
+                        "ipv6_cidr_block": true,
+                        "ipv6_cidr_block_network_border_group": true,
+                        "main_route_table_id": true,
+                        "network_firewall_association": true,
+                        "owner_id": true,
+                        "tags_all": true
+                    },
+                    "before_sensitive": false,
+                    "after_sensitive": {
+                        "network_firewall_association": [],
+                        "tags_all": {}
+                    },
+                    "after_identity": {
+                        "account_id": null,
+                        "id": null,
+                        "region": null
+                    }
+                }
             }
         ],
         "prior_state": {
@@ -3820,20 +4356,138 @@
                         },
                         "schema_version": 0
                     }
-                ]
+                ],
+                "module_calls": {
+                    "sandbox": {
+                        "source": "./modules/sandbox",
+                        "expressions": {
+                            "zones": {
+                                "constant_value": {
+                                    "euw1-az1": "10.77.0.0/26",
+                                    "euw1-az2": "10.77.0.64/26"
+                                }
+                            }
+                        },
+                        "module": {
+                            "resources": [
+                                {
+                                    "address": "aws_bedrockagentcore_code_interpreter.vpc",
+                                    "mode": "managed",
+                                    "type": "aws_bedrockagentcore_code_interpreter",
+                                    "name": "vpc",
+                                    "provider_config_key": "aws",
+                                    "expressions": {
+                                        "name": {
+                                            "constant_value": "agent_vpc_sandbox"
+                                        },
+                                        "network_configuration": [
+                                            {
+                                                "network_mode": {
+                                                    "constant_value": "VPC"
+                                                },
+                                                "vpc_config": [
+                                                    {
+                                                        "security_groups": {
+                                                            "references": [
+                                                                "aws_security_group.sandbox.id",
+                                                                "aws_security_group.sandbox"
+                                                            ]
+                                                        },
+                                                        "subnets": {
+                                                            "references": [
+                                                                "aws_subnet.sandbox"
+                                                            ]
+                                                        }
+                                                    }
+                                                ]
+                                            }
+                                        ]
+                                    },
+                                    "schema_version": 0
+                                },
+                                {
+                                    "address": "aws_security_group.sandbox",
+                                    "mode": "managed",
+                                    "type": "aws_security_group",
+                                    "name": "sandbox",
+                                    "provider_config_key": "aws",
+                                    "expressions": {
+                                        "name": {
+                                            "constant_value": "agent-sandbox"
+                                        },
+                                        "vpc_id": {
+                                            "references": [
+                                                "aws_vpc.sandbox.id",
+                                                "aws_vpc.sandbox"
+                                            ]
+                                        }
+                                    },
+                                    "schema_version": 1
+                                },
+                                {
+                                    "address": "aws_subnet.sandbox",
+                                    "mode": "managed",
+                                    "type": "aws_subnet",
+                                    "name": "sandbox",
+                                    "provider_config_key": "aws",
+                                    "expressions": {
+                                        "availability_zone_id": {
+                                            "references": [
+                                                "each.key"
+                                            ]
+                                        },
+                                        "cidr_block": {
+                                            "references": [
+                                                "each.value"
+                                            ]
+                                        },
+                                        "vpc_id": {
+                                            "references": [
+                                                "aws_vpc.sandbox.id",
+                                                "aws_vpc.sandbox"
+                                            ]
+                                        }
+                                    },
+                                    "schema_version": 1,
+                                    "for_each_expression": {
+                                        "references": [
+                                            "var.zones"
+                                        ]
+                                    }
+                                },
+                                {
+                                    "address": "aws_vpc.sandbox",
+                                    "mode": "managed",
+                                    "type": "aws_vpc",
+                                    "name": "sandbox",
+                                    "provider_config_key": "aws",
+                                    "expressions": {
+                                        "cidr_block": {
+                                            "constant_value": "10.77.0.0/24"
+                                        }
+                                    },
+                                    "schema_version": 1
+                                }
+                            ],
+                            "variables": {
+                                "zones": {}
+                            }
+                        }
+                    }
+                }
             }
         },
         "relevant_attributes": [
             {
-                "resource": "data.aws_iam_policy_document.agentcore_assume",
-                "attribute": [
-                    "json"
-                ]
-            },
-            {
                 "resource": "aws_dynamodb_table.sessions",
                 "attribute": [
                     "name"
+                ]
+            },
+            {
+                "resource": "aws_kms_key.token_vault",
+                "attribute": [
+                    "arn"
                 ]
             },
             {
@@ -3843,21 +4497,15 @@
                 ]
             },
             {
-                "resource": "aws_bedrockagentcore_browser.web",
-                "attribute": [
-                    "browser_id"
-                ]
-            },
-            {
-                "resource": "aws_bedrockagentcore_evaluator.helpful",
-                "attribute": [
-                    "evaluator_id"
-                ]
-            },
-            {
-                "resource": "aws_iam_role.evaluation",
+                "resource": "aws_lambda_function.orders",
                 "attribute": [
                     "arn"
+                ]
+            },
+            {
+                "resource": "module.sandbox.aws_vpc.sandbox",
+                "attribute": [
+                    "id"
                 ]
             },
             {
@@ -3867,9 +4515,9 @@
                 ]
             },
             {
-                "resource": "aws_bedrockagentcore_gateway.tools",
+                "resource": "aws_s3vectors_vector_bucket.knowledge",
                 "attribute": [
-                    "gateway_url"
+                    "vector_bucket_name"
                 ]
             },
             {
@@ -3879,9 +4527,19 @@
                 ]
             },
             {
+                "resource": "aws_iam_role.evaluation",
+                "attribute": [
+                    "arn"
+                ]
+            },
+            {
+                "resource": "module.sandbox.aws_subnet.sandbox",
+                "attribute": []
+            },
+            {
                 "resource": "aws_bedrockagentcore_gateway.tools",
                 "attribute": [
-                    "gateway_id"
+                    "gateway_url"
                 ]
             },
             {
@@ -3891,19 +4549,37 @@
                 ]
             },
             {
-                "resource": "aws_bedrockagentcore_code_interpreter.sandbox",
+                "resource": "aws_bedrockagentcore_evaluator.helpful",
                 "attribute": [
-                    "code_interpreter_id"
+                    "evaluator_id"
                 ]
             },
             {
-                "resource": "aws_iam_role.tools",
+                "resource": "aws_lambda_function.search",
                 "attribute": [
                     "arn"
                 ]
             },
             {
-                "resource": "aws_kms_key.token_vault",
+                "resource": "data.aws_iam_policy_document.agentcore_assume",
+                "attribute": [
+                    "json"
+                ]
+            },
+            {
+                "resource": "aws_bedrockagentcore_gateway.tools",
+                "attribute": [
+                    "gateway_id"
+                ]
+            },
+            {
+                "resource": "aws_iam_role.gateway",
+                "attribute": [
+                    "arn"
+                ]
+            },
+            {
+                "resource": "aws_iam_role.tools",
                 "attribute": [
                     "arn"
                 ]
@@ -3915,31 +4591,25 @@
                 ]
             },
             {
-                "resource": "aws_iam_role.gateway",
+                "resource": "aws_bedrockagentcore_browser.web",
                 "attribute": [
-                    "arn"
+                    "browser_id"
                 ]
             },
             {
-                "resource": "aws_s3vectors_vector_bucket.knowledge",
+                "resource": "aws_bedrockagentcore_code_interpreter.sandbox",
                 "attribute": [
-                    "vector_bucket_name"
+                    "code_interpreter_id"
                 ]
             },
             {
-                "resource": "aws_lambda_function.orders",
+                "resource": "module.sandbox.aws_security_group.sandbox",
                 "attribute": [
-                    "arn"
-                ]
-            },
-            {
-                "resource": "aws_lambda_function.search",
-                "attribute": [
-                    "arn"
+                    "id"
                 ]
             }
         ],
-        "timestamp": "2026-12-14T08:55:59Z",
+        "timestamp": "2026-12-14T09:13:14Z",
         "applyable": true,
         "complete": true,
         "errored": false
@@ -5762,330 +6432,739 @@
                     "tags_all": {}
                 }
             }
+        },
+        {
+            "address": "module.sandbox.aws_bedrockagentcore_code_interpreter.vpc",
+            "module_address": "module.sandbox",
+            "mode": "managed",
+            "type": "aws_bedrockagentcore_code_interpreter",
+            "name": "vpc",
+            "provider_name": "registry.terraform.io/hashicorp/aws",
+            "change": {
+                "actions": [
+                    "create"
+                ],
+                "before": null,
+                "after": {
+                    "certificate": [],
+                    "description": null,
+                    "execution_role_arn": null,
+                    "name": "agent_vpc_sandbox",
+                    "network_configuration": [
+                        {
+                            "network_mode": "VPC",
+                            "vpc_config": [
+                                {
+                                    "security_groups": [
+                                        null
+                                    ],
+                                    "subnets": [
+                                        null,
+                                        null
+                                    ]
+                                }
+                            ]
+                        }
+                    ],
+                    "region": "eu-west-1",
+                    "tags": null,
+                    "tags_all": {},
+                    "timeouts": null,
+                    "code_interpreter_arn": true,
+                    "code_interpreter_id": true,
+                    "module": "sandbox"
+                },
+                "after_unknown": {
+                    "certificate": [],
+                    "code_interpreter_arn": true,
+                    "code_interpreter_id": true,
+                    "network_configuration": [
+                        {
+                            "vpc_config": [
+                                {
+                                    "security_groups": [
+                                        true
+                                    ],
+                                    "subnets": [
+                                        true,
+                                        true
+                                    ]
+                                }
+                            ]
+                        }
+                    ],
+                    "tags_all": {}
+                },
+                "before_sensitive": false,
+                "after_sensitive": {
+                    "certificate": [],
+                    "network_configuration": [
+                        {
+                            "vpc_config": [
+                                {
+                                    "security_groups": [
+                                        false
+                                    ],
+                                    "subnets": [
+                                        false,
+                                        false
+                                    ]
+                                }
+                            ]
+                        }
+                    ],
+                    "tags_all": {}
+                }
+            }
+        },
+        {
+            "address": "module.sandbox.aws_security_group.sandbox",
+            "module_address": "module.sandbox",
+            "mode": "managed",
+            "type": "aws_security_group",
+            "name": "sandbox",
+            "provider_name": "registry.terraform.io/hashicorp/aws",
+            "change": {
+                "actions": [
+                    "create"
+                ],
+                "before": null,
+                "after": {
+                    "description": "Managed by Terraform",
+                    "name": "agent-sandbox",
+                    "region": "eu-west-1",
+                    "revoke_rules_on_delete": false,
+                    "tags": null,
+                    "timeouts": null,
+                    "arn": true,
+                    "egress": true,
+                    "id": true,
+                    "ingress": true,
+                    "name_prefix": true,
+                    "owner_id": true,
+                    "tags_all": true,
+                    "vpc_id": true,
+                    "module": "sandbox"
+                },
+                "after_unknown": {
+                    "arn": true,
+                    "egress": true,
+                    "id": true,
+                    "ingress": true,
+                    "name_prefix": true,
+                    "owner_id": true,
+                    "tags_all": true,
+                    "vpc_id": true
+                },
+                "before_sensitive": false,
+                "after_sensitive": {
+                    "egress": [],
+                    "ingress": [],
+                    "tags_all": {}
+                },
+                "after_identity": {
+                    "account_id": null,
+                    "id": null,
+                    "region": null
+                }
+            }
+        },
+        {
+            "address": "module.sandbox.aws_subnet.sandbox[\"euw1-az1\"]",
+            "module_address": "module.sandbox",
+            "mode": "managed",
+            "type": "aws_subnet",
+            "name": "sandbox",
+            "index": "euw1-az1",
+            "provider_name": "registry.terraform.io/hashicorp/aws",
+            "change": {
+                "actions": [
+                    "create"
+                ],
+                "before": null,
+                "after": {
+                    "assign_ipv6_address_on_creation": false,
+                    "availability_zone_id": "euw1-az1",
+                    "cidr_block": "10.77.0.0/26",
+                    "customer_owned_ipv4_pool": null,
+                    "enable_dns64": false,
+                    "enable_lni_at_device_index": null,
+                    "enable_resource_name_dns_a_record_on_launch": false,
+                    "enable_resource_name_dns_aaaa_record_on_launch": false,
+                    "ipv4_ipam_pool_id": null,
+                    "ipv4_netmask_length": null,
+                    "ipv6_ipam_pool_id": null,
+                    "ipv6_native": false,
+                    "ipv6_netmask_length": null,
+                    "map_customer_owned_ip_on_launch": null,
+                    "map_public_ip_on_launch": false,
+                    "outpost_arn": null,
+                    "region": "eu-west-1",
+                    "tags": null,
+                    "timeouts": null,
+                    "arn": true,
+                    "availability_zone": true,
+                    "id": true,
+                    "ipv6_cidr_block": true,
+                    "ipv6_cidr_block_association_id": true,
+                    "network_firewall_connectivity_type": true,
+                    "owner_id": true,
+                    "private_dns_hostname_type_on_launch": true,
+                    "tags_all": true,
+                    "vpc_id": true,
+                    "module": "sandbox"
+                },
+                "after_unknown": {
+                    "arn": true,
+                    "availability_zone": true,
+                    "id": true,
+                    "ipv6_cidr_block": true,
+                    "ipv6_cidr_block_association_id": true,
+                    "network_firewall_connectivity_type": true,
+                    "owner_id": true,
+                    "private_dns_hostname_type_on_launch": true,
+                    "tags_all": true,
+                    "vpc_id": true
+                },
+                "before_sensitive": false,
+                "after_sensitive": {
+                    "tags_all": {}
+                },
+                "after_identity": {
+                    "account_id": null,
+                    "id": null,
+                    "region": null
+                }
+            }
+        },
+        {
+            "address": "module.sandbox.aws_subnet.sandbox[\"euw1-az2\"]",
+            "module_address": "module.sandbox",
+            "mode": "managed",
+            "type": "aws_subnet",
+            "name": "sandbox",
+            "index": "euw1-az2",
+            "provider_name": "registry.terraform.io/hashicorp/aws",
+            "change": {
+                "actions": [
+                    "create"
+                ],
+                "before": null,
+                "after": {
+                    "assign_ipv6_address_on_creation": false,
+                    "availability_zone_id": "euw1-az2",
+                    "cidr_block": "10.77.0.64/26",
+                    "customer_owned_ipv4_pool": null,
+                    "enable_dns64": false,
+                    "enable_lni_at_device_index": null,
+                    "enable_resource_name_dns_a_record_on_launch": false,
+                    "enable_resource_name_dns_aaaa_record_on_launch": false,
+                    "ipv4_ipam_pool_id": null,
+                    "ipv4_netmask_length": null,
+                    "ipv6_ipam_pool_id": null,
+                    "ipv6_native": false,
+                    "ipv6_netmask_length": null,
+                    "map_customer_owned_ip_on_launch": null,
+                    "map_public_ip_on_launch": false,
+                    "outpost_arn": null,
+                    "region": "eu-west-1",
+                    "tags": null,
+                    "timeouts": null,
+                    "arn": true,
+                    "availability_zone": true,
+                    "id": true,
+                    "ipv6_cidr_block": true,
+                    "ipv6_cidr_block_association_id": true,
+                    "network_firewall_connectivity_type": true,
+                    "owner_id": true,
+                    "private_dns_hostname_type_on_launch": true,
+                    "tags_all": true,
+                    "vpc_id": true,
+                    "module": "sandbox"
+                },
+                "after_unknown": {
+                    "arn": true,
+                    "availability_zone": true,
+                    "id": true,
+                    "ipv6_cidr_block": true,
+                    "ipv6_cidr_block_association_id": true,
+                    "network_firewall_connectivity_type": true,
+                    "owner_id": true,
+                    "private_dns_hostname_type_on_launch": true,
+                    "tags_all": true,
+                    "vpc_id": true
+                },
+                "before_sensitive": false,
+                "after_sensitive": {
+                    "tags_all": {}
+                },
+                "after_identity": {
+                    "account_id": null,
+                    "id": null,
+                    "region": null
+                }
+            }
+        },
+        {
+            "address": "module.sandbox.aws_vpc.sandbox",
+            "module_address": "module.sandbox",
+            "mode": "managed",
+            "type": "aws_vpc",
+            "name": "sandbox",
+            "provider_name": "registry.terraform.io/hashicorp/aws",
+            "change": {
+                "actions": [
+                    "create"
+                ],
+                "before": null,
+                "after": {
+                    "assign_generated_ipv6_cidr_block": null,
+                    "cidr_block": "10.77.0.0/24",
+                    "enable_dns_support": true,
+                    "instance_tenancy": "default",
+                    "ipv4_ipam_pool_id": null,
+                    "ipv4_netmask_length": null,
+                    "ipv6_ipam_pool_id": null,
+                    "ipv6_netmask_length": null,
+                    "region": "eu-west-1",
+                    "tags": null,
+                    "arn": true,
+                    "default_network_acl_id": true,
+                    "default_route_table_id": true,
+                    "default_security_group_id": true,
+                    "dhcp_options_id": true,
+                    "enable_dns_hostnames": true,
+                    "enable_network_address_usage_metrics": true,
+                    "id": true,
+                    "ipv6_association_id": true,
+                    "ipv6_cidr_block": true,
+                    "ipv6_cidr_block_network_border_group": true,
+                    "main_route_table_id": true,
+                    "network_firewall_association": true,
+                    "owner_id": true,
+                    "tags_all": true,
+                    "module": "sandbox"
+                },
+                "after_unknown": {
+                    "arn": true,
+                    "default_network_acl_id": true,
+                    "default_route_table_id": true,
+                    "default_security_group_id": true,
+                    "dhcp_options_id": true,
+                    "enable_dns_hostnames": true,
+                    "enable_network_address_usage_metrics": true,
+                    "id": true,
+                    "ipv6_association_id": true,
+                    "ipv6_cidr_block": true,
+                    "ipv6_cidr_block_network_border_group": true,
+                    "main_route_table_id": true,
+                    "network_firewall_association": true,
+                    "owner_id": true,
+                    "tags_all": true
+                },
+                "before_sensitive": false,
+                "after_sensitive": {
+                    "network_firewall_association": [],
+                    "tags_all": {}
+                },
+                "after_identity": {
+                    "account_id": null,
+                    "id": null,
+                    "region": null
+                }
+            }
         }
     ],
     "tfgraph": {
         "name": "G",
         "directed": true,
         "strict": false,
+        "label": "",
         "rankdir": "RL",
-        "_subgraph_cnt": 0,
+        "_subgraph_cnt": 1,
         "objects": [
             {
+                "name": "cluster_module.sandbox",
+                "fontname": "sans-serif",
+                "label": "module.sandbox",
+                "rankdir": "RL",
                 "_gvid": 0,
+                "nodes": [
+                    28,
+                    29,
+                    30,
+                    31
+                ],
+                "edges": [
+                    25,
+                    26,
+                    27,
+                    28
+                ]
+            },
+            {
+                "_gvid": 1,
                 "name": "data.aws_iam_policy_document.agentcore_assume",
                 "fontname": "sans-serif",
                 "label": "data.aws_iam_policy_document.agentcore_assume",
                 "shape": "rect"
             },
             {
-                "_gvid": 1,
+                "_gvid": 2,
                 "name": "data.aws_iam_policy_document.lambda_assume",
                 "fontname": "sans-serif",
                 "label": "data.aws_iam_policy_document.lambda_assume",
                 "shape": "rect"
             },
             {
-                "_gvid": 2,
+                "_gvid": 3,
                 "name": "aws_bedrockagentcore_agent_runtime.agent",
                 "fontname": "sans-serif",
                 "label": "aws_bedrockagentcore_agent_runtime.agent",
                 "shape": "rect"
             },
             {
-                "_gvid": 3,
+                "_gvid": 4,
                 "name": "aws_bedrockagentcore_agent_runtime_endpoint.live",
                 "fontname": "sans-serif",
                 "label": "aws_bedrockagentcore_agent_runtime_endpoint.live",
                 "shape": "rect"
             },
             {
-                "_gvid": 4,
+                "_gvid": 5,
                 "name": "aws_bedrockagentcore_api_key_credential_provider.search_api",
                 "fontname": "sans-serif",
                 "label": "aws_bedrockagentcore_api_key_credential_provider.search_api",
                 "shape": "rect"
             },
             {
-                "_gvid": 5,
+                "_gvid": 6,
                 "name": "aws_bedrockagentcore_browser.web",
                 "fontname": "sans-serif",
                 "label": "aws_bedrockagentcore_browser.web",
                 "shape": "rect"
             },
             {
-                "_gvid": 6,
+                "_gvid": 7,
                 "name": "aws_bedrockagentcore_code_interpreter.sandbox",
                 "fontname": "sans-serif",
                 "label": "aws_bedrockagentcore_code_interpreter.sandbox",
                 "shape": "rect"
             },
             {
-                "_gvid": 7,
+                "_gvid": 8,
                 "name": "aws_bedrockagentcore_evaluator.helpful",
                 "fontname": "sans-serif",
                 "label": "aws_bedrockagentcore_evaluator.helpful",
                 "shape": "rect"
             },
             {
-                "_gvid": 8,
+                "_gvid": 9,
                 "name": "aws_bedrockagentcore_gateway.tools",
                 "fontname": "sans-serif",
                 "label": "aws_bedrockagentcore_gateway.tools",
                 "shape": "rect"
             },
             {
-                "_gvid": 9,
+                "_gvid": 10,
                 "name": "aws_bedrockagentcore_gateway_target.orders",
                 "fontname": "sans-serif",
                 "label": "aws_bedrockagentcore_gateway_target.orders",
                 "shape": "rect"
             },
             {
-                "_gvid": 10,
+                "_gvid": 11,
                 "name": "aws_bedrockagentcore_gateway_target.search",
                 "fontname": "sans-serif",
                 "label": "aws_bedrockagentcore_gateway_target.search",
                 "shape": "rect"
             },
             {
-                "_gvid": 11,
+                "_gvid": 12,
                 "name": "aws_bedrockagentcore_memory.chat",
                 "fontname": "sans-serif",
                 "label": "aws_bedrockagentcore_memory.chat",
                 "shape": "rect"
             },
             {
-                "_gvid": 12,
+                "_gvid": 13,
                 "name": "aws_bedrockagentcore_memory_strategy.facts",
                 "fontname": "sans-serif",
                 "label": "aws_bedrockagentcore_memory_strategy.facts",
                 "shape": "rect"
             },
             {
-                "_gvid": 13,
+                "_gvid": 14,
                 "name": "aws_bedrockagentcore_online_evaluation_config.live",
                 "fontname": "sans-serif",
                 "label": "aws_bedrockagentcore_online_evaluation_config.live",
                 "shape": "rect"
             },
             {
-                "_gvid": 14,
+                "_gvid": 15,
                 "name": "aws_bedrockagentcore_token_vault_cmk.default",
                 "fontname": "sans-serif",
                 "label": "aws_bedrockagentcore_token_vault_cmk.default",
                 "shape": "rect"
             },
             {
-                "_gvid": 15,
+                "_gvid": 16,
                 "name": "aws_bedrockagentcore_workload_identity.agent",
                 "fontname": "sans-serif",
                 "label": "aws_bedrockagentcore_workload_identity.agent",
                 "shape": "rect"
             },
             {
-                "_gvid": 16,
+                "_gvid": 17,
                 "name": "aws_cloudwatch_log_group.agent",
                 "fontname": "sans-serif",
                 "label": "aws_cloudwatch_log_group.agent",
                 "shape": "rect"
             },
             {
-                "_gvid": 17,
+                "_gvid": 18,
                 "name": "aws_dynamodb_table.sessions",
                 "fontname": "sans-serif",
                 "label": "aws_dynamodb_table.sessions",
                 "shape": "rect"
             },
             {
-                "_gvid": 18,
+                "_gvid": 19,
                 "name": "aws_iam_role.evaluation",
                 "fontname": "sans-serif",
                 "label": "aws_iam_role.evaluation",
                 "shape": "rect"
             },
             {
-                "_gvid": 19,
+                "_gvid": 20,
                 "name": "aws_iam_role.gateway",
                 "fontname": "sans-serif",
                 "label": "aws_iam_role.gateway",
                 "shape": "rect"
             },
             {
-                "_gvid": 20,
+                "_gvid": 21,
                 "name": "aws_iam_role.runtime",
                 "fontname": "sans-serif",
                 "label": "aws_iam_role.runtime",
                 "shape": "rect"
             },
             {
-                "_gvid": 21,
+                "_gvid": 22,
                 "name": "aws_iam_role.tools",
                 "fontname": "sans-serif",
                 "label": "aws_iam_role.tools",
                 "shape": "rect"
             },
             {
-                "_gvid": 22,
+                "_gvid": 23,
                 "name": "aws_kms_key.token_vault",
                 "fontname": "sans-serif",
                 "label": "aws_kms_key.token_vault",
                 "shape": "rect"
             },
             {
-                "_gvid": 23,
+                "_gvid": 24,
                 "name": "aws_lambda_function.orders",
                 "fontname": "sans-serif",
                 "label": "aws_lambda_function.orders",
                 "shape": "rect"
             },
             {
-                "_gvid": 24,
+                "_gvid": 25,
                 "name": "aws_lambda_function.search",
                 "fontname": "sans-serif",
                 "label": "aws_lambda_function.search",
                 "shape": "rect"
             },
             {
-                "_gvid": 25,
+                "_gvid": 26,
                 "name": "aws_s3vectors_index.documents",
                 "fontname": "sans-serif",
                 "label": "aws_s3vectors_index.documents",
                 "shape": "rect"
             },
             {
-                "_gvid": 26,
+                "_gvid": 27,
                 "name": "aws_s3vectors_vector_bucket.knowledge",
                 "fontname": "sans-serif",
                 "label": "aws_s3vectors_vector_bucket.knowledge",
+                "shape": "rect"
+            },
+            {
+                "_gvid": 28,
+                "name": "module.sandbox.aws_bedrockagentcore_code_interpreter.vpc",
+                "fontname": "sans-serif",
+                "label": "aws_bedrockagentcore_code_interpreter.vpc",
+                "shape": "rect"
+            },
+            {
+                "_gvid": 29,
+                "name": "module.sandbox.aws_security_group.sandbox",
+                "fontname": "sans-serif",
+                "label": "aws_security_group.sandbox",
+                "shape": "rect"
+            },
+            {
+                "_gvid": 30,
+                "name": "module.sandbox.aws_subnet.sandbox",
+                "fontname": "sans-serif",
+                "label": "aws_subnet.sandbox",
+                "shape": "rect"
+            },
+            {
+                "_gvid": 31,
+                "name": "module.sandbox.aws_vpc.sandbox",
+                "fontname": "sans-serif",
+                "label": "aws_vpc.sandbox",
                 "shape": "rect"
             }
         ],
         "edges": [
             {
                 "_gvid": 0,
-                "tail": 2,
-                "head": 5
-            },
-            {
-                "_gvid": 1,
-                "tail": 2,
+                "tail": 3,
                 "head": 6
             },
             {
+                "_gvid": 1,
+                "tail": 3,
+                "head": 7
+            },
+            {
                 "_gvid": 2,
-                "tail": 2,
-                "head": 8
+                "tail": 3,
+                "head": 9
             },
             {
                 "_gvid": 3,
-                "tail": 2,
-                "head": 11
+                "tail": 3,
+                "head": 12
             },
             {
                 "_gvid": 4,
-                "tail": 2,
-                "head": 17
+                "tail": 3,
+                "head": 18
             },
             {
                 "_gvid": 5,
-                "tail": 2,
-                "head": 20
+                "tail": 3,
+                "head": 21
             },
             {
                 "_gvid": 6,
-                "tail": 3,
-                "head": 2
+                "tail": 4,
+                "head": 3
             },
             {
                 "_gvid": 7,
-                "tail": 8,
-                "head": 19
+                "tail": 9,
+                "head": 20
             },
             {
                 "_gvid": 8,
-                "tail": 9,
-                "head": 8
+                "tail": 10,
+                "head": 9
             },
             {
                 "_gvid": 9,
-                "tail": 9,
-                "head": 23
-            },
-            {
-                "_gvid": 10,
-                "tail": 10,
-                "head": 8
-            },
-            {
-                "_gvid": 11,
                 "tail": 10,
                 "head": 24
             },
             {
+                "_gvid": 10,
+                "tail": 11,
+                "head": 9
+            },
+            {
+                "_gvid": 11,
+                "tail": 11,
+                "head": 25
+            },
+            {
                 "_gvid": 12,
-                "tail": 12,
-                "head": 11
+                "tail": 13,
+                "head": 12
             },
             {
                 "_gvid": 13,
-                "tail": 13,
-                "head": 7
+                "tail": 14,
+                "head": 8
             },
             {
                 "_gvid": 14,
-                "tail": 13,
-                "head": 16
+                "tail": 14,
+                "head": 17
             },
             {
                 "_gvid": 15,
-                "tail": 13,
-                "head": 18
+                "tail": 14,
+                "head": 19
             },
             {
                 "_gvid": 16,
-                "tail": 14,
-                "head": 22
+                "tail": 15,
+                "head": 23
             },
             {
                 "_gvid": 17,
-                "tail": 18,
-                "head": 0
+                "tail": 19,
+                "head": 1
             },
             {
                 "_gvid": 18,
-                "tail": 19,
-                "head": 0
+                "tail": 20,
+                "head": 1
             },
             {
                 "_gvid": 19,
-                "tail": 20,
-                "head": 0
-            },
-            {
-                "_gvid": 20,
                 "tail": 21,
                 "head": 1
             },
             {
+                "_gvid": 20,
+                "tail": 22,
+                "head": 2
+            },
+            {
                 "_gvid": 21,
-                "tail": 23,
-                "head": 17
+                "tail": 24,
+                "head": 18
             },
             {
                 "_gvid": 22,
-                "tail": 23,
-                "head": 21
+                "tail": 24,
+                "head": 22
             },
             {
                 "_gvid": 23,
-                "tail": 24,
-                "head": 21
+                "tail": 25,
+                "head": 22
             },
             {
                 "_gvid": 24,
-                "tail": 25,
-                "head": 26
+                "tail": 26,
+                "head": 27
+            },
+            {
+                "_gvid": 25,
+                "tail": 28,
+                "head": 29
+            },
+            {
+                "_gvid": 26,
+                "tail": 28,
+                "head": 30
+            },
+            {
+                "_gvid": 27,
+                "tail": 29,
+                "head": 31
+            },
+            {
+                "_gvid": 28,
+                "tail": 30,
+                "head": 31
             }
         ]
     },
@@ -6151,6 +7230,18 @@
         "aws_s3vectors_index.documents": [],
         "aws_s3vectors_vector_bucket.knowledge": [
             "aws_s3vectors_index.documents"
+        ],
+        "module.sandbox.aws_bedrockagentcore_code_interpreter.vpc": [],
+        "module.sandbox.aws_security_group.sandbox": [
+            "module.sandbox.aws_bedrockagentcore_code_interpreter.vpc"
+        ],
+        "module.sandbox.aws_subnet.sandbox[\"euw1-az1\"]": [],
+        "module.sandbox.aws_subnet.sandbox[\"euw1-az2\"]": [],
+        "module.sandbox.aws_vpc.sandbox": [
+            "module.sandbox.aws_security_group.sandbox",
+            "module.sandbox.aws_subnet.sandbox",
+            "module.sandbox.aws_subnet.sandbox[\"euw1-az1\"]",
+            "module.sandbox.aws_subnet.sandbox[\"euw1-az2\"]"
         ]
     },
     "meta_data": {
@@ -6834,6 +7925,144 @@
             "encryption_configuration": true,
             "vector_bucket_arn": true,
             "module": "main"
+        },
+        "module.sandbox.aws_bedrockagentcore_code_interpreter.vpc": {
+            "certificate": [],
+            "description": null,
+            "execution_role_arn": null,
+            "name": "agent_vpc_sandbox",
+            "network_configuration": [
+                {
+                    "network_mode": "VPC",
+                    "vpc_config": [
+                        {
+                            "security_groups": [
+                                null
+                            ],
+                            "subnets": [
+                                null,
+                                null
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "region": "eu-west-1",
+            "tags": null,
+            "tags_all": {},
+            "timeouts": null,
+            "code_interpreter_arn": true,
+            "code_interpreter_id": true,
+            "module": "sandbox"
+        },
+        "module.sandbox.aws_security_group.sandbox": {
+            "description": "Managed by Terraform",
+            "name": "agent-sandbox",
+            "region": "eu-west-1",
+            "revoke_rules_on_delete": false,
+            "tags": null,
+            "timeouts": null,
+            "arn": true,
+            "egress": true,
+            "id": true,
+            "ingress": true,
+            "name_prefix": true,
+            "owner_id": true,
+            "tags_all": true,
+            "vpc_id": true,
+            "module": "sandbox"
+        },
+        "module.sandbox.aws_subnet.sandbox[\"euw1-az1\"]": {
+            "assign_ipv6_address_on_creation": false,
+            "availability_zone_id": "euw1-az1",
+            "cidr_block": "10.77.0.0/26",
+            "customer_owned_ipv4_pool": null,
+            "enable_dns64": false,
+            "enable_lni_at_device_index": null,
+            "enable_resource_name_dns_a_record_on_launch": false,
+            "enable_resource_name_dns_aaaa_record_on_launch": false,
+            "ipv4_ipam_pool_id": null,
+            "ipv4_netmask_length": null,
+            "ipv6_ipam_pool_id": null,
+            "ipv6_native": false,
+            "ipv6_netmask_length": null,
+            "map_customer_owned_ip_on_launch": null,
+            "map_public_ip_on_launch": false,
+            "outpost_arn": null,
+            "region": "eu-west-1",
+            "tags": null,
+            "timeouts": null,
+            "arn": true,
+            "availability_zone": true,
+            "id": true,
+            "ipv6_cidr_block": true,
+            "ipv6_cidr_block_association_id": true,
+            "network_firewall_connectivity_type": true,
+            "owner_id": true,
+            "private_dns_hostname_type_on_launch": true,
+            "tags_all": true,
+            "vpc_id": true,
+            "module": "sandbox"
+        },
+        "module.sandbox.aws_subnet.sandbox[\"euw1-az2\"]": {
+            "assign_ipv6_address_on_creation": false,
+            "availability_zone_id": "euw1-az2",
+            "cidr_block": "10.77.0.64/26",
+            "customer_owned_ipv4_pool": null,
+            "enable_dns64": false,
+            "enable_lni_at_device_index": null,
+            "enable_resource_name_dns_a_record_on_launch": false,
+            "enable_resource_name_dns_aaaa_record_on_launch": false,
+            "ipv4_ipam_pool_id": null,
+            "ipv4_netmask_length": null,
+            "ipv6_ipam_pool_id": null,
+            "ipv6_native": false,
+            "ipv6_netmask_length": null,
+            "map_customer_owned_ip_on_launch": null,
+            "map_public_ip_on_launch": false,
+            "outpost_arn": null,
+            "region": "eu-west-1",
+            "tags": null,
+            "timeouts": null,
+            "arn": true,
+            "availability_zone": true,
+            "id": true,
+            "ipv6_cidr_block": true,
+            "ipv6_cidr_block_association_id": true,
+            "network_firewall_connectivity_type": true,
+            "owner_id": true,
+            "private_dns_hostname_type_on_launch": true,
+            "tags_all": true,
+            "vpc_id": true,
+            "module": "sandbox"
+        },
+        "module.sandbox.aws_vpc.sandbox": {
+            "assign_generated_ipv6_cidr_block": null,
+            "cidr_block": "10.77.0.0/24",
+            "enable_dns_support": true,
+            "instance_tenancy": "default",
+            "ipv4_ipam_pool_id": null,
+            "ipv4_netmask_length": null,
+            "ipv6_ipam_pool_id": null,
+            "ipv6_netmask_length": null,
+            "region": "eu-west-1",
+            "tags": null,
+            "arn": true,
+            "default_network_acl_id": true,
+            "default_route_table_id": true,
+            "default_security_group_id": true,
+            "dhcp_options_id": true,
+            "enable_dns_hostnames": true,
+            "enable_network_address_usage_metrics": true,
+            "id": true,
+            "ipv6_association_id": true,
+            "ipv6_cidr_block": true,
+            "ipv6_cidr_block_network_border_group": true,
+            "main_route_table_id": true,
+            "network_firewall_association": true,
+            "owner_id": true,
+            "tags_all": true,
+            "module": "sandbox"
         }
     },
     "all_output": {},
@@ -6862,7 +8091,12 @@
         "aws_lambda_function.orders",
         "aws_lambda_function.search",
         "aws_s3vectors_index.documents",
-        "aws_s3vectors_vector_bucket.knowledge"
+        "aws_s3vectors_vector_bucket.knowledge",
+        "module.sandbox.aws_bedrockagentcore_code_interpreter.vpc",
+        "module.sandbox.aws_security_group.sandbox",
+        "module.sandbox.aws_subnet.sandbox[\"euw1-az1\"]",
+        "module.sandbox.aws_subnet.sandbox[\"euw1-az2\"]",
+        "module.sandbox.aws_vpc.sandbox"
     ],
     "hidden": [
         "aws_security_group_rule",
@@ -6875,6 +8109,10 @@
         "aws_networkfirewall_firewall_policy",
         "aws_networkfirewall_rule_group",
         "aws_lambda_layer_version",
+        "aws_iam_role_policy",
+        "aws_iam_role_policy_attachment",
+        "aws_iam_policy_attachment",
+        "aws_iam_policy",
         "aws_bedrockagentcore_agent_runtime_endpoint",
         "aws_bedrockagentcore_memory_strategy",
         "aws_bedrockagentcore_gateway_rule",
@@ -6977,6 +8215,18 @@
         "aws_s3vectors_index.documents": [],
         "aws_s3vectors_vector_bucket.knowledge": [
             "aws_s3vectors_index.documents"
+        ],
+        "module.sandbox.aws_bedrockagentcore_code_interpreter.vpc": [],
+        "module.sandbox.aws_security_group.sandbox": [
+            "module.sandbox.aws_bedrockagentcore_code_interpreter.vpc"
+        ],
+        "module.sandbox.aws_subnet.sandbox[\"euw1-az1\"]": [],
+        "module.sandbox.aws_subnet.sandbox[\"euw1-az2\"]": [],
+        "module.sandbox.aws_vpc.sandbox": [
+            "module.sandbox.aws_security_group.sandbox",
+            "module.sandbox.aws_subnet.sandbox",
+            "module.sandbox.aws_subnet.sandbox[\"euw1-az1\"]",
+            "module.sandbox.aws_subnet.sandbox[\"euw1-az2\"]"
         ]
     },
     "original_metadata": {
@@ -7660,9 +8910,162 @@
             "encryption_configuration": true,
             "vector_bucket_arn": true,
             "module": "main"
+        },
+        "module.sandbox.aws_bedrockagentcore_code_interpreter.vpc": {
+            "certificate": [],
+            "description": null,
+            "execution_role_arn": null,
+            "name": "agent_vpc_sandbox",
+            "network_configuration": [
+                {
+                    "network_mode": "VPC",
+                    "vpc_config": [
+                        {
+                            "security_groups": [
+                                null
+                            ],
+                            "subnets": [
+                                null,
+                                null
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "region": "eu-west-1",
+            "tags": null,
+            "tags_all": {},
+            "timeouts": null,
+            "code_interpreter_arn": true,
+            "code_interpreter_id": true,
+            "module": "sandbox"
+        },
+        "module.sandbox.aws_security_group.sandbox": {
+            "description": "Managed by Terraform",
+            "name": "agent-sandbox",
+            "region": "eu-west-1",
+            "revoke_rules_on_delete": false,
+            "tags": null,
+            "timeouts": null,
+            "arn": true,
+            "egress": true,
+            "id": true,
+            "ingress": true,
+            "name_prefix": true,
+            "owner_id": true,
+            "tags_all": true,
+            "vpc_id": true,
+            "module": "sandbox"
+        },
+        "module.sandbox.aws_subnet.sandbox[\"euw1-az1\"]": {
+            "assign_ipv6_address_on_creation": false,
+            "availability_zone_id": "euw1-az1",
+            "cidr_block": "10.77.0.0/26",
+            "customer_owned_ipv4_pool": null,
+            "enable_dns64": false,
+            "enable_lni_at_device_index": null,
+            "enable_resource_name_dns_a_record_on_launch": false,
+            "enable_resource_name_dns_aaaa_record_on_launch": false,
+            "ipv4_ipam_pool_id": null,
+            "ipv4_netmask_length": null,
+            "ipv6_ipam_pool_id": null,
+            "ipv6_native": false,
+            "ipv6_netmask_length": null,
+            "map_customer_owned_ip_on_launch": null,
+            "map_public_ip_on_launch": false,
+            "outpost_arn": null,
+            "region": "eu-west-1",
+            "tags": null,
+            "timeouts": null,
+            "arn": true,
+            "availability_zone": true,
+            "id": true,
+            "ipv6_cidr_block": true,
+            "ipv6_cidr_block_association_id": true,
+            "network_firewall_connectivity_type": true,
+            "owner_id": true,
+            "private_dns_hostname_type_on_launch": true,
+            "tags_all": true,
+            "vpc_id": true,
+            "module": "sandbox"
+        },
+        "module.sandbox.aws_subnet.sandbox[\"euw1-az2\"]": {
+            "assign_ipv6_address_on_creation": false,
+            "availability_zone_id": "euw1-az2",
+            "cidr_block": "10.77.0.64/26",
+            "customer_owned_ipv4_pool": null,
+            "enable_dns64": false,
+            "enable_lni_at_device_index": null,
+            "enable_resource_name_dns_a_record_on_launch": false,
+            "enable_resource_name_dns_aaaa_record_on_launch": false,
+            "ipv4_ipam_pool_id": null,
+            "ipv4_netmask_length": null,
+            "ipv6_ipam_pool_id": null,
+            "ipv6_native": false,
+            "ipv6_netmask_length": null,
+            "map_customer_owned_ip_on_launch": null,
+            "map_public_ip_on_launch": false,
+            "outpost_arn": null,
+            "region": "eu-west-1",
+            "tags": null,
+            "timeouts": null,
+            "arn": true,
+            "availability_zone": true,
+            "id": true,
+            "ipv6_cidr_block": true,
+            "ipv6_cidr_block_association_id": true,
+            "network_firewall_connectivity_type": true,
+            "owner_id": true,
+            "private_dns_hostname_type_on_launch": true,
+            "tags_all": true,
+            "vpc_id": true,
+            "module": "sandbox"
+        },
+        "module.sandbox.aws_vpc.sandbox": {
+            "assign_generated_ipv6_cidr_block": null,
+            "cidr_block": "10.77.0.0/24",
+            "enable_dns_support": true,
+            "instance_tenancy": "default",
+            "ipv4_ipam_pool_id": null,
+            "ipv4_netmask_length": null,
+            "ipv6_ipam_pool_id": null,
+            "ipv6_netmask_length": null,
+            "region": "eu-west-1",
+            "tags": null,
+            "arn": true,
+            "default_network_acl_id": true,
+            "default_route_table_id": true,
+            "default_security_group_id": true,
+            "dhcp_options_id": true,
+            "enable_dns_hostnames": true,
+            "enable_network_address_usage_metrics": true,
+            "id": true,
+            "ipv6_association_id": true,
+            "ipv6_cidr_block": true,
+            "ipv6_cidr_block_network_border_group": true,
+            "main_route_table_id": true,
+            "network_firewall_association": true,
+            "owner_id": true,
+            "tags_all": true,
+            "module": "sandbox"
         }
     },
-    "module_source_dict": {},
+    "module_source_dict": {
+        "sandbox": "/project/modules/sandbox"
+    },
+    "all_module": {
+        "/project/main.tf": [
+            {
+                "sandbox": {
+                    "source": "./modules/sandbox",
+                    "zones": {
+                        "euw1-az1": "10.77.0.0/26",
+                        "euw1-az2": "10.77.0.64/26"
+                    }
+                }
+            }
+        ]
+    },
     "all_resource": {
         "/project/main.tf": [
             {
@@ -8038,6 +9441,53 @@
                     }
                 }
             }
+        ],
+        "/project/modules/sandbox/main.tf": [
+            {
+                "aws_vpc": {
+                    "sandbox": {
+                        "cidr_block": "10.77.0.0/24"
+                    }
+                }
+            },
+            {
+                "aws_subnet": {
+                    "sandbox": {
+                        "for_each": "${var.zones}",
+                        "vpc_id": "${aws_vpc.sandbox.id}",
+                        "cidr_block": "${each.value}",
+                        "availability_zone_id": "${each.key}"
+                    }
+                }
+            },
+            {
+                "aws_security_group": {
+                    "sandbox": {
+                        "name": "agent-sandbox",
+                        "vpc_id": "${aws_vpc.sandbox.id}"
+                    }
+                }
+            },
+            {
+                "aws_bedrockagentcore_code_interpreter": {
+                    "vpc": {
+                        "name": "agent_vpc_sandbox",
+                        "network_configuration": [
+                            {
+                                "network_mode": "VPC",
+                                "vpc_config": [
+                                    {
+                                        "subnets": "${[for subnet in aws_subnet.sandbox : subnet.id]}",
+                                        "security_groups": [
+                                            "${aws_security_group.sandbox.id}"
+                                        ]
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                }
+            }
         ]
     },
     "all_data": {
@@ -8095,8 +9545,74 @@
             }
         ]
     },
-    "varfile_list": [],
-    "varfile_values": {},
+    "all_variable": {
+        "/project/modules/sandbox/main.tf": [
+            {
+                "zones": {
+                    "type": "${map(string)}"
+                }
+            }
+        ]
+    },
+    "varfile_list": [
+        "/project/modules/sandbox/main.tf"
+    ],
+    "varfile_values": {
+        "variable": [
+            {
+                "zones": {
+                    "type": "${map(string)}"
+                }
+            }
+        ],
+        "resource": [
+            {
+                "aws_vpc": {
+                    "sandbox": {
+                        "cidr_block": "10.77.0.0/24"
+                    }
+                }
+            },
+            {
+                "aws_subnet": {
+                    "sandbox": {
+                        "for_each": "${var.zones}",
+                        "vpc_id": "${aws_vpc.sandbox.id}",
+                        "cidr_block": "${each.value}",
+                        "availability_zone_id": "${each.key}"
+                    }
+                }
+            },
+            {
+                "aws_security_group": {
+                    "sandbox": {
+                        "name": "agent-sandbox",
+                        "vpc_id": "${aws_vpc.sandbox.id}"
+                    }
+                }
+            },
+            {
+                "aws_bedrockagentcore_code_interpreter": {
+                    "vpc": {
+                        "name": "agent_vpc_sandbox",
+                        "network_configuration": [
+                            {
+                                "network_mode": "VPC",
+                                "vpc_config": [
+                                    {
+                                        "subnets": "${[for subnet in aws_subnet.sandbox : subnet.id]}",
+                                        "security_groups": [
+                                            "${aws_security_group.sandbox.id}"
+                                        ]
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                }
+            }
+        ]
+    },
     "tempdir": "<TemporaryDirectory '/tmp/terravision'>",
     "ai_annotations": {},
     "tf_comments": {},
@@ -8104,6 +9620,8 @@
         "An agent on Amazon Bedrock AgentCore, all in Terraform: a runtime with a",
         "live endpoint, a gateway whose targets are Lambda tools, memory with a",
         "strategy, a code interpreter, a browser, API key credentials, online",
-        "evaluation and an S3 Vectors index. Fixture for issue #315."
+        "evaluation and an S3 Vectors index. Fixture for issue #315.",
+        "A code interpreter in VPC mode, with a subnet in each of two zones made",
+        "with for_each: drawn as one copy per subnet (issue #313)."
     ]
 }

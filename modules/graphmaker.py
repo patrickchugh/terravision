@@ -70,7 +70,16 @@ def _count_references(
             total += max(_instance_count(match.group(1), graphdict), 1)
         else:
             total += 1
+    # A for expression over a counted resource refers to each of its
+    # instances: [for s in aws_subnet.private : s.id] (issue #313)
+    if pattern.startswith(r"\$\{"):
+        loop = _FOR_IN + pattern[len(r"\$\{") :]
+        for match in re.finditer(loop, attribute_value):
+            total += max(_instance_count(match.group(1), graphdict or {}), 1)
     return total
+
+
+_FOR_IN = r"for\s+\w+(?:\s*,\s*\w+)?\s+in\s+(?:values\()?"
 
 
 def _instance_count(resource: str, graphdict: Dict[str, Any]) -> int:
@@ -107,7 +116,11 @@ def find_matching_node_in_graphdict(
     exact = [
         node
         for node in graphdict
-        if "~" not in node and helpers.get_no_module_name(node) == original_resource
+        if "~" not in node
+        and (
+            node == original_resource
+            or helpers.get_no_module_name(node) == original_resource
+        )
     ]
     if exact:
         return exact
@@ -138,6 +151,7 @@ def _check_instance_for_multi_refs(
     resource_key: str,
     resources_to_expand: Dict[str, tuple],
     graphdict: Optional[Dict[str, Any]] = None,
+    subnet_refs: Optional[Dict[str, Set[str]]] = None,
 ) -> None:
     """Check a resource instance for multi-reference trigger attributes.
 
@@ -158,6 +172,13 @@ def _check_instance_for_multi_refs(
         count = _count_references(attr_value, pattern["resource_pattern"], graphdict)
         if count <= 1:
             continue
+        if subnet_refs is not None and "aws_subnet" in pattern["resource_pattern"]:
+            text = str(attr_value)
+            found = set(re.findall(pattern["resource_pattern"], text))
+            if pattern["resource_pattern"].startswith(r"\$\{"):
+                loop = _FOR_IN + pattern["resource_pattern"][len(r"\$\{") :]
+                found |= set(re.findall(loop, text))
+            subnet_refs.setdefault(resource_key, set()).update(found)
 
         if resource_key not in resources_to_expand:
             resources_to_expand[resource_key] = (count, set())
@@ -175,6 +196,7 @@ def _scan_resources_for_patterns(
     all_resource: Dict[str, Any],
     patterns: List[Dict[str, Any]],
     graphdict: Optional[Dict[str, Any]] = None,
+    subnet_refs: Optional[Dict[str, Set[str]]] = None,
 ) -> Dict[str, tuple]:
     """Scan all Terraform resources for multi-instance patterns.
 
@@ -187,6 +209,8 @@ def _scan_resources_for_patterns(
         Dict mapping resource_key -> (count, set_of_associated_resources)
     """
     resources_to_expand: Dict[str, tuple[int, Set[str]]] = {}
+    if subnet_refs is None:
+        subnet_refs = {}
 
     for resources in all_resource.values():
         if not isinstance(resources, list):
@@ -202,13 +226,21 @@ def _scan_resources_for_patterns(
                 ]
                 for pattern in matching_patterns:
                     for instance_name, instance_data in instances.items():
-                        resource_key = f"{resource_type}.{instance_name}"
+                        # Inside a module the name is already the full
+                        # address (module.x.<type>.<name>), which is the
+                        # node's own name (issue #313)
+                        resource_key = (
+                            instance_name
+                            if instance_name.startswith("module.")
+                            else f"{resource_type}.{instance_name}"
+                        )
                         _check_instance_for_multi_refs(
                             instance_data,
                             pattern,
                             resource_key,
                             resources_to_expand,
                             graphdict,
+                            subnet_refs,
                         )
 
     return resources_to_expand
@@ -289,6 +321,40 @@ def _apply_counts_to_graph(
             _find_associated_node(assoc_resource, graphdict, meta_data, count)
 
 
+def _link_subnets_to_spanning_resources(
+    graphdict: Dict[str, Any], subnet_refs: Dict[str, Set[str]]
+) -> None:
+    """Link each subnet a multi-subnet resource names to that resource.
+
+    The plan links a resource to the subnets it names only when it names
+    them one by one. Through a for expression or a splat
+    (``[for s in aws_subnet.app : s.id]``) Terraform records a dependency on
+    the subnet resource as a whole, so the copies of the resource found no
+    subnet to sit in (issue #313).
+    """
+    for resource, refs in subnet_refs.items():
+        nodes = [
+            n
+            for n in graphdict
+            if "~" not in n
+            and (n == resource or helpers.get_no_module_name(n) == resource)
+        ]
+        for node in nodes:
+            module = node[: len(node) - len(helpers.get_no_module_name(node))]
+            for ref in refs:
+                instances = [
+                    n
+                    for n in graphdict
+                    if n.startswith(module + ref + "[")
+                    and helpers.get_no_module_name(n).startswith(ref + "[")
+                    and "~" not in n
+                ]
+                if any(node in graphdict[i] for i in instances):
+                    continue
+                for instance in instances:
+                    graphdict[instance].append(node)
+
+
 def detect_and_set_counts(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Detect multi-instance resources and set synthetic count attributes.
 
@@ -309,9 +375,14 @@ def detect_and_set_counts(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     if not patterns:
         return tfdata
 
+    subnet_refs: Dict[str, Set[str]] = {}
     resources_to_expand = _scan_resources_for_patterns(
-        tfdata.get("all_resource", {}), patterns, tfdata.get("graphdict", {})
+        tfdata.get("all_resource", {}),
+        patterns,
+        tfdata.get("graphdict", {}),
+        subnet_refs,
     )
+    _link_subnets_to_spanning_resources(tfdata.get("graphdict", {}), subnet_refs)
 
     _apply_counts_to_graph(
         resources_to_expand,

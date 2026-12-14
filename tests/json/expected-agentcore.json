@@ -1,4 +1,10 @@
 {
+  "aws_az.availability_zone_euw1_az1": [
+    "module.sandbox.aws_subnet.sandbox[\"euw1-az1\"]~1"
+  ],
+  "aws_az.availability_zone_euw1_az2": [
+    "module.sandbox.aws_subnet.sandbox[\"euw1-az2\"]~1"
+  ],
   "aws_bedrockagentcore_agent_runtime.agent": [
     "aws_bedrockagentcore_agent_runtime_endpoint.live",
     "aws_bedrockagentcore_browser.web",
@@ -89,5 +95,23 @@
   ],
   "aws_s3vectors_vector_bucket.knowledge": [
     "aws_s3vectors_index.documents"
+  ],
+  "module.sandbox.aws_bedrockagentcore_code_interpreter.vpc~1": [],
+  "module.sandbox.aws_bedrockagentcore_code_interpreter.vpc~2": [],
+  "module.sandbox.aws_security_group.sandbox~1": [
+    "module.sandbox.aws_bedrockagentcore_code_interpreter.vpc~1"
+  ],
+  "module.sandbox.aws_security_group.sandbox~2": [
+    "module.sandbox.aws_bedrockagentcore_code_interpreter.vpc~2"
+  ],
+  "module.sandbox.aws_subnet.sandbox[\"euw1-az1\"]~1": [
+    "module.sandbox.aws_security_group.sandbox~1"
+  ],
+  "module.sandbox.aws_subnet.sandbox[\"euw1-az2\"]~1": [
+    "module.sandbox.aws_security_group.sandbox~2"
+  ],
+  "module.sandbox.aws_vpc.sandbox": [
+    "aws_az.availability_zone_euw1_az1",
+    "aws_az.availability_zone_euw1_az2"
   ]
 }

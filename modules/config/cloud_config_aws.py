@@ -646,6 +646,17 @@ AWS_MULTI_INSTANCE_PATTERNS = [
         "resource_pattern": r"\$\{(aws_subnet\.\w+)",
         "description": "Directory Service with domain controllers in two subnets",
     },
+    {
+        "resource_types": [
+            "aws_bedrockagentcore_agent_runtime",
+            "aws_bedrockagentcore_code_interpreter",
+            "aws_bedrockagentcore_browser",
+        ],
+        "trigger_attributes": ["network_configuration"],
+        "also_expand_attributes": [],
+        "resource_pattern": r"\$\{(aws_subnet\.\w+)",
+        "description": "AgentCore runtime, code interpreter or browser in VPC mode, with a network interface in each subnet",
+    },
     # Add more AWS patterns as needed
 ]
 
