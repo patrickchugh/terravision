@@ -47,8 +47,11 @@ RUNTIME = "aws_bedrockagentcore_agent_runtime"
 MEMORY = "aws_bedrockagentcore_memory"
 GATEWAY = "aws_bedrockagentcore_gateway"
 TARGET = "aws_bedrockagentcore_gateway_target"
-API_KEY = "aws_bedrockagentcore_api_key_credential_provider"
-OAUTH = "aws_bedrockagentcore_oauth2_credential_provider"
+# The Terraform types an AgentCore CLI credential becomes, by kind
+IDENTITY_PROVIDER_TYPES = {
+    "keys": "aws_bedrockagentcore_api_key_credential_provider",
+    "oauth2": "aws_bedrockagentcore_oauth2_credential_provider",
+}
 POLICY_ENGINE = "aws_bedrockagentcore_policy_engine"
 EVALUATOR = "aws_bedrockagentcore_evaluator"
 ONLINE_EVAL = "aws_bedrockagentcore_online_evaluation_config"
@@ -228,9 +231,9 @@ def inject_agentcore_project(tfdata: Dict[str, Any]) -> Dict[str, Any]:
         if not name:
             continue
         kind = (
-            OAUTH
+            IDENTITY_PROVIDER_TYPES["oauth2"]
             if "oauth" in str(credential.get("authorizerType")).lower()
-            else API_KEY
+            else IDENTITY_PROVIDER_TYPES["keys"]
         )
         credentials[name] = node_for(
             kind, name, {"type": credential.get("authorizerType")}
