@@ -201,7 +201,7 @@ class TestPrepareTgSource:
 class TestParseTgDependencies:
     """Tests for _parse_tg_dependencies().
 
-    Uses mocked hcl2.load output since python-hcl2 returns custom dict-like
+    Uses mocked helpers.load_hcl output since python-hcl2 returns custom dict-like
     objects whose indexing differs from standard lists.
     """
 
@@ -225,7 +225,7 @@ class TestParseTgDependencies:
             ],
         }
 
-        with patch("modules.tgwrapper.hcl2.load", return_value=mock_parsed):
+        with patch("modules.tgwrapper.helpers.load_hcl", return_value=mock_parsed):
             result = tgwrapper._parse_tg_dependencies(tmpdir)
 
         # Check dependencies
@@ -260,7 +260,7 @@ class TestParseTgDependencies:
             "inputs": [{"region": "us-east-1"}],
         }
 
-        with patch("modules.tgwrapper.hcl2.load", return_value=mock_parsed):
+        with patch("modules.tgwrapper.helpers.load_hcl", return_value=mock_parsed):
             result = tgwrapper._parse_tg_dependencies(tmpdir)
         assert result["dependencies"] == {}
         assert result["dep_inputs"] == {}
@@ -284,7 +284,7 @@ class TestParseTgDependencies:
             ],
         }
 
-        with patch("modules.tgwrapper.hcl2.load", return_value=mock_parsed):
+        with patch("modules.tgwrapper.helpers.load_hcl", return_value=mock_parsed):
             result = tgwrapper._parse_tg_dependencies(tmpdir)
         # config_path defaults to "" -> normpath resolves to tmpdir itself
         assert "vpc" in result["dependencies"]
@@ -303,7 +303,7 @@ class TestParseTgDependencies:
             ],
         }
 
-        with patch("modules.tgwrapper.hcl2.load", return_value=mock_parsed):
+        with patch("modules.tgwrapper.helpers.load_hcl", return_value=mock_parsed):
             result = tgwrapper._parse_tg_dependencies(tmpdir)
         assert result["dep_inputs"] == {}
 

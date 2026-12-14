@@ -25,7 +25,7 @@ import os
 import re
 from typing import Dict, List, Set
 
-import hcl2
+import modules.helpers as helpers
 
 SUPPORTED = ("aws", "google", "google-beta")
 
@@ -93,7 +93,7 @@ def provider_aliases(codepath: str) -> Dict[str, Set[str]]:
             continue
         try:
             with open(path, encoding="utf-8") as handle:
-                parsed = hcl2.load(handle)
+                parsed = helpers.load_hcl(handle)
         except Exception:  # noqa: BLE001 - one unreadable file must not stop the run
             continue
         for block in parsed.get("provider", []):
