@@ -7,7 +7,9 @@ description: Generate a cloud architecture diagram from Terraform code. TerraVis
 
 TerraVision turns Terraform code into a cloud architecture diagram. It reads the output of `terraform plan`, works out which resources connect to or sit inside which, and draws them with the official AWS, Azure and Google Cloud icons. Because the diagram comes from the plan, it shows what the code deploys, not an approximation of it.
 
-![Architecture diagram generated from Terraform by TerraVision](https://raw.githubusercontent.com/patrickchugh/terravision/main/images/architecture.png)
+<iframe src="../assets/diagrams/wordpress-fargate-flows.html" title="WordPress on Amazon ECS Fargate, drawn from Terraform by TerraVision, with a numbered request flow" style="width:100%;height:640px;border:1px solid #d0d7de;border-radius:6px" loading="lazy"></iframe>
+
+*WordPress on ECS Fargate, drawn from [its Terraform](https://github.com/patrickchugh/terraform-examples/tree/main/aws/wordpress_fargate) with a numbered flow from an [annotation file](assets/diagrams/wordpress-fargate-flows.annotations.yml). Scroll to zoom into any icon, drag to pan, and click a resource to see its settings. [Open it full screen](assets/diagrams/wordpress-fargate-flows.html), or download the [SVG](assets/diagrams/wordpress-fargate-flows.svg).*
 
 ## How do I generate an architecture diagram from Terraform?
 

@@ -13,6 +13,7 @@ import platform
 import re
 import shutil
 import subprocess
+import tempfile
 from contextlib import suppress
 from pathlib import Path
 from sys import exit
@@ -1547,19 +1548,32 @@ def node_label(name: str, tfdata: Dict[str, Any], is_group: bool = False) -> str
 _IMAGE_ROOT = Path(__file__).resolve().parents[1] / "resource_images"
 
 
-def is_bundled_image(path: str) -> bool:
-    """Whether ``path`` is an icon file shipped with TerraVision.
+# Flow step badges TerraVision draws (drawing._badge_image), by their
+# generated names only
+_BADGE_DIR = Path(tempfile.gettempdir()) / "terravision-badges"
+_BADGE_NAME = re.compile(r"^badge-[0-9a-f]{16}\.png$")
 
-    SVG, HTML and draw.io output embed the icons a diagram references, so
+
+def is_bundled_image(path: str) -> bool:
+    """Whether ``path`` is an image TerraVision itself provides.
+
+    SVG, HTML and draw.io output embed the images a diagram references, so
     the files stay self-contained. Only TerraVision's own images may be
-    read for that: a link added through a label could otherwise name any
-    file the user can read, and its content would be copied into the output.
+    read for that: its icons, and the flow step badges it generates. A link
+    added through a label could otherwise name any file the user can read,
+    and its content would be copied into the output.
     """
     try:
         resolved = Path(path).resolve()
     except (OSError, ValueError):
         return False
-    return resolved.is_file() and resolved.is_relative_to(_IMAGE_ROOT)
+    if not resolved.is_file():
+        return False
+    if resolved.is_relative_to(_IMAGE_ROOT):
+        return True
+    return resolved.parent == _BADGE_DIR.resolve() and bool(
+        _BADGE_NAME.match(resolved.name)
+    )
 
 
 def _renamed_types() -> Dict[str, str]:

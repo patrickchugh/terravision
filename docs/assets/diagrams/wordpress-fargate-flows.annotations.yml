@@ -1,0 +1,18 @@
+format: 0.2
+title: WordPress on Amazon ECS Fargate
+flows:
+  page_view:
+    description: A visitor loads a WordPress page
+    steps:
+      - resource: tv_aws_users.users -> aws_route53_record.route_53
+        detail: Looks up the site's domain
+      - resource: tv_aws_users.users -> aws_cloudfront_distribution.this
+        detail: Requests the page over HTTPS
+      - resource: aws_cloudfront_distribution.this -> aws_alb.elb
+        detail: Cache miss goes to the load balancer
+      - resource: aws_alb.elb -> tv_aws_fargate.ecs
+        detail: Routed to a WordPress task
+      - resource: tv_aws_fargate.ecs -> tv_aws_rds_aurora_mysql.this
+        detail: Reads posts from Aurora MySQL
+      - resource: tv_aws_fargate.ecs -> aws_efs_file_system.efs
+        detail: Serves uploads and themes from EFS
