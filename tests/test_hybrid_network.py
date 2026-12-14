@@ -249,7 +249,7 @@ def _db_tfdata(multi_az):
 
 def test_single_az_database_is_in_its_vpc(graph):
     """It was drawn outside every VPC; which subnet it runs in is not known."""
-    assert "aws_rds_postgres.orders" in graph["aws_vpc.production"]
+    assert "tv_aws_rds_postgres.orders" in graph["aws_vpc.production"]
 
 
 def test_multi_az_database_has_a_copy_in_each_subnet_of_its_group():

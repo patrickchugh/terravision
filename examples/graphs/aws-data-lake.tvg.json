@@ -54,7 +54,7 @@
     "aws_subnet.endpoints~1"
   ],
   "aws_subnet.data~1": [
-    "aws_rds_aurora_mysql.orders_db~1"
+    "tv_aws_rds_aurora_mysql.orders_db~1"
   ],
   "aws_subnet.processing~1": [
     "aws_dms_replication_instance.orders_cdc~1",
@@ -67,7 +67,7 @@
     "aws_vpc_endpoint.glue~1",
     "aws_vpc_endpoint.secrets_manager~1"
   ],
-  "aws_rds_aurora_mysql.orders_db~1": [
+  "tv_aws_rds_aurora_mysql.orders_db~1": [
     "aws_dms_replication_instance.orders_cdc~1"
   ],
   "aws_dms_replication_instance.orders_cdc~1": [
@@ -101,7 +101,7 @@
     "aws_subnet.endpoints~2"
   ],
   "aws_subnet.data~2": [
-    "aws_rds_aurora_mysql.orders_db~2"
+    "tv_aws_rds_aurora_mysql.orders_db~2"
   ],
   "aws_subnet.processing~2": [
     "aws_dms_replication_instance.orders_cdc~2",
@@ -114,7 +114,7 @@
     "aws_vpc_endpoint.glue~2",
     "aws_vpc_endpoint.secrets_manager~2"
   ],
-  "aws_rds_aurora_mysql.orders_db~2": [
+  "tv_aws_rds_aurora_mysql.orders_db~2": [
     "aws_dms_replication_instance.orders_cdc~2"
   ],
   "aws_dms_replication_instance.orders_cdc~2": [

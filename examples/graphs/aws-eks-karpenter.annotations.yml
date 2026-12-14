@@ -25,11 +25,11 @@ update:
     cidr_block: 10.10.202.0/24
 connect:
   aws_instance.on_demand_node~1:
-  - aws_rds_aurora_postgres.orders~1: PostgreSQL 5432
+  - tv_aws_rds_aurora_postgres.orders~1: PostgreSQL 5432
   aws_instance.on_demand_node~2:
-  - aws_rds_aurora_postgres.orders~2: PostgreSQL 5432
+  - tv_aws_rds_aurora_postgres.orders~2: PostgreSQL 5432
   aws_instance.on_demand_node~3:
-  - aws_rds_aurora_postgres.orders~3: PostgreSQL 5432
+  - tv_aws_rds_aurora_postgres.orders~3: PostgreSQL 5432
   tv_karpenter.karpenter~1:
   - aws_vpc_endpoint.ecr_ec2_sqs~1: EC2 and SQS APIs
   tv_karpenter.karpenter~2:
@@ -53,7 +53,7 @@ flows:
     - resource: aws_alb.ingress~1 -> aws_instance.on_demand_node~1
       xlabel: Ingress
       detail: The load balancer forwards to pods on the NodePool's On-Demand or Spot nodes
-    - resource: aws_instance.on_demand_node~1 -> aws_rds_aurora_postgres.orders~1
+    - resource: aws_instance.on_demand_node~1 -> tv_aws_rds_aurora_postgres.orders~1
       xlabel: Query
       detail: Pods read and write orders in Aurora PostgreSQL
   Spot interruption:

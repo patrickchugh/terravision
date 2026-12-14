@@ -147,7 +147,7 @@ _FLOWS_DOC = (
 )
 _EDGE_LABELS_DOC = (
     "Optional text on arrows the graph already has, to say what each "
-    'connection does: {"aws_ecs_fargate.app~1 -> aws_rds_sqlserver.db": '
+    'connection does: {"aws_ecs_fargate.app~1 -> tv_aws_rds_sqlserver.db": '
     '"Reads orders"}. Either direction names the arrow; a label never adds '
     "one. Keep labels to a few words; offer them with the flows rather than "
     "adding them unasked."

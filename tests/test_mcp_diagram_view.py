@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from modules import mcp_service
+from modules import helpers, mcp_service
 from modules.mcp_service import McpServiceError
 
 GRAPH = {
@@ -23,7 +23,7 @@ GRAPH = {
     "aws_vpc.main": ["aws_subnet.app"],
     "aws_subnet.app": ["aws_alb.api", "aws_ecs_fargate.api"],
     "aws_alb.api": ["aws_ecs_fargate.api"],
-    "aws_ecs_fargate.api": ["aws_rds_sqlserver.db"],
+    "aws_ecs_fargate.api": ["tv_aws_rds_sqlserver.db"],
 }
 REPLAY_SOURCE = str(Path(__file__).parent / "json" / "bastion-tfdata.json")
 
@@ -858,7 +858,7 @@ def test_render_graph_warns_about_unknown_types_with_suggestions(outdir):
     )
     joined = "\n".join(result["warnings"])
     assert "Unknown type 'aws_rds_sql_server'" in joined
-    assert "Did you mean aws_rds_sqlserver" in joined
+    assert "Did you mean tv_aws_rds_sqlserver" in joined
     assert "aws_vpc is a container" in joined
 
 
@@ -1009,7 +1009,7 @@ FLOWS = {
                 "resource": "aws_alb.api -> aws_ecs_fargate.api",
                 "detail": "Request -> Fargate task",
             },
-            {"resource": "aws_rds_sqlserver.db", "detail": "Order saved"},
+            {"resource": "tv_aws_rds_sqlserver.db", "detail": "Order saved"},
         ],
     }
 }
@@ -1023,7 +1023,13 @@ def test_render_graph_draws_and_saves_flows(outdir):
     )
     assert "warnings" not in result
     saved = yaml.safe_load(Path(result["files"]["annotations"]).read_text())
-    assert saved == {"format": "0.3", "title": "Orders", "flows": FLOWS}
+    # Saved with the public tv_ names a graph file uses (issue #255)
+    assert saved == {
+        "format": "0.3",
+        "title": "Orders",
+        "flows": helpers.rename_nodes(FLOWS, helpers.public_name),
+    }
+    assert saved["flows"]["order"]["steps"][2]["resource"] == "tv_aws_rds_sqlserver.db"
     drawio = Path(result["files"]["drawio"]).read_text()
     assert "Order saved" in drawio
     # The view may read it, like every file in the set.
@@ -1100,8 +1106,8 @@ def test_render_graph_labels_arrows_and_saves_them(outdir):
         GRAPH,
         outfile="labels",
         edge_labels={
-            "aws_ecs_fargate.api -> aws_rds_sqlserver.db": "Reads orders",
-            "aws_rds_sqlserver.db -> tv_aws_users.users": "Nope",
+            "aws_ecs_fargate.api -> tv_aws_rds_sqlserver.db": "Reads orders",
+            "tv_aws_rds_sqlserver.db -> tv_aws_users.users": "Nope",
         },
         preview=False,
     )
@@ -1109,7 +1115,7 @@ def test_render_graph_labels_arrows_and_saves_them(outdir):
     assert "no arrow between them" in result["warnings"][0]
     saved = yaml.safe_load(Path(result["files"]["annotations"]).read_text())
     assert saved["connect"]["aws_ecs_fargate.api"] == [
-        {"aws_rds_sqlserver.db": "Reads orders"}
+        {"tv_aws_rds_sqlserver.db": "Reads orders"}
     ]
 
 

@@ -252,7 +252,7 @@ has `annotations`, a YAML file holding the title and flows, so
 `terravision draw --source <name>.tvg.json --annotate <name>.annotations.yml` draws the same
 diagram, and a step that draws no badge (a missing node or arrow, a container) is listed in
 `warnings`. `edge_labels` puts a few words on arrows the graph already has, keyed by arrow:
-`{"aws_ecs_fargate.app -> aws_rds_sqlserver.db": "Reads orders"}` (rule 11); a label never adds an
+`{"aws_ecs_fargate.app -> tv_aws_rds_sqlserver.db": "Reads orders"}` (rule 11); a label never adds an
 arrow, and one that is not drawn is listed in `warnings`. Labels are saved in the same
 `.annotations.yml`, under `connect`. `attributes` sets attributes on nodes the graph already has,
 as an annotation file's `update` section does; use it to give networks and subnets realistic CIDR

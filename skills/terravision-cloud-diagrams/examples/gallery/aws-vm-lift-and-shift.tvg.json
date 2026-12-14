@@ -58,7 +58,7 @@
     "aws_instance.app~1"
   ],
   "aws_subnet.data~1": [
-    "aws_rds_sqlserver.erp~1"
+    "tv_aws_rds_sqlserver.erp~1"
   ],
   "aws_subnet.shared~1": [
     "aws_fsx_windows_file_system.shares~1",
@@ -78,7 +78,7 @@
     "aws_instance.app~1"
   ],
   "aws_instance.app~1": [
-    "aws_rds_sqlserver.erp~1",
+    "tv_aws_rds_sqlserver.erp~1",
     "aws_fsx_windows_file_system.shares~1",
     "aws_vpc_endpoint.ssm~1",
     "aws_nat_gateway.egress~1"
@@ -115,7 +115,7 @@
     "aws_instance.app~2"
   ],
   "aws_subnet.data~2": [
-    "aws_rds_sqlserver.erp~2"
+    "tv_aws_rds_sqlserver.erp~2"
   ],
   "aws_subnet.shared~2": [
     "aws_fsx_windows_file_system.shares~2",
@@ -135,7 +135,7 @@
     "aws_instance.app~2"
   ],
   "aws_instance.app~2": [
-    "aws_rds_sqlserver.erp~2",
+    "tv_aws_rds_sqlserver.erp~2",
     "aws_fsx_windows_file_system.shares~2",
     "aws_vpc_endpoint.ssm~2",
     "aws_nat_gateway.egress~2"
@@ -171,7 +171,7 @@
     "aws_ssm_patch_baseline.windows"
   ],
   "aws_backup_plan.erp": [
-    "aws_rds_sqlserver.erp~1",
+    "tv_aws_rds_sqlserver.erp~1",
     "aws_fsx_windows_file_system.shares~1"
   ],
   "aws_group.shared_services": [

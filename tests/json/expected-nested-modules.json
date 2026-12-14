@@ -1,9 +1,9 @@
 {
   "aws_alb.elb~1": [
-    "aws_fargate.ecs~2"
+    "tv_aws_fargate.ecs~2"
   ],
   "aws_alb.elb~2": [
-    "aws_fargate.ecs~1"
+    "tv_aws_fargate.ecs~1"
   ],
   "aws_az.availability_zone_apse2_az1": [
     "module.az1_subnets[\"data-1\"].aws_subnet.this",
@@ -31,20 +31,6 @@
   ],
   "aws_default_route_table.main": [],
   "aws_ecs_cluster.ecs": [],
-  "aws_fargate.ecs~1": [
-    "aws_cloudwatch_log_group.cloudwatch",
-    "aws_ecs_cluster.ecs",
-    "aws_secretsmanager_secret.secretsmanager",
-    "module.mkhan-test_ecr_repository.aws_ecr_repository.this",
-    "module.pgadmin_ecr_repository.aws_ecr_repository.this"
-  ],
-  "aws_fargate.ecs~2": [
-    "aws_cloudwatch_log_group.cloudwatch",
-    "aws_ecs_cluster.ecs",
-    "aws_secretsmanager_secret.secretsmanager",
-    "module.mkhan-test_ecr_repository.aws_ecr_repository.this",
-    "module.pgadmin_ecr_repository.aws_ecr_repository.this"
-  ],
   "aws_group.iam": [
     "aws_iam_role.bastion",
     "aws_iam_role.ecs_pgadmin_task_execution_role",
@@ -67,8 +53,8 @@
   ],
   "aws_iam_role.ecs_pgadmin_task_execution_role": [],
   "aws_iam_role.ecs_task_role": [
-    "aws_fargate.ecs~1",
-    "aws_fargate.ecs~2",
+    "tv_aws_fargate.ecs~1",
+    "tv_aws_fargate.ecs~2",
     "aws_iam_role_policy.ecs_task_role_policy"
   ],
   "aws_iam_role_policy.ecs_pgadmin_exec_secrets": [],
@@ -124,7 +110,7 @@
     "module.ssm_bastion_host.aws_instance.bastion"
   ],
   "module.az1_subnets[\"pvt-2\"].aws_subnet.this": [
-    "aws_fargate.ecs~1",
+    "tv_aws_fargate.ecs~1",
     "module.az1_aws_route_table_association[\"pvt-2\"].aws_route_table_association.this"
   ],
   "module.az1_subnets[\"vpce-1\"].aws_subnet.this": [
@@ -160,7 +146,7 @@
     "module.az2_aws_route_table_association[\"pvt-1\"].aws_route_table_association.this"
   ],
   "module.az2_subnets[\"pvt-2\"].aws_subnet.this": [
-    "aws_fargate.ecs~2",
+    "tv_aws_fargate.ecs~2",
     "module.az2_aws_route_table_association[\"pvt-2\"].aws_route_table_association.this"
   ],
   "module.az2_subnets[\"vpce-1\"].aws_subnet.this": [
@@ -348,6 +334,20 @@
   "module.ssm_bastion_sg.aws_vpc_security_group_egress_rule.this[\"2-0.0.0.0/0\"][2-0.0.0.0/0]~1": [],
   "random_password.pgadmin_task": [
     "aws_secretsmanager_secret.secretsmanager"
+  ],
+  "tv_aws_fargate.ecs~1": [
+    "aws_cloudwatch_log_group.cloudwatch",
+    "aws_ecs_cluster.ecs",
+    "aws_secretsmanager_secret.secretsmanager",
+    "module.mkhan-test_ecr_repository.aws_ecr_repository.this",
+    "module.pgadmin_ecr_repository.aws_ecr_repository.this"
+  ],
+  "tv_aws_fargate.ecs~2": [
+    "aws_cloudwatch_log_group.cloudwatch",
+    "aws_ecs_cluster.ecs",
+    "aws_secretsmanager_secret.secretsmanager",
+    "module.mkhan-test_ecr_repository.aws_ecr_repository.this",
+    "module.pgadmin_ecr_repository.aws_ecr_repository.this"
   ],
   "tv_aws_internet.internet": [],
   "tv_aws_users.users": [
