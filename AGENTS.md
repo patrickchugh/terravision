@@ -63,11 +63,12 @@ poetry run terravision draw --source <path> --debug
 ### Testing
 
 ```bash
-# Run all tests
-poetry run pytest tests -v
+# Run all tests, in parallel on every CPU core (about a minute; slow
+# tests need AWS_PROFILE=terravision or other AWS credentials)
+poetry run pytest tests -n auto --dist loadgroup
 
-# Run non-slow tests (for pre-commit)
-poetry run pytest -m "not slow"
+# Run non-slow tests (for pre-commit): about 12 seconds in parallel
+poetry run pytest -m "not slow" -n auto --dist loadgroup
 
 # Run specific test file
 poetry run pytest tests/test_provider_detection.py -v

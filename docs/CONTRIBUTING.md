@@ -71,11 +71,12 @@ Optional extras for AI-annotation work:
 ### Running Tests
 
 ```bash
-# Run all tests
-poetry run pytest tests -v
+# Run all tests, in parallel on every CPU core (about a minute; slow
+# tests need AWS_PROFILE=terravision or other AWS credentials)
+poetry run pytest tests -n auto --dist loadgroup
 
-# Run non-slow tests (for quick validation)
-poetry run pytest -m "not slow"
+# Run non-slow tests (for quick validation): about 12 seconds in parallel
+poetry run pytest -m "not slow" -n auto --dist loadgroup
 
 # Run specific test file
 poetry run pytest tests/test_provider_detection.py -v
