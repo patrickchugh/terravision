@@ -2883,14 +2883,29 @@ def simplify_graphdict(tfdata: Dict[str, Any]) -> None:
             return False
         return base_name.split(".")[0] in compute_types
 
+    group_types = set(constants.get("GROUP_NODES", []))
+    had_members = {k for k, v in graphdict.items() if v}
+
+    def _is_group(resource_name: str) -> bool:
+        base_name = helpers.get_no_module_name(resource_name)
+        return bool(base_name) and base_name.split(".")[0] in group_types
+
     # Bridge connections: for kept nodes pointing to a removed node,
-    # replace with the removed node's resolved (non-removed) successors
+    # replace with the removed node's resolved (non-removed) successors.
+    # A kept box takes over a removed member's links only when that member
+    # is itself a box (a subnet or security group): its links are its
+    # contents. A removed leaf's links are where it points, not contents,
+    # so a box of IAM role policies must not fill up with whatever the
+    # policies grant access to (issue #318).
     for key in graphdict:
         if key in nodes_to_remove:
             continue
+        key_is_group = _is_group(key)
         new_connections = []
         for conn in graphdict[key]:
             if _should_remove(conn):
+                if key_is_group and not _is_group(conn):
+                    continue
                 for resolved in _resolve_successors(conn):
                     if resolved not in new_connections:
                         new_connections.append(resolved)
@@ -2902,6 +2917,14 @@ def simplify_graphdict(tfdata: Dict[str, Any]) -> None:
     # Remove the group nodes themselves
     for node in nodes_to_remove:
         del graphdict[node]
+
+    # A kept box whose members were all removed has nothing left to hold
+    for node in [k for k, v in graphdict.items() if not v and _is_group(k)]:
+        if node in had_members:
+            del graphdict[node]
+            for links in graphdict.values():
+                if node in links:
+                    links.remove(node)
 
     # Collapse numbered instances into a single resource.
     # Strip both ~N (terravision suffix) and [N] (terraform count index).
