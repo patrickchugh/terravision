@@ -287,7 +287,7 @@ New here? Designing something new: [AI cloud architecture diagram generator](ai-
 
 | Provider         | Status          | Resource types |
 | ---------------- | --------------- | -------------- |
-| **AWS**          | ✅ Full support | 427 types      |
+| **AWS**          | ✅ Full support | 441 types      |
 | **Google Cloud** | ✅ Full support | 267 types      |
 | **Azure**        | ✅ Full support | 263 types      |
 

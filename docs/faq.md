@@ -160,7 +160,7 @@ Create a `terravision.yml` in your Terraform directory. See the [Annotations Gui
 
 | Provider         | Status          | Resource types |
 | ---------------- | --------------- | -------------- |
-| **AWS**          | ✅ Full support | 427 types      |
+| **AWS**          | ✅ Full support | 441 types      |
 | **Google Cloud** | ✅ Full support | 267 types      |
 | **Azure**        | ✅ Full support | 263 types      |
 

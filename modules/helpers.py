@@ -1206,6 +1206,7 @@ _BRAND_CASING = {
         "CosmosDB",
         "DocumentDB",
         "MemoryDB",
+        "AgentCore",
     )
 }
 

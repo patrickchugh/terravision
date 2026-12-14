@@ -362,6 +362,12 @@ AWS_FORCED_ORIGIN = [
     "aws_s3_bucket_notification",  # S3 notifications trigger services (source only, not destination)
     "aws_wafv2_web_acl",  # WAF protects resources (source only, not destination)
     "aws_waf_web_acl",  # WAF Classic protects resources (source only, not destination)
+    # AgentCore: Terraform references run from what is used to its user (the
+    # runtime names its memory, gateway, tools and tables), so the arrows
+    # point at the runtime. The runtime calls them. Listed after the gateway:
+    # when both are origins, the later one is reversed to point away.
+    "aws_bedrockagentcore_gateway.",
+    "aws_bedrockagentcore_agent_runtime.",
 ]
 
 
@@ -431,6 +437,22 @@ AWS_HIDE_NODES = [
     # network, and the policy and its rule groups configure them.
     "aws_networkfirewall_firewall_policy",
     "aws_networkfirewall_rule_group",
+    # A Lambda layer is code packaged for the functions that use it, which
+    # are drawn already
+    "aws_lambda_layer_version",
+    # AgentCore parts that configure a component drawn already: a runtime's
+    # endpoint, a memory's strategy, the gateway's rules and policies, a
+    # browser profile, resource policies and the token vault's key setting
+    # (its KMS key is drawn). Gateway targets that call a Lambda are folded
+    # into a gateway -> function arrow by aws_handle_agentcore_gateway_targets.
+    "aws_bedrockagentcore_agent_runtime_endpoint",
+    "aws_bedrockagentcore_memory_strategy",
+    "aws_bedrockagentcore_gateway_rule",
+    "aws_bedrockagentcore_policy",
+    "aws_bedrockagentcore_browser_profile",
+    "aws_bedrockagentcore_resource_policy",
+    "aws_bedrockagentcore_token_vault_cmk",
+    "aws_s3vectors_vector_bucket_policy",
     "aws_vpc_dhcp_options",
     "aws_vpc_dhcp_options_association",
     # Wraps an IAM role for attachment to an instance; the role is what

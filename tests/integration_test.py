@@ -244,6 +244,13 @@ def test_help() -> None:
             "module-count-in-foreach-tfdata.json",
             "expected-module-count-in-foreach.json",
         ),
+        # An agent on Bedrock AgentCore, all in Terraform (issue #315): the
+        # runtime calls its gateway, memory, tools and table; the gateway
+        # calls each Lambda tool directly; the parts share one box.
+        (
+            "agentcore-tfdata.json",
+            "expected-agentcore.json",
+        ),
     ],
 )
 def test_graphdata_output(
