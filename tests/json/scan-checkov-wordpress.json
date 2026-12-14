@@ -1,0 +1,392 @@
+{
+ "check_type": "terraform_plan",
+ "results": {
+  "failed_checks": [
+   {
+    "check_id": "CKV_AWS_68",
+    "check_name": "CloudFront Distribution should have WAF enabled",
+    "resource": "aws_cloudfront_distribution.this",
+    "resource_address": "aws_cloudfront_distribution.this",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-general-policies/bc-aws-general-27"
+   },
+   {
+    "check_id": "CKV_AWS_174",
+    "check_name": "Verify CloudFront Distribution Viewer Certificate is using TLS v1.2 or higher",
+    "resource": "aws_cloudfront_distribution.this",
+    "resource_address": "aws_cloudfront_distribution.this",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-networking-policies/bc-aws-networking-63"
+   },
+   {
+    "check_id": "CKV_AWS_310",
+    "check_name": "Ensure CloudFront distributions should have origin failover configured",
+    "resource": "aws_cloudfront_distribution.this",
+    "resource_address": "aws_cloudfront_distribution.this",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-general-policies/bc-aws-310"
+   },
+   {
+    "check_id": "CKV_AWS_86",
+    "check_name": "Ensure CloudFront distribution has Access Logging enabled",
+    "resource": "aws_cloudfront_distribution.this",
+    "resource_address": "aws_cloudfront_distribution.this",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-logging-policies/logging-20"
+   },
+   {
+    "check_id": "CKV_AWS_305",
+    "check_name": "Ensure CloudFront distribution has a default root object configured",
+    "resource": "aws_cloudfront_distribution.this",
+    "resource_address": "aws_cloudfront_distribution.this",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-general-policies/bc-aws-305"
+   },
+   {
+    "check_id": "CKV_AWS_374",
+    "check_name": "Ensure AWS CloudFront web distribution has geo restriction enabled",
+    "resource": "aws_cloudfront_distribution.this",
+    "resource_address": "aws_cloudfront_distribution.this",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-networking-policies/bc-aws-374"
+   },
+   {
+    "check_id": "CKV_AWS_338",
+    "check_name": "Ensure CloudWatch log groups retains logs for at least 1 year",
+    "resource": "aws_cloudwatch_log_group.wordpress",
+    "resource_address": "aws_cloudwatch_log_group.wordpress",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-logging-policies/bc-aws-338"
+   },
+   {
+    "check_id": "CKV_AWS_158",
+    "check_name": "Ensure that CloudWatch Log Group is encrypted by KMS",
+    "resource": "aws_cloudwatch_log_group.wordpress",
+    "resource_address": "aws_cloudwatch_log_group.wordpress",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-general-policies/ensure-that-cloudwatch-log-group-is-encrypted-by-kms"
+   },
+   {
+    "check_id": "CKV_AWS_65",
+    "check_name": "Ensure container insights are enabled on ECS cluster",
+    "resource": "aws_ecs_cluster.this",
+    "resource_address": "aws_ecs_cluster.this",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-logging-policies/bc-aws-logging-11"
+   },
+   {
+    "check_id": "CKV_AWS_332",
+    "check_name": "Ensure ECS Fargate services run on the latest Fargate platform version",
+    "resource": "aws_ecs_service.this",
+    "resource_address": "aws_ecs_service.this",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-general-policies/bc-aws-332"
+   },
+   {
+    "check_id": "CKV_AWS_97",
+    "check_name": "Ensure Encryption in transit is enabled for EFS volumes in ECS Task definitions",
+    "resource": "aws_ecs_task_definition.this",
+    "resource_address": "aws_ecs_task_definition.this",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-general-policies/bc-aws-general-39"
+   },
+   {
+    "check_id": "CKV_AWS_184",
+    "check_name": "Ensure resource is encrypted by KMS using a customer managed Key (CMK)",
+    "resource": "aws_efs_file_system.this",
+    "resource_address": "aws_efs_file_system.this",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-general-policies/bc-aws-general-104"
+   },
+   {
+    "check_id": "CKV_AWS_42",
+    "check_name": "Ensure EFS is securely encrypted",
+    "resource": "aws_efs_file_system.this",
+    "resource_address": "aws_efs_file_system.this",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-general-policies/general-17"
+   },
+   {
+    "check_id": "CKV_AWS_290",
+    "check_name": "Ensure IAM policies does not allow write access without constraints",
+    "resource": "aws_iam_policy.task_execution_policy",
+    "resource_address": "aws_iam_policy.task_execution_policy",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-iam-policies/bc-aws-290"
+   },
+   {
+    "check_id": "CKV_AWS_355",
+    "check_name": "Ensure no IAM policies documents allow \"*\" as a statement's resource for restrictable actions",
+    "resource": "aws_iam_policy.task_execution_policy",
+    "resource_address": "aws_iam_policy.task_execution_policy",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-iam-policies/bc-aws-355"
+   },
+   {
+    "check_id": "CKV_AWS_288",
+    "check_name": "Ensure IAM policies does not allow data exfiltration",
+    "resource": "aws_iam_policy.task_execution_policy",
+    "resource_address": "aws_iam_policy.task_execution_policy",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-iam-policies/bc-aws-288"
+   },
+   {
+    "check_id": "CKV_AWS_290",
+    "check_name": "Ensure IAM policies does not allow write access without constraints",
+    "resource": "aws_iam_policy.task_policy",
+    "resource_address": "aws_iam_policy.task_policy",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-iam-policies/bc-aws-290"
+   },
+   {
+    "check_id": "CKV_AWS_355",
+    "check_name": "Ensure no IAM policies documents allow \"*\" as a statement's resource for restrictable actions",
+    "resource": "aws_iam_policy.task_policy",
+    "resource_address": "aws_iam_policy.task_policy",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-iam-policies/bc-aws-355"
+   },
+   {
+    "check_id": "CKV_AWS_139",
+    "check_name": "Ensure that RDS clusters have deletion protection enabled",
+    "resource": "aws_rds_cluster.this",
+    "resource_address": "aws_rds_cluster.this",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-general-policies/ensure-that-rds-clusters-and-instances-have-deletion-protection-enabled"
+   },
+   {
+    "check_id": "CKV_AWS_324",
+    "check_name": "Ensure that RDS Cluster log capture is enabled",
+    "resource": "aws_rds_cluster.this",
+    "resource_address": "aws_rds_cluster.this",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-logging-policies/bc-aws-324"
+   },
+   {
+    "check_id": "CKV_AWS_162",
+    "check_name": "Ensure RDS cluster has IAM authentication enabled",
+    "resource": "aws_rds_cluster.this",
+    "resource_address": "aws_rds_cluster.this",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-iam-policies/ensure-rds-cluster-has-iam-authentication-enabled"
+   },
+   {
+    "check_id": "CKV_AWS_327",
+    "check_name": "Ensure RDS Clusters are encrypted using KMS CMKs",
+    "resource": "aws_rds_cluster.this",
+    "resource_address": "aws_rds_cluster.this",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-general-policies/bc-aws-327"
+   },
+   {
+    "check_id": "CKV_AWS_313",
+    "check_name": "Ensure RDS cluster configured to copy tags to snapshots",
+    "resource": "aws_rds_cluster.this",
+    "resource_address": "aws_rds_cluster.this",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-general-policies/bc-aws-313"
+   },
+   {
+    "check_id": "CKV_AWS_326",
+    "check_name": "Ensure that RDS Aurora Clusters have backtracking enabled",
+    "resource": "aws_rds_cluster.this",
+    "resource_address": "aws_rds_cluster.this",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-general-policies/bc-aws-326"
+   },
+   {
+    "check_id": "CKV_AWS_325",
+    "check_name": "Ensure that RDS Cluster audit logging is enabled for MySQL engine",
+    "resource": "aws_rds_cluster.this",
+    "resource_address": "aws_rds_cluster.this",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-logging-policies/bc-aws-325"
+   },
+   {
+    "check_id": "CKV_AWS_382",
+    "check_name": "Ensure no security groups allow egress from 0.0.0.0:0 to port -1",
+    "resource": "aws_security_group.alb",
+    "resource_address": "aws_security_group.alb",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-networking-policies/bc-aws-382"
+   },
+   {
+    "check_id": "CKV_AWS_382",
+    "check_name": "Ensure no security groups allow egress from 0.0.0.0:0 to port -1",
+    "resource": "aws_security_group.db",
+    "resource_address": "aws_security_group.db",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-networking-policies/bc-aws-382"
+   },
+   {
+    "check_id": "CKV_AWS_382",
+    "check_name": "Ensure no security groups allow egress from 0.0.0.0:0 to port -1",
+    "resource": "aws_security_group.efs",
+    "resource_address": "aws_security_group.efs",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-networking-policies/bc-aws-382"
+   },
+   {
+    "check_id": "CKV_AWS_382",
+    "check_name": "Ensure no security groups allow egress from 0.0.0.0:0 to port -1",
+    "resource": "aws_security_group.wordpress",
+    "resource_address": "aws_security_group.wordpress",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-networking-policies/bc-aws-382"
+   },
+   {
+    "check_id": "CKV_AWS_337",
+    "check_name": "Ensure SSM parameters are using KMS CMK",
+    "resource": "aws_ssm_parameter.db_master_password",
+    "resource_address": "aws_ssm_parameter.db_master_password",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-general-policies/bc-aws-337"
+   },
+   {
+    "check_id": "CKV_AWS_337",
+    "check_name": "Ensure SSM parameters are using KMS CMK",
+    "resource": "aws_ssm_parameter.db_master_user",
+    "resource_address": "aws_ssm_parameter.db_master_user",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-general-policies/bc-aws-337"
+   },
+   {
+    "check_id": "CKV_AWS_150",
+    "check_name": "Ensure that Load Balancer has deletion protection enabled",
+    "resource": "module.alb.aws_lb.this[0]",
+    "resource_address": "module.alb.aws_lb.this[0]",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-general-policies/bc-aws-150"
+   },
+   {
+    "check_id": "CKV_AWS_91",
+    "check_name": "Ensure the ELBv2 (Application/Network) has access logging enabled",
+    "resource": "module.alb.aws_lb.this[0]",
+    "resource_address": "module.alb.aws_lb.this[0]",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-logging-policies/bc-aws-logging-22"
+   },
+   {
+    "check_id": "CKV_AWS_131",
+    "check_name": "Ensure that ALB drops HTTP headers",
+    "resource": "module.alb.aws_lb.this[0]",
+    "resource_address": "module.alb.aws_lb.this[0]",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-networking-policies/ensure-that-alb-drops-http-headers"
+   },
+   {
+    "check_id": "CKV_AWS_261",
+    "check_name": "Ensure HTTP HTTPS Target group defines Healthcheck",
+    "resource": "module.alb.aws_lb_target_group.main[0]",
+    "resource_address": "module.alb.aws_lb_target_group.main[0]",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-general-policies/ensure-aws-kendra-index-server-side-encryption-uses-customer-managed-keys-cmks"
+   },
+   {
+    "check_id": "CKV2_AWS_11",
+    "check_name": "Ensure VPC flow logging is enabled in all VPCs",
+    "resource": "module.vpc.aws_vpc.this[0]",
+    "resource_address": "module.vpc.aws_vpc.this[0]",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-logging-policies/logging-9-enable-vpc-flow-logging"
+   },
+   {
+    "check_id": "CKV2_AWS_5",
+    "check_name": "Ensure that Security Groups are attached to another resource",
+    "resource": "aws_security_group.wordpress",
+    "resource_address": "aws_security_group.wordpress",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-networking-policies/ensure-that-security-groups-are-attached-to-ec2-instances-or-elastic-network-interfaces-enis"
+   },
+   {
+    "check_id": "CKV2_AWS_8",
+    "check_name": "Ensure that RDS clusters has backup plan of AWS Backup",
+    "resource": "aws_rds_cluster.this",
+    "resource_address": "aws_rds_cluster.this",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-general-policies/ensure-that-rds-clusters-has-backup-plan-of-aws-backup"
+   },
+   {
+    "check_id": "CKV2_AWS_74",
+    "check_name": "Ensure AWS Load Balancers use strong ciphers",
+    "resource": "module.alb.aws_lb_listener.frontend_https[0]",
+    "resource_address": "module.alb.aws_lb_listener.frontend_https[0]",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-networking-policies/bc-aws-2-74"
+   },
+   {
+    "check_id": "CKV2_AWS_19",
+    "check_name": "Ensure that all EIP addresses allocated to a VPC are attached to EC2 instances",
+    "resource": "module.vpc.aws_eip.nat[0]",
+    "resource_address": "module.vpc.aws_eip.nat[0]",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-networking-policies/ensure-that-all-eip-addresses-allocated-to-a-vpc-are-attached-to-ec2-instances"
+   },
+   {
+    "check_id": "CKV2_AWS_19",
+    "check_name": "Ensure that all EIP addresses allocated to a VPC are attached to EC2 instances",
+    "resource": "module.vpc.aws_eip.nat[1]",
+    "resource_address": "module.vpc.aws_eip.nat[1]",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-networking-policies/ensure-that-all-eip-addresses-allocated-to-a-vpc-are-attached-to-ec2-instances"
+   },
+   {
+    "check_id": "CKV2_AWS_19",
+    "check_name": "Ensure that all EIP addresses allocated to a VPC are attached to EC2 instances",
+    "resource": "module.vpc.aws_eip.nat[2]",
+    "resource_address": "module.vpc.aws_eip.nat[2]",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-networking-policies/ensure-that-all-eip-addresses-allocated-to-a-vpc-are-attached-to-ec2-instances"
+   },
+   {
+    "check_id": "CKV_AWS_378",
+    "check_name": "Ensure AWS Load Balancer doesn't use HTTP protocol",
+    "resource": "aws_lb_target_group.this",
+    "resource_address": "aws_lb_target_group.this",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-networking-policies/bc-aws-378"
+   },
+   {
+    "check_id": "CKV_AWS_378",
+    "check_name": "Ensure AWS Load Balancer doesn't use HTTP protocol",
+    "resource": "module.alb.aws_lb_target_group.main[0]",
+    "resource_address": "module.alb.aws_lb_target_group.main[0]",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-networking-policies/bc-aws-378"
+   },
+   {
+    "check_id": "CKV2_AWS_47",
+    "check_name": "Ensure AWS CloudFront attached WAFv2 WebACL is configured with AMR for Log4j Vulnerability",
+    "resource": "aws_cloudfront_distribution.this",
+    "resource_address": "aws_cloudfront_distribution.this",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-general-policies/bc-aws-general-47"
+   },
+   {
+    "check_id": "CKV2_AWS_32",
+    "check_name": "Ensure CloudFront distribution has a response headers policy attached",
+    "resource": "aws_cloudfront_distribution.this",
+    "resource_address": "aws_cloudfront_distribution.this",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-networking-policies/bc-aws-networking-65"
+   },
+   {
+    "check_id": "CKV_AWS_103",
+    "check_name": "Ensure that load balancer is using at least TLS 1.2",
+    "resource": "module.alb.aws_lb_listener.frontend_https[0]",
+    "resource_address": "module.alb.aws_lb_listener.frontend_https[0]",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-general-policies/bc-aws-general-43"
+   },
+   {
+    "check_id": "CKV2_AWS_28",
+    "check_name": "Ensure public facing ALB are protected by WAF",
+    "resource": "module.alb.aws_lb.this[0]",
+    "resource_address": "module.alb.aws_lb.this[0]",
+    "severity": null,
+    "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-networking-policies/ensure-public-facing-alb-are-protected-by-waf"
+   }
+  ],
+  "passed_checks": []
+ }
+}

@@ -193,6 +193,7 @@ terravision visualise [OPTIONS]
 | `--graphfile` | Pre-generated Terraform graph DOT | None | `--graphfile graph.dot` |
 | `--engine` | Infra engine binary: `terraform`, `tofu` (OpenTofu), or `auto` (detect) | `auto` | `--engine tofu` |
 | `--state` | Terraform state, to show deployed values in a **Deployed** tab (see below) | None | `--state state.json` |
+| `--security` | Run a security scanner on the plan and mark its findings (see below): `auto`, `checkov` or `trivy` | None | `--security auto` |
 | `--debug` | Enable debug output | False | `--debug` |
 
 **Interactive features in the generated HTML:**
@@ -214,6 +215,20 @@ terravision visualise --source ./infra --state state.json
 ```
 
 TerraVision never fetches state itself: you pull it with your own access. State holds secrets in plain text, so every value Terraform marks sensitive, and any attribute named like a secret (password, token, private key...), is replaced with `(sensitive)` before it reaches the page. The page still holds deployed values, so share it with care. The MCP tool `generate_interactive_html` takes the same file as `statefile`.
+
+**Security findings for review.** `--security` runs an infrastructure-as-code scanner on the plan and puts its findings on the page: a coloured count on each resource or box with findings (red for critical through green for low), a **Findings** tab in its details panel, and a **Security** button listing every finding, worst first, each linked to its resource.
+
+```bash
+pip install checkov            # or install Trivy: https://trivy.dev
+terravision visualise --source ./infra --security auto
+```
+
+| Scanner | Strength | Limitation |
+|---------|----------|------------|
+| Checkov | Names each resource by its full Terraform address, so every finding lands on the right resource | Severity needs a Prisma Cloud API key; otherwise findings show as UNRATED |
+| Trivy | Rates each finding LOW to CRITICAL | Reports resources from a plan without their module path, so a finding shows on every resource with that type and name |
+
+`auto` uses Checkov when it is installed, else Trivy. The scanner runs on your machine like Graphviz and Terraform; nothing is sent anywhere. The MCP tool `generate_interactive_html` takes the same choice as `security`.
 
 **Examples:**
 

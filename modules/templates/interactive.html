@@ -70,6 +70,16 @@
             line-height: 1;
         }
         .ctrl-btn:hover { background: #e8e8e8; }
+        #btn-security { width: auto; padding: 0 10px; color: #c0392b; font-weight: 600; }
+        .finding { border-left: 3px solid #7f8c8d; padding: 6px 10px; margin: 0 0 8px; background: #0f1f38; }
+        .finding .sev { font-size: 11px; font-weight: 700; margin-right: 6px; }
+        .sev-CRITICAL { color: #ff4d4f; } .sev-HIGH { color: #ff7a45; }
+        .sev-MEDIUM { color: #ffc53d; } .sev-LOW { color: #73d13d; }
+        .sev-UNRATED, .sev-UNKNOWN { color: #8fa3bf; }
+        .finding-CRITICAL { border-left-color: #ff4d4f; } .finding-HIGH { border-left-color: #ff7a45; }
+        .finding-MEDIUM { border-left-color: #ffc53d; } .finding-LOW { border-left-color: #73d13d; }
+        .finding a { color: #00d4ff; }
+        .finding .where { color: #8fa3bf; font-size: 12px; cursor: pointer; text-decoration: underline; }
         .ctrl-btn.active { background: #e8f4fd; border-color: #3498db; color: #3498db; }
 
         /* Search */
@@ -487,6 +497,7 @@
         <button class="ctrl-btn" id="btn-zoom-out" title="Zoom out">&minus;</button>
         <button class="ctrl-btn" id="btn-fit" title="Fit diagram to screen">Fit</button>
         <button class="ctrl-btn" id="btn-anim" title="Animate all edges">&#x25B6;</button>
+        <button class="ctrl-btn" id="btn-security" title="Security findings" style="display:none"></button>
     </div>
 
     <!-- Detail Panel -->
@@ -506,11 +517,13 @@
             <div class="panel-tab active" data-tab="processed">Plan Attributes</div>
             <div class="panel-tab" data-tab="raw">Enriched</div>
             <div class="panel-tab" data-tab="deployed" id="tab-deployed" style="display:none">Deployed</div>
+            <div class="panel-tab" data-tab="findings" id="tab-findings" style="display:none">Findings</div>
         </div>
         <div class="panel-body">
             <div class="panel-section active" id="section-processed"></div>
             <div class="panel-section" id="section-raw"></div>
             <div class="panel-section" id="section-deployed"></div>
+            <div class="panel-section" id="section-findings"></div>
         </div>
         <div class="related-section" id="related-section" style="display:none">
             <div id="related-links"></div>
@@ -861,6 +874,7 @@
                 var textEls = clickedEl.querySelectorAll('text');
                 var labels = [];
                 for (var i = 0; i < textEls.length; i++) {
+                    if (textEls[i].closest('.finding-mark')) continue;
                     var t = textEls[i].textContent.trim();
                     if (t) labels.push(t);
                 }
@@ -887,6 +901,7 @@
             sectionProcessed.innerHTML = buildAttrTable(planAttrs);
             sectionRaw.innerHTML = buildAttrTable(meta);
             showDeployed(deployedFor(tfName, origKey));
+            showFindings(findingsFor(tfName, origKey));
 
             // Activate first tab
             document.querySelectorAll('.panel-tab').forEach(function(t) { t.classList.remove('active'); });
@@ -1026,6 +1041,7 @@
             sectionProcessed.innerHTML = buildAttrTable(planAttrs);
             sectionRaw.innerHTML = buildAttrTable(meta);
             showDeployed(deployedFor(tfName, tfName));
+            showFindings(findingsFor(tfName, tfName));
 
             document.querySelectorAll('.panel-tab').forEach(function(t) { t.classList.remove('active'); });
             document.querySelectorAll('.panel-section').forEach(function(s) { s.classList.remove('active'); });
@@ -1050,6 +1066,50 @@
                 if (names[i] && deployed[names[i]]) return deployed[names[i]];
             }
             return null;
+        }
+
+        // Security findings (visualise --security), by plan address
+        var SECURITY = TERRAVISION_DATA.security || {};
+        var FINDINGS = SECURITY.by_address || {};
+
+        function lookupCandidates(tfName, origKey) {
+            var base = tfName.split('~')[0];
+            var copy = tfName.indexOf('~') > -1 ? parseInt(tfName.split('~')[1], 10) : 0;
+            var names = [origKey, tfName, base];
+            if (copy) names.push(base + '[' + (copy - 1) + ']');
+            return names;
+        }
+
+        var FINDINGS_BY_NODE = SECURITY.by_node || {};
+
+        function findingsFor(tfName, origKey) {
+            if (FINDINGS_BY_NODE[tfName]) return FINDINGS_BY_NODE[tfName];
+            var names = lookupCandidates(tfName, origKey);
+            for (var i = 0; i < names.length; i++) {
+                if (names[i] && FINDINGS[names[i]]) return FINDINGS[names[i]];
+            }
+            return null;
+        }
+
+        function findingHtml(f, address) {
+            var html = '<div class="finding finding-' + escapeHtml(f.severity) + '">' +
+                '<span class="sev sev-' + escapeHtml(f.severity) + '">' + escapeHtml(f.severity) + '</span>' +
+                escapeHtml(f.id) + ' ' + escapeHtml(f.title);
+            if (f.link && /^https:\/\//.test(f.link)) {
+                html += ' <a href="' + escapeHtml(f.link) + '" target="_blank" rel="noopener noreferrer">details</a>';
+            }
+            if (address) {
+                html += '<div class="where" data-address="' + escapeHtml(address) + '">' + escapeHtml(address) + '</div>';
+            }
+            return html + '</div>';
+        }
+
+        function showFindings(list) {
+            var tab = document.getElementById('tab-findings');
+            var section = document.getElementById('section-findings');
+            tab.style.display = list ? '' : 'none';
+            tab.textContent = list ? 'Findings (' + list.length + ')' : 'Findings';
+            section.innerHTML = list ? list.map(function(f) { return findingHtml(f); }).join('') : '';
         }
 
         function showDeployed(values) {
@@ -1253,6 +1313,84 @@
         document.getElementById('panel-close').addEventListener('click', closePanel);
 
         // Click on SVG nodes
+        // Mark resources with security findings, and list them all
+        (function() {
+            var total = 0;
+            for (var a in FINDINGS) total += FINDINGS[a].length;
+            if (!total) return;
+            var button = document.getElementById('btn-security');
+            button.style.display = '';
+            button.textContent = 'Security (' + total + ')';
+            var reverseOrig = {};
+            var origMap = TERRAVISION_DATA.original_name_map || {};
+            var nodeElements = {};
+            var allMap = Object.assign({}, nodeMap, TERRAVISION_DATA.cluster_id_map || {});
+            svg.selectAll('.node, .cluster').each(function() {
+                var titleEl = this.querySelector('title');
+                var gvId = titleEl ? titleEl.textContent.trim() : '';
+                nodeElements[gvId] = this;
+                var tfName = allMap[gvId];
+                if (!tfName) return;
+                var list = findingsFor(tfName, origMap[tfName] || tfName);
+                if (!list) return;
+                var box = this.getBBox();
+                var worst = list[0].severity;
+                var colour = {CRITICAL: '#ff4d4f', HIGH: '#ff7a45', MEDIUM: '#faad14', LOW: '#52c41a'}[worst] || '#8fa3bf';
+                var mark = d3.select(this).append('g').attr('class', 'finding-mark');
+                mark.append('circle').attr('cx', box.x + box.width - 10).attr('cy', box.y + 10)
+                    .attr('r', 30).attr('fill', colour).attr('stroke', '#fff').attr('stroke-width', 4);
+                mark.append('text').attr('x', box.x + box.width - 10).attr('y', box.y + 21)
+                    .attr('text-anchor', 'middle').attr('font-size', 32).attr('font-weight', 700)
+                    .attr('fill', '#fff').text(list.length);
+                mark.append('title').text(list.length + ' security finding(s), worst ' + worst);
+            });
+            button.addEventListener('click', function() {
+                panelTitle.textContent = 'Security findings';
+                panelSubtitle.textContent = total + ' from ' + (SECURITY.scanner || 'scanner');
+                panelInstanceBadge.style.display = 'none';
+                var rows = [];
+                Object.keys(FINDINGS).sort().forEach(function(address) {
+                    FINDINGS[address].forEach(function(f) { rows.push([f, address]); });
+                });
+                var order = {CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3};
+                rows.sort(function(x, y) {
+                    return ((order[x[0].severity] !== undefined ? order[x[0].severity] : 4) -
+                            (order[y[0].severity] !== undefined ? order[y[0].severity] : 4));
+                });
+                sectionProcessed.innerHTML = rows.map(function(r) { return findingHtml(r[0], r[1]); }).join('');
+                sectionRaw.innerHTML = '';
+                showDeployed(null);
+                showFindings(null);
+                document.querySelectorAll('.panel-tab').forEach(function(t) { t.classList.remove('active'); });
+                document.querySelectorAll('.panel-section').forEach(function(sec) { sec.classList.remove('active'); });
+                document.querySelector('.panel-tab[data-tab="processed"]').classList.add('active');
+                sectionProcessed.classList.add('active');
+                sectionProcessed.querySelectorAll('.where').forEach(function(el) {
+                    el.addEventListener('click', function() {
+                        var address = el.getAttribute('data-address');
+                        var gvId = null;
+                        for (var id in allMap) {
+                            var listed = FINDINGS_BY_NODE[allMap[id]] || [];
+                            if (allMap[id] === address || origMap[allMap[id]] === address ||
+                                listed === FINDINGS[address] ||
+                                (FINDINGS[address] || []).some(function(f) { return listed.indexOf(f) > -1; })) {
+                                gvId = id; break;
+                            }
+                        }
+                        if (gvId && nodeElements[gvId]) {
+                            var nodeEl = nodeElements[gvId];
+                            openPanel(gvId, nodeEl);
+                            addHighlight(nodeEl);
+                        } else {
+                            showNonDrawnResource(address);
+                        }
+                    });
+                });
+                relatedSection && (relatedSection.style.display = 'none');
+                panel.classList.add('open');
+            });
+        })();
+
         svg.selectAll('.node').on('click', function(event) {
             event.stopPropagation();
 
