@@ -547,6 +547,15 @@ def build_server() -> MCPServer:
                 "redacted. TerraVision never fetches state itself."
             ),
         ] = "",
+        security: Annotated[
+            str,
+            Field(
+                description="Optional security scan of the plan, with findings "
+                "marked on the diagram for a reviewer: 'auto' (Checkov if "
+                "installed, else Trivy), 'checkov' or 'trivy'. Leave empty to "
+                "skip. The scanner must be installed on the user's machine."
+            ),
+        ] = "",
     ) -> Dict[str, Any]:
         """Render a self-contained interactive HTML diagram for a human to open.
 
@@ -557,7 +566,7 @@ def build_server() -> MCPServer:
         Terraform code; for a JSON graph use render_graph with format "svg".
 
         Returns {"path", "provider"} pointing at the generated .html file, and
-        "messages" about the state file when one was given.
+        "messages" about the state file and security scan when asked for.
         """
         with _tool_errors():
             return mcp_service.run_interactive_html(
@@ -576,6 +585,7 @@ def build_server() -> MCPServer:
                 iconsize=iconsize,
                 title=title,
                 statefile=statefile,
+                security=security,
             )
 
     @mcp.tool()

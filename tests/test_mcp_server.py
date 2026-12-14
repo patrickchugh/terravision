@@ -125,6 +125,7 @@ def test_server_advertises_name_and_instructions(server):
                 "title",
                 "upgrade",
                 "statefile",
+                "security",
             },
         ),
     ],

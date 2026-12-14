@@ -16,6 +16,7 @@ import modules.tfwrapper as tfwrapper
 import modules.tgwrapper as tgwrapper
 import modules.resource_handlers as resource_handlers
 import modules.llm as llm
+import modules.security_scan as security_scan
 import modules.state_reader as state_reader
 import modules.validators as validators
 import modules.fileparser as fileparser
@@ -852,6 +853,12 @@ def graphdata(
     type=click.Path(),
     help="Terraform state (terraform show -json, or terraform state pull) to show deployed values in the details panel; secrets are redacted",
 )
+@click.option(
+    "--security",
+    default="",
+    type=click.Choice(["", "auto", "checkov", "trivy"], case_sensitive=False),
+    help="Run a security scanner on the plan and show its findings on the diagram: auto (Checkov, else Trivy), checkov or trivy",
+)
 def visualise(
     debug: bool,
     source: str,
@@ -874,6 +881,7 @@ def visualise(
     iconsize: int,
     title: str,
     statefile: str,
+    security: str,
 ) -> None:
     """Generate interactive HTML architecture diagram"""
     if helpers.is_graph_file_source(source):
@@ -945,6 +953,15 @@ def visualise(
             for message in state_reader.attach_state(tfdata, statefile):
                 click.echo(click.style(f"\n{message}", fg="yellow"))
         except state_reader.StateError as err:
+            click.echo(click.style(f"\nERROR: {err}", fg="red", bold=True))
+            sys.exit(1)
+
+    if security:
+        click.echo(click.style("\nRunning security scan...", fg="white", bold=True))
+        try:
+            for message in security_scan.attach_findings(tfdata, security):
+                click.echo(click.style(f"\n{message}", fg="yellow"))
+        except security_scan.ScanError as err:
             click.echo(click.style(f"\nERROR: {err}", fg="red", bold=True))
             sys.exit(1)
 

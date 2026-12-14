@@ -81,6 +81,17 @@ def render_html(
     metadata = _serialize_metadata(tfdata)
     # Deployed values from a state file (visualise --state, issue #316)
     metadata["deployed"] = tfdata.get("deployed_state") or {}
+    # Security findings (visualise --security, issue #317), also keyed by
+    # the drawn node or box that shows each resource
+    security = dict(tfdata.get("security_findings") or {})
+    if security.get("by_address"):
+        security["by_node"] = _findings_by_drawn_node(
+            security["by_address"],
+            set(node_id_map.values()) | set(cluster_id_map.values()),
+            metadata.get("original_name_map") or {},
+            tfdata,
+        )
+    metadata["security"] = security
     metadata["node_id_map"] = node_id_map
     metadata["cluster_id_map"] = cluster_id_map
     metadata_json = json.dumps(metadata, indent=None, default=str)
@@ -110,6 +121,84 @@ def render_html(
             wsl_open(abs_path)
         else:
             webbrowser.open(f"file://{abs_path}")
+
+
+def _findings_by_drawn_node(
+    by_address: Dict[str, Any],
+    drawn: set,
+    original_name_map: Dict[str, str],
+    tfdata: Dict[str, Any],
+) -> Dict[str, list]:
+    """Findings keyed by the drawn node or box showing each resource.
+
+    A resource is drawn under its own name or a numbered copy (``~1``), under
+    a consolidated node (every log group as one CloudWatch node), as a
+    variant of its type (``aws_rds_cluster.this`` as
+    ``aws_rds_aurora_mysql.this``), or renamed for what it guards (security
+    group ``alb`` as ``alb_elb``). Try those in turn; a finding that matches
+    no drawn node stays in the page's findings list only.
+    """
+    from modules.config_loader import load_config
+    from modules.provider_detector import get_primary_provider_or_default
+
+    try:
+        provider = get_primary_provider_or_default(tfdata)
+        config = load_config(provider)
+        consolidated = {
+            prefix: details.get("resource_name", "")
+            for entry in getattr(config, f"{provider.upper()}_CONSOLIDATED_NODES", [])
+            for prefix, details in entry.items()
+        }
+        variants = {}
+        for base, choices in getattr(
+            config, f"{provider.upper()}_NODE_VARIANTS", {}
+        ).items():
+            values = choices.get("values", choices) if isinstance(choices, dict) else {}
+            variants[base] = {v for v in values.values() if isinstance(v, str)}
+    except Exception:  # noqa: BLE001 - a graph without provider config
+        consolidated, variants = {}, {}
+
+    def strip(name: str) -> str:
+        return re.sub(r"\[[^\]]*\]$", "", name.split("~")[0])
+
+    def short(name: str) -> str:
+        return re.sub(r"^(module\.[^.\[]+(\[[^\]]+\])?\.)+", "", strip(name))
+
+    def kind_name(name: str):
+        parts = short(name).split(".", 1)
+        return parts[0], parts[1] if len(parts) > 1 else ""
+
+    result: Dict[str, list] = {}
+    for address, items in by_address.items():
+        kind, name = kind_name(address)
+        rules = [
+            lambda d: address in (d, d.split("~")[0])
+            or original_name_map.get(d) in (address, strip(address)),
+            lambda d: strip(d) == strip(address),
+            lambda d: short(d) == short(address),
+            lambda d: any(
+                short(address).startswith(prefix) and short(d) == short(target)
+                for prefix, target in consolidated.items()
+            ),
+            lambda d: kind_name(d)[1] == name
+            and any(
+                kind.startswith(b) and kind_name(d)[0] in v for b, v in variants.items()
+            ),
+            lambda d: kind_name(d)[0] == kind
+            and kind_name(d)[1].startswith(name + "_"),
+            # The only drawn resource of its type
+            lambda d: kind_name(d)[0] == kind
+            and sum(1 for o in drawn if kind_name(o)[0] == kind) == 1,
+        ]
+        targets = []
+        for rule in rules:
+            targets = [d for d in drawn if rule(d)]
+            if targets:
+                break
+        for target in targets:
+            bucket = result.setdefault(target, [])
+            bucket.extend(i for i in items if i not in bucket)
+    return result
 
 
 def _write_empty_diagram(outfile: str) -> str:

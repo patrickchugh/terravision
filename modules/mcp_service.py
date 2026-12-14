@@ -910,6 +910,7 @@ def run_interactive_html(
     iconsize: Optional[int] = None,
     title: Optional[str] = None,
     statefile: str = "",
+    security: str = "",
 ) -> Dict[str, Any]:
     """Render a self-contained interactive HTML diagram.
 
@@ -955,6 +956,13 @@ def run_interactive_html(
             try:
                 messages = state_reader.attach_state(tfdata, statefile)
             except state_reader.StateError as e:
+                raise McpServiceError(str(e)) from e
+        if security:
+            import modules.security_scan as security_scan
+
+            try:
+                messages += security_scan.attach_findings(tfdata, security)
+            except security_scan.ScanError as e:
                 raise McpServiceError(str(e)) from e
 
         final_name = _provider_suffixed(name, tfdata)
