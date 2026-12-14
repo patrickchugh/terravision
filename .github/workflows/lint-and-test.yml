@@ -146,13 +146,15 @@ jobs:
           rm -rf ~/.terravision
           poetry run terravision --version
           COVERAGE="--cov=. --cov-report=xml"  # paths: [tool.coverage.run] in pyproject.toml
+          # Every core of the runner; tests sharing a cache use xdist_group
+          PARALLEL="-n auto --dist loadgroup --durations=20"
           if [ "$DOCS_ONLY" = "true" ]; then
-            poetry run pytest tests -v -m "not slow"
+            poetry run pytest tests -m "not slow" $PARALLEL
           elif [ "$FORK_PR" = "true" ]; then
             echo "::notice::Pull request from a fork: slow tests need AWS credentials and run on main after the merge."
-            poetry run pytest tests -v -m "not slow" $COVERAGE
+            poetry run pytest tests -m "not slow" $PARALLEL $COVERAGE
           else
-            poetry run pytest tests -v $COVERAGE
+            poetry run pytest tests $PARALLEL $COVERAGE
           fi
 
       #----------------------------------------------

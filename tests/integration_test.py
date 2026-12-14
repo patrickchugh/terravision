@@ -302,8 +302,21 @@ FIXTURES_DIR = Path(__file__).parent / "fixtures" / "aws_terraform"
 @pytest.mark.parametrize(
     "source,expected_file",
     [
-        (f"{BASE_REPO}/testcase-bastion.git//examples", "expected-bastion-live.json"),
-        (f"{BASE_REPO}/testcase-bastion.git//examples", "expected-bastion-live.json"),
+        # Twice, on one worker in this order, when run in parallel (xdist
+        # loadgroup): the first run downloads the module, the second must
+        # find it in the cache
+        pytest.param(
+            f"{BASE_REPO}/testcase-bastion.git//examples",
+            "expected-bastion-live.json",
+            marks=pytest.mark.xdist_group("module-cache"),
+            id="bastion-download",
+        ),
+        pytest.param(
+            f"{BASE_REPO}/testcase-bastion.git//examples",
+            "expected-bastion-live.json",
+            marks=pytest.mark.xdist_group("module-cache"),
+            id="bastion-cached",
+        ),
         (
             "https://github.com/patrickchugh/terraform-examples.git//aws//wordpress_fargate",
             "expected-wordpress-live.json",

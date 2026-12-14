@@ -402,7 +402,7 @@ def preflight_check(
 @click.group(cls=ColorGroup, invoke_without_command=True)
 @click.pass_context
 def cli(ctx) -> None:
-    """TerraVision generates professional cloud architecture diagrams from Terraform HCL code.
+    """TerraVision generates professional cloud architecture diagrams from Terraform HCL code or a JSON graph dictionary.
 
     For help with a specific command type:
     terravision [COMMAND] --help
