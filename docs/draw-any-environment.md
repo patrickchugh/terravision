@@ -77,9 +77,14 @@ Through an AI assistant, ask for it in plain words: *"Draw ./infra as production
 
 - The Terraform code and the environment's variables file.
 - Terraform, Graphviz and Git on the machine that draws.
-- Read-only credentials for **any** account with the same cloud provider, such as your own sandbox. Terraform checks that the credentials are valid before it plans, but planning resources that do not exist yet reads nothing from the target account.
+- For Azure, read-only credentials for **any** account, such as your own sandbox: the azurerm provider signs in when it starts. Planning resources that do not exist yet reads nothing from the target account.
+- For AWS and Google Cloud, **no credentials at all**. When a plan fails for lack of credentials, TerraVision plans again with placeholder ones and says so; `--mockcreds` uses them from the start (for CI jobs and AI sandboxes). They are written to the run-time override file TerraVision removes afterwards, and replace any profile or `assume_role` in the provider blocks.
 
-To draw with no cloud credentials at all, run `terraform plan` once wherever credentials exist and pass the result with `--planfile` and `--graphfile`. See [Pre-Generated Plan Input](usage-guide.md#pre-generated-plan-input).
+```bash
+terravision draw --source ./infra --varfile prod.tfvars --mockcreds
+```
+
+Or run `terraform plan` once wherever credentials exist and pass the result with `--planfile` and `--graphfile`. See [Pre-Generated Plan Input](usage-guide.md#pre-generated-plan-input).
 
 ## When the target account is still needed
 
@@ -89,7 +94,7 @@ Code that reads from the target account needs read access to whatever it reads:
 - **`terraform_remote_state`**, which reads another stack's state from its backend.
 - **A provider block that assumes a role** in the target account (`assume_role`), which needs permission to assume it.
 
-For code like this, plan once where access exists and draw from the plan files, as above.
+For code like this, plan once where access exists and draw from the plan files, as above. With placeholder credentials, a data source that cannot be answered stops the plan, and TerraVision names it.
 
 ## Related
 

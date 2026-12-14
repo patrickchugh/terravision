@@ -149,6 +149,7 @@ terravision draw [OPTIONS]
 | `--planfile` | Pre-generated Terraform plan JSON | None | `--planfile plan.json` |
 | `--graphfile` | Pre-generated Terraform graph DOT | None | `--graphfile graph.dot` |
 | `--engine` | Infra engine binary: `terraform`, `tofu` (OpenTofu), or `auto` (detect) | `auto` | `--engine tofu` |
+| `--mockcreds` | Plan AWS or Google Cloud code with placeholder credentials (also tried automatically when credentials are missing). See [Draw prod without prod access](draw-any-environment.md) | False | `--mockcreds` |
 | `--debug` | Enable debug output | False | `--debug` |
 
 ### `terravision visualise`
@@ -192,6 +193,7 @@ terravision visualise [OPTIONS]
 | `--planfile` | Pre-generated Terraform plan JSON | None | `--planfile plan.json` |
 | `--graphfile` | Pre-generated Terraform graph DOT | None | `--graphfile graph.dot` |
 | `--engine` | Infra engine binary: `terraform`, `tofu` (OpenTofu), or `auto` (detect) | `auto` | `--engine tofu` |
+| `--mockcreds` | Plan AWS or Google Cloud code with placeholder credentials (also tried automatically when credentials are missing). See [Draw prod without prod access](draw-any-environment.md) | False | `--mockcreds` |
 | `--state` | Terraform state, to show deployed values in a **Deployed** tab (see below) | None | `--state state.json` |
 | `--security` | Run a security scanner on the plan and mark its findings (see below): `auto`, `checkov` or `trivy` | None | `--security auto` |
 | `--debug` | Enable debug output | False | `--debug` |
@@ -270,6 +272,7 @@ terravision graphdata [OPTIONS]
 | `--planfile` | Pre-generated Terraform plan JSON | None | `--planfile plan.json` |
 | `--graphfile` | Pre-generated Terraform graph DOT | None | `--graphfile graph.dot` |
 | `--engine` | Infra engine binary: `terraform`, `tofu` (OpenTofu), or `auto` (detect) | `auto` | `--engine tofu` |
+| `--mockcreds` | Plan AWS or Google Cloud code with placeholder credentials (also tried automatically when credentials are missing). See [Draw prod without prod access](draw-any-environment.md) | False | `--mockcreds` |
 
 ### `terravision mcp`
 

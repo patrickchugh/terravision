@@ -96,6 +96,7 @@ def _safe_compile_tfdata(
     graphfile: str = "",
     upgrade: bool = False,
     aibackend: str = "",
+    mockcreds: bool = False,
 ) -> Dict[str, Any]:
     """Run compile_tfdata with TerravisionError handling.
 
@@ -114,6 +115,7 @@ def _safe_compile_tfdata(
             graphfile,
             upgrade,
             aibackend=aibackend,
+            mockcreds=mockcreds,
         )
     except helpers.TerravisionError as e:
         if debug:
@@ -213,6 +215,7 @@ def compile_tfdata(
     graphfile: str = "",
     upgrade: bool = False,
     aibackend: str = "",
+    mockcreds: bool = False,
 ) -> Dict[str, Any]:
     """Compile Terraform data from source files into enriched graph dictionary.
 
@@ -299,7 +302,7 @@ def compile_tfdata(
                 helpers.export_tfdata(tfdata)
         else:
             tfdata = tfwrapper.process_terraform_source(
-                source, varfile, workspace, annotate, debug, upgrade
+                source, varfile, workspace, annotate, debug, upgrade, mockcreds
             )
 
     # Detect cloud provider and store in tfdata (multi-cloud support)
@@ -484,6 +487,12 @@ def cli(ctx) -> None:
     help="Run terraform init with -upgrade to update modules/providers",
 )
 @click.option(
+    "--mockcreds",
+    is_flag=True,
+    default=False,
+    help="Plan AWS or Google Cloud code with placeholder credentials, for no cloud access at all (also tried automatically when credentials are missing). Data sources that look up existing resources still need real credentials; Azure always does",
+)
+@click.option(
     "--engine",
     default="auto",
     envvar="TERRAVISION_ENGINE",
@@ -534,6 +543,7 @@ def draw(
     planfile: str,
     graphfile: str,
     upgrade: bool,
+    mockcreds: bool,
     engine: str,
     use_tf_names: bool,
     use_resource_names: bool,
@@ -567,6 +577,7 @@ def draw(
         graphfile,
         upgrade,
         aibackend=ai_annotate,
+        mockcreds=mockcreds,
     )
 
     # Strip networking groups for simplified diagrams, bridging connections
@@ -665,6 +676,12 @@ def draw(
     help="Run terraform init with -upgrade to update modules/providers",
 )
 @click.option(
+    "--mockcreds",
+    is_flag=True,
+    default=False,
+    help="Plan AWS or Google Cloud code with placeholder credentials, for no cloud access at all (also tried automatically when credentials are missing). Data sources that look up existing resources still need real credentials; Azure always does",
+)
+@click.option(
     "--engine",
     default="auto",
     envvar="TERRAVISION_ENGINE",
@@ -685,6 +702,7 @@ def graphdata(
     planfile: str = "",
     graphfile: str = "",
     upgrade: bool = False,
+    mockcreds: bool = False,
     engine: str = "auto",
 ) -> None:
     """List cloud resources and relations as drawable JSON."""
@@ -713,6 +731,7 @@ def graphdata(
         graphfile,
         upgrade,
         aibackend=ai_annotate if not show_services else "",
+        mockcreds=mockcreds,
     )
     if simplified:
         graphmaker.simplify_graphdict(tfdata)
@@ -799,6 +818,12 @@ def graphdata(
     help="Run terraform init with -upgrade to update modules/providers",
 )
 @click.option(
+    "--mockcreds",
+    is_flag=True,
+    default=False,
+    help="Plan AWS or Google Cloud code with placeholder credentials, for no cloud access at all (also tried automatically when credentials are missing). Data sources that look up existing resources still need real credentials; Azure always does",
+)
+@click.option(
     "--engine",
     default="auto",
     envvar="TERRAVISION_ENGINE",
@@ -871,6 +896,7 @@ def visualise(
     planfile: str,
     graphfile: str,
     upgrade: bool,
+    mockcreds: bool,
     engine: str,
     format: str,
     ai_annotate: str,
@@ -925,6 +951,7 @@ def visualise(
         graphfile,
         upgrade,
         aibackend=ai_annotate,
+        mockcreds=mockcreds,
     )
 
     # Strip networking groups for simplified diagrams
