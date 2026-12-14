@@ -25,6 +25,8 @@ import os
 import re
 from typing import Dict, List, Set
 
+from lark.exceptions import LarkError
+
 import modules.helpers as helpers
 
 SUPPORTED = ("aws", "google", "google-beta")
@@ -94,7 +96,11 @@ def provider_aliases(codepath: str) -> Dict[str, Set[str]]:
         try:
             with open(path, encoding="utf-8") as handle:
                 parsed = helpers.load_hcl(handle)
-        except Exception:  # noqa: BLE001 - one unreadable file must not stop the run
+        except (OSError, ValueError, LarkError) as err:
+            # One unreadable file must not stop the run: its provider blocks
+            # are then not overridden, and the plan says so if that matters
+            reason = str(err).splitlines()[0] if str(err) else type(err).__name__
+            print(f"  WARNING: cannot read {path} for provider blocks: {reason}")
             continue
         for block in parsed.get("provider", []):
             for name, config in block.items():
