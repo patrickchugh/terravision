@@ -152,25 +152,25 @@ def _load_terraform_modules_json(source_dir: str) -> Dict[str, str]:
     Returns:
         Dictionary mapping module key to absolute directory path
     """
-    # Check both the standard path and the TF_DATA_DIR path
-    using_tf_data_dir = False
+    # Where Terraform may have written modules.json, first match wins:
+    # TerraVision's own TF_DATA_DIR (it ran init), then the user's own
+    # .terraform/ (they ran init; with --planfile TerraVision does not, and
+    # private modules fetched with their .terraformrc are only there, #48),
+    # then the source itself when it is a TF_DATA_DIR-style folder.
+    candidates = []
     tf_data_dir = os.environ.get("TF_DATA_DIR", "")
     if tf_data_dir:
-        # TF_DATA_DIR replaces .terraform/, so modules.json is at <dir>/modules/
         if not os.path.isabs(tf_data_dir):
             tf_data_dir = os.path.join(source_dir, tf_data_dir)
-        modules_json_path = os.path.join(tf_data_dir, "modules", "modules.json")
-        using_tf_data_dir = True
-    else:
-        modules_json_path = os.path.join(
-            source_dir, ".terraform", "modules", "modules.json"
-        )
-    if not os.path.exists(modules_json_path) and not tf_data_dir:
-        # Fallback: check if source_dir itself is a TF_DATA_DIR-style path
-        modules_json_path = os.path.join(source_dir, "modules", "modules.json")
-        using_tf_data_dir = True
-    if not os.path.exists(modules_json_path):
+        candidates.append((os.path.join(tf_data_dir, "modules", "modules.json"), True))
+    candidates.append(
+        (os.path.join(source_dir, ".terraform", "modules", "modules.json"), False)
+    )
+    candidates.append((os.path.join(source_dir, "modules", "modules.json"), True))
+    found = [(path, flag) for path, flag in candidates if os.path.exists(path)]
+    if not found:
         return {}
+    modules_json_path, using_tf_data_dir = found[0]
     try:
         with open(modules_json_path, "r") as f:
             data = json.load(f)
