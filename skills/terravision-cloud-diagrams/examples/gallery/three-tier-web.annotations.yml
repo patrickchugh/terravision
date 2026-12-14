@@ -27,10 +27,10 @@ connect:
   aws_alb.web_alb~2:
   - aws_instance.app~2: HTTP 8080
   aws_instance.app~1:
-  - aws_rds_aurora_postgres.app_db~1: PostgreSQL 5432
+  - tv_aws_rds_aurora_postgres.app_db~1: PostgreSQL 5432
   - aws_elasticache_replication_group.sessions~1: Redis TLS 6379
   aws_instance.app~2:
-  - aws_rds_aurora_postgres.app_db~2: PostgreSQL 5432
+  - tv_aws_rds_aurora_postgres.app_db~2: PostgreSQL 5432
   - aws_elasticache_replication_group.sessions~2: Redis TLS 6379
   aws_vpc_endpoint.secrets_manager~1:
   - aws_secretsmanager_secret.db_credentials: Retrieves credentials
@@ -60,7 +60,7 @@ flows:
     - resource: aws_instance.app~1 -> aws_elasticache_replication_group.sessions~1
       xlabel: Session
       detail: The app server reads the customer's session from ElastiCache
-    - resource: aws_instance.app~1 -> aws_rds_aurora_postgres.app_db~1
+    - resource: aws_instance.app~1 -> tv_aws_rds_aurora_postgres.app_db~1
       xlabel: Query
       detail: It reads and writes application data in Aurora PostgreSQL
   Private service access:

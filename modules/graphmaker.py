@@ -3195,4 +3195,5 @@ def innermost_listings(tfdata: Dict[str, Any]) -> Dict[str, List[str]]:
         if len(outer) < len(boxes):
             for box in outer:
                 graph[box] = [link for link in graph[box] if link != node]
-    return graph
+    # Invented types under their public tv_ names (issue #255)
+    return helpers.rename_nodes(graph, helpers.public_name)

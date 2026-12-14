@@ -958,6 +958,9 @@ def load_json_source(source: str) -> Dict[str, Any]:
         click.echo(
             f"Source is a pre-generated JSON tfgraph file. Will not call {helpers.get_tf_binary()} binary or AI model."
         )
+        # tv_ names for invented types are the pipeline's short names
+        # inside; both spellings draw the same (issue #255)
+        jsondata = helpers.rename_nodes(jsondata, helpers.internal_name)
         _check_single_provider(jsondata)
         _add_leaf_targets(jsondata)
         tfdata["graphdict"] = jsondata

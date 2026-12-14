@@ -44,7 +44,7 @@
     "aws_instance.erp_app~1"
   ],
   "aws_subnet.data~1": [
-    "aws_rds_oracle.erp~1"
+    "tv_aws_rds_oracle.erp~1"
   ],
   "aws_subnet.dns~1": [
     "aws_route53_resolver_endpoint.inbound~1",
@@ -68,7 +68,7 @@
     "aws_instance.erp_app~1"
   ],
   "aws_instance.erp_app~1": [
-    "aws_rds_oracle.erp~1"
+    "tv_aws_rds_oracle.erp~1"
   ],
   "aws_route53_resolver_endpoint.inbound~1": [
     "aws_route53_zone.aws_internal"
@@ -84,9 +84,9 @@
   ],
   "aws_backup_plan.erp": [
     "aws_instance.erp_app~1",
-    "aws_rds_oracle.erp~1",
+    "tv_aws_rds_oracle.erp~1",
     "aws_instance.erp_app~2",
-    "aws_rds_oracle.erp~2",
+    "tv_aws_rds_oracle.erp~2",
     "aws_backup_vault.erp"
   ],
   "tv_aws_az.eu_west_2b": [
@@ -104,7 +104,7 @@
     "aws_instance.erp_app~2"
   ],
   "aws_subnet.data~2": [
-    "aws_rds_oracle.erp~2"
+    "tv_aws_rds_oracle.erp~2"
   ],
   "aws_subnet.dns~2": [
     "aws_route53_resolver_endpoint.inbound~2",
@@ -124,7 +124,7 @@
     "aws_instance.erp_app~2"
   ],
   "aws_instance.erp_app~2": [
-    "aws_rds_oracle.erp~2"
+    "tv_aws_rds_oracle.erp~2"
   ],
   "aws_route53_resolver_endpoint.inbound~2": [
     "aws_route53_zone.aws_internal"

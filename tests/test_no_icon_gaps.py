@@ -38,7 +38,12 @@ EXPECTED = sorted(
 
 def _types(graph):
     names = set(graph) | {t for targets in graph.values() for t in targets}
-    return {helpers.get_no_module_name(n).split(".")[0] for n in names}
+    # Exported graphs name invented types with tv_; they draw with the icon
+    # of the short name (issue #255)
+    return {
+        helpers.get_no_module_name(helpers.internal_name(n)).split(".")[0]
+        for n in names
+    }
 
 
 @pytest.mark.parametrize("path", EXPECTED, ids=lambda p: Path(p).name)

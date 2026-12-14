@@ -702,6 +702,7 @@ def _write_annotations(tfdata: Dict[str, Any], outdir: Path, name: str) -> Path:
     """
     import yaml
 
+    import modules.helpers as helpers
     from modules.annotations import GRAPH_ANNOTATION_KEYS
 
     kept = {
@@ -712,7 +713,10 @@ def _write_annotations(tfdata: Dict[str, Any], outdir: Path, name: str) -> Path:
     target = outdir / f"{name}.annotations.yml"
     with open(target, "w", encoding="utf-8") as fh:
         yaml.safe_dump(
-            {"format": "0.3", **kept}, fh, sort_keys=False, allow_unicode=True
+            helpers.rename_nodes({"format": "0.3", **kept}, helpers.public_name),
+            fh,
+            sort_keys=False,
+            allow_unicode=True,
         )
     _RENDERED.add(target.resolve())
     return target
@@ -811,6 +815,11 @@ def run_diagram(
             f"Unsupported format {format!r}. Supported: {', '.join(allowed)}"
         )
     name = _validate_outfile(outfile)
+    # tv_ names for invented types are the pipeline's short names (#255)
+    flows, edge_labels, attributes = (
+        helpers.rename_nodes(x, helpers.internal_name) if x else x
+        for x in (flows, edge_labels, attributes)
+    )
     if flows:
         _check_flows(flows)
     connect = _check_edge_labels(edge_labels) if edge_labels else None
@@ -1051,6 +1060,13 @@ def run_render_graph(
     from modules.helpers import TerravisionError
     from modules.tfwrapper import _check_single_provider
 
+    import modules.helpers as helpers
+
+    # tv_ names for invented types are the pipeline's short names (#255)
+    graph, flows, edge_labels, attributes = (
+        helpers.rename_nodes(x, helpers.internal_name) if x else x
+        for x in (graph, flows, edge_labels, attributes)
+    )
     try:
         _check_single_provider(graph)
     except TerravisionError as e:

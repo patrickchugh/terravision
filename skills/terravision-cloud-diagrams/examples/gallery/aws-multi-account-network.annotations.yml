@@ -67,7 +67,7 @@ connect:
   aws_ec2_transit_gateway_vpc_attachment.inspection~2:
   - aws_networkfirewall_firewall.inspection~2: Appliance mode
   aws_ecs_fargate.orders:
-  - aws_rds_postgres.orders: PostgreSQL 5432
+  - tv_aws_rds_postgres.orders: PostgreSQL 5432
   - aws_ec2_transit_gateway_vpc_attachment.production: ERP API calls
   aws_ec2_transit_gateway_vpc_attachment.shared_services:
   - aws_directory_service_directory.corporate_ad: LDAP and Kerberos

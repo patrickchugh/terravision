@@ -38,15 +38,15 @@ connect:
   - aws_alb.standby_web~1: Secondary record
   - aws_alb.standby_web~2: Secondary record
   aws_ecs_fargate.primary_api~1:
-  - aws_rds_aurora_postgres.primary_db~1: PostgreSQL 5432
+  - tv_aws_rds_aurora_postgres.primary_db~1: PostgreSQL 5432
   aws_ecs_fargate.primary_api~2:
-  - aws_rds_aurora_postgres.primary_db~2: PostgreSQL 5432
+  - tv_aws_rds_aurora_postgres.primary_db~2: PostgreSQL 5432
   aws_ecs_fargate.standby_api~1:
-  - aws_rds_aurora_postgres.standby_db~1: PostgreSQL 5432
+  - tv_aws_rds_aurora_postgres.standby_db~1: PostgreSQL 5432
   aws_ecs_fargate.standby_api~2:
-  - aws_rds_aurora_postgres.standby_db~2: PostgreSQL 5432
-  aws_rds_aurora_postgres.primary_db~1:
-  - aws_rds_aurora_postgres.standby_db~1: Global Database replication
+  - tv_aws_rds_aurora_postgres.standby_db~2: PostgreSQL 5432
+  tv_aws_rds_aurora_postgres.primary_db~1:
+  - tv_aws_rds_aurora_postgres.standby_db~1: Global Database replication
   aws_dynamodb_global_table.sessions_primary:
   - aws_dynamodb_global_table.sessions_standby: Global table replication
   aws_s3_bucket.assets_primary:
@@ -64,7 +64,7 @@ flows:
     - resource: aws_alb.primary_web~1 -> aws_ecs_fargate.primary_api~1
       xlabel: Serve
       detail: ECS Fargate tasks handle the request
-    - resource: aws_ecs_fargate.primary_api~1 -> aws_rds_aurora_postgres.primary_db~1
+    - resource: aws_ecs_fargate.primary_api~1 -> tv_aws_rds_aurora_postgres.primary_db~1
       xlabel: Write
       detail: The tasks write to the Aurora primary cluster
     - resource: aws_ecs_fargate.primary_api~1 -> aws_vpc_endpoint.primary_dynamodb_gateway
@@ -73,7 +73,7 @@ flows:
   Replication and failover:
     description: The standby region stays ready to take over
     steps:
-    - resource: aws_rds_aurora_postgres.primary_db~1 -> aws_rds_aurora_postgres.standby_db~1
+    - resource: tv_aws_rds_aurora_postgres.primary_db~1 -> tv_aws_rds_aurora_postgres.standby_db~1
       xlabel: Replicate
       detail: Aurora Global Database replicates the data to eu-west-1
     - resource: aws_dynamodb_global_table.sessions_primary -> aws_dynamodb_global_table.sessions_standby

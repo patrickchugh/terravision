@@ -20,13 +20,13 @@
     "aws_ecs_fargate.primary_api~1"
   ],
   "aws_subnet.primary_data~1": [
-    "aws_rds_aurora_postgres.primary_db~1"
+    "tv_aws_rds_aurora_postgres.primary_db~1"
   ],
   "aws_alb.primary_web~1": [
     "aws_ecs_fargate.primary_api~1"
   ],
   "aws_ecs_fargate.primary_api~1": [
-    "aws_rds_aurora_postgres.primary_db~1",
+    "tv_aws_rds_aurora_postgres.primary_db~1",
     "aws_vpc_endpoint.primary_dynamodb_gateway"
   ],
   "tv_aws_az.us_east_1b": [
@@ -41,13 +41,13 @@
     "aws_ecs_fargate.primary_api~2"
   ],
   "aws_subnet.primary_data~2": [
-    "aws_rds_aurora_postgres.primary_db~2"
+    "tv_aws_rds_aurora_postgres.primary_db~2"
   ],
   "aws_alb.primary_web~2": [
     "aws_ecs_fargate.primary_api~2"
   ],
   "aws_ecs_fargate.primary_api~2": [
-    "aws_rds_aurora_postgres.primary_db~2",
+    "tv_aws_rds_aurora_postgres.primary_db~2",
     "aws_vpc_endpoint.primary_dynamodb_gateway"
   ],
   "tv_aws_az.eu_west_1a": [
@@ -62,13 +62,13 @@
     "aws_ecs_fargate.standby_api~1"
   ],
   "aws_subnet.standby_data~1": [
-    "aws_rds_aurora_postgres.standby_db~1"
+    "tv_aws_rds_aurora_postgres.standby_db~1"
   ],
   "aws_alb.standby_web~1": [
     "aws_ecs_fargate.standby_api~1"
   ],
   "aws_ecs_fargate.standby_api~1": [
-    "aws_rds_aurora_postgres.standby_db~1",
+    "tv_aws_rds_aurora_postgres.standby_db~1",
     "aws_vpc_endpoint.standby_dynamodb_gateway"
   ],
   "tv_aws_az.eu_west_1b": [
@@ -83,17 +83,17 @@
     "aws_ecs_fargate.standby_api~2"
   ],
   "aws_subnet.standby_data~2": [
-    "aws_rds_aurora_postgres.standby_db~2"
+    "tv_aws_rds_aurora_postgres.standby_db~2"
   ],
   "aws_alb.standby_web~2": [
     "aws_ecs_fargate.standby_api~2"
   ],
   "aws_ecs_fargate.standby_api~2": [
-    "aws_rds_aurora_postgres.standby_db~2",
+    "tv_aws_rds_aurora_postgres.standby_db~2",
     "aws_vpc_endpoint.standby_dynamodb_gateway"
   ],
-  "aws_rds_aurora_postgres.primary_db~1": [
-    "aws_rds_aurora_postgres.standby_db~1"
+  "tv_aws_rds_aurora_postgres.primary_db~1": [
+    "tv_aws_rds_aurora_postgres.standby_db~1"
   ],
   "aws_dynamodb_global_table.sessions_primary": [
     "aws_dynamodb_global_table.sessions_standby"

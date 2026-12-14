@@ -26,12 +26,12 @@ connect:
   - aws_ecs_fargate.pooled_tier~1: Basic and standard tenants
   - aws_ecs_fargate.premium_tenant~1: Host acme.example.com
   aws_ecs_fargate.pooled_tier~1:
-  - aws_rds_aurora_postgres.pooled~1: Schema per tenant
+  - tv_aws_rds_aurora_postgres.pooled~1: Schema per tenant
   aws_alb.internal~2:
   - aws_ecs_fargate.pooled_tier~2: Basic and standard tenants
   - aws_ecs_fargate.premium_tenant~2: Host acme.example.com
   aws_ecs_fargate.pooled_tier~2:
-  - aws_rds_aurora_postgres.pooled~2: Schema per tenant
+  - tv_aws_rds_aurora_postgres.pooled~2: Schema per tenant
   aws_vpc_endpoint.dynamodb_gateway:
   - aws_dynamodb_table.tenant_registry: Tenant tier and config
   aws_vpc_endpoint.s3_gateway:
@@ -58,7 +58,7 @@ flows:
     - resource: aws_ecs_fargate.pooled_tier~1 -> aws_vpc_endpoint.dynamodb_gateway
       xlabel: Config
       detail: The service looks up the tenant's tier and settings in DynamoDB
-    - resource: aws_ecs_fargate.pooled_tier~1 -> aws_rds_aurora_postgres.pooled~1
+    - resource: aws_ecs_fargate.pooled_tier~1 -> tv_aws_rds_aurora_postgres.pooled~1
       xlabel: Data
       detail: and works in the tenant's own schema in the pooled Aurora cluster
     - resource: aws_alb.internal~2 -> aws_ecs_fargate.premium_tenant~2

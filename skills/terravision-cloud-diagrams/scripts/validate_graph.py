@@ -159,12 +159,44 @@ SHARED_GROUP = {
     "aws": "aws_group.shared_services",
     "azure": "azurerm_group.shared_services",
 }
+# Invented types renamed with tv_ (modules/config/renamed_types.py, issue
+# #255). Old names still draw; rules below are keyed by the short name.
+RENAMED_TYPES = {
+    "aws_ec2ecs": "tv_aws_ec2ecs",
+    "aws_eks_cluster_auto": "tv_aws_eks_cluster_auto",
+    "aws_fargate": "tv_aws_fargate",
+    "aws_gwlb": "tv_aws_gwlb",
+    "aws_nlb": "tv_aws_nlb",
+    "aws_rds_aurora": "tv_aws_rds_aurora",
+    "aws_rds_aurora_mysql": "tv_aws_rds_aurora_mysql",
+    "aws_rds_aurora_postgres": "tv_aws_rds_aurora_postgres",
+    "aws_rds_mariadb": "tv_aws_rds_mariadb",
+    "aws_rds_mysql": "tv_aws_rds_mysql",
+    "aws_rds_oracle": "tv_aws_rds_oracle",
+    "aws_rds_postgres": "tv_aws_rds_postgres",
+    "aws_rds_sqlserver": "tv_aws_rds_sqlserver",
+    "azurerm_sql_database_basic": "tv_azurerm_sql_database_basic",
+    "azurerm_sql_database_standard": "tv_azurerm_sql_database_standard",
+    "azurerm_virtual_machine_appliance": "tv_azurerm_virtual_machine_appliance",
+    "google_compute_disk_hyperdisk": "tv_google_compute_disk_hyperdisk",
+    "google_compute_instance_n1": "tv_google_compute_instance_n1",
+    "google_compute_instance_n2": "tv_google_compute_instance_n2",
+    "google_sql_mysql": "tv_google_sql_mysql",
+    "google_sql_postgres": "tv_google_sql_postgres",
+}
+SHORT_NAMES = {new: old for old, new in RENAMED_TYPES.items()}
 NODE_TYPES_FILE = (
     Path(__file__).resolve().parent.parent / "references" / "node-types.md"
 )
 
 
 def type_of(node):
+    """The type the drawing rules know a node by (old short names)."""
+    written = MODULE_PATH.sub("", node).split(".")[0]
+    return SHORT_NAMES.get(written, written)
+
+
+def written_type(node):
     return MODULE_PATH.sub("", node).split(".")[0]
 
 
@@ -266,13 +298,23 @@ def warnings(graph):
             if provider:
                 close = suggestions(
                     resource_type,
-                    [t for t in known if provider_of(t + ".x") == provider],
+                    [
+                        t
+                        for t in known
+                        if provider_of(t + ".x") == provider and t not in RENAMED_TYPES
+                    ],
                 )
                 hint = f" Did you mean {' or '.join(close)}?" if close else ""
                 found.append(
                     f"Unknown type {resource_type!r} draws a blank icon.{hint} "
                     "Use a type from the supported node types list."
                 )
+
+    for old_name in sorted({written_type(n) for n in nodes} & set(RENAMED_TYPES)):
+        found.append(
+            f"{old_name} is an old name: use {RENAMED_TYPES[old_name]}, which "
+            "draws the same."
+        )
 
     for src, dst in edges:
         if GROUP_LINKS.get(type_of(src)) == type_of(dst):

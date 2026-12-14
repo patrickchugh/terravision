@@ -6,7 +6,7 @@
   "google_compute_instance.app": [],
   "google_compute_network.main": [
     "google_redis_instance.cache",
-    "google_sql_postgres.postgres",
+    "tv_google_sql_postgres.postgres",
     "tv_gcp_region.us_central1"
   ],
   "google_compute_subnetwork.app": [
@@ -23,13 +23,13 @@
   ],
   "google_spanner_instance.main": [],
   "google_sql_database.app_db": [
-    "google_sql_postgres.postgres"
+    "tv_google_sql_postgres.postgres"
   ],
-  "google_sql_postgres.postgres": [
+  "tv_google_sql_postgres.postgres": [
     "google_compute_instance.app"
   ],
   "google_sql_user.app_user": [
-    "google_sql_postgres.postgres"
+    "tv_google_sql_postgres.postgres"
   ],
   "tv_gcp_region.us_central1": [
     "google_compute_subnetwork.app"
