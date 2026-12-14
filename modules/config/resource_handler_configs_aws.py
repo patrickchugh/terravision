@@ -451,13 +451,23 @@ RESOURCE_HANDLER_CONFIGS = {
                 },
             },
             {
+                # IAM roles in a box of their own, always: with its policies
+                # folded in (AWS_HIDE_NODES), IAM reads the same in the full
+                # and simplified diagrams (issue #314)
+                "operation": "group_shared_services",
+                "params": {
+                    "service_patterns": ["aws_iam_role."],
+                    "group_name": "aws_group.iam",
+                    "always_include": "",
+                },
+            },
+            {
                 "operation": "auto_group_by_type",
                 "params": {
                     "resource_types": [
                         "aws_dynamodb_table",
                         "aws_lambda_function",
                         "aws_cloudwatch_metric_alarm",
-                        "aws_iam_role_policy",
                     ],
                     "threshold": 3,
                 },

@@ -879,6 +879,14 @@ def run_diagram(
         step = _next_step(
             bool(flows), bool(connect), helpers.is_graph_file_source(source)
         )
+        count = helpers.drawn_resource_count(tfdata)
+        if not simplified and count > helpers.SIMPLIFY_TIP_OVER:
+            # A big diagram is hard to read: offer the overview (issue #314)
+            step = (
+                f"{step or ''} The diagram draws {count} resources, too many to "
+                "read at a glance: also offer to draw it again with "
+                "simplified=true, an overview without networking and IAM detail."
+            ).strip()
         if step:
             result["next_step"] = step
         if preview:

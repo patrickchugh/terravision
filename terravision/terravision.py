@@ -590,6 +590,9 @@ def draw(
             final_outfile = f"{outfile}-{provider}"
 
     drawing.render_diagram(tfdata, show, final_outfile, format, source)
+    tip = "" if simplified else helpers.simplify_tip(tfdata)
+    if tip:
+        click.echo(click.style(f"\nTip: {tip}", fg="cyan"))
 
 
 @cli.command(cls=ColorCommand)

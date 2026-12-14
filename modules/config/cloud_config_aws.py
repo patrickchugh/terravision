@@ -199,6 +199,23 @@ AWS_SIMPLIFIED_REMOVE_NODES = [
     "aws_iam_group",
 ]
 
+# In simplified mode, each of these types is drawn as one icon with a count
+# ("IAM roles ×20") in the given box, with no lines: enough to show they
+# exist without drawing each one (issue #314). Each entry: the types counted,
+# the label, and the box. Shared services of one type are also collapsed
+# into one counted icon (see graphmaker.simplify_graphdict).
+AWS_SIMPLIFIED_SUMMARY = [
+    {"types": ["aws_iam_role"], "label": "IAM roles", "box": "aws_group.iam"},
+    {
+        "types": ["aws_iam_policy", "aws_iam_role_policy"],
+        "label": "IAM policies",
+        "box": "aws_group.iam",
+        # Policy types are hidden (AWS_HIDE_NODES), so the summary is a
+        # pseudo-node with the same icon
+        "node": "tv_aws_iam_policy.summary",
+    },
+]
+
 # Gateway types that surviving siblings should connect to when their shared
 # parent group (VPC/subnet) is removed in simplified mode.
 # e.g. Fargate in a private subnet routes through a NAT Gateway in the public
@@ -440,6 +457,13 @@ AWS_HIDE_NODES = [
     # A Lambda layer is code packaged for the functions that use it, which
     # are drawn already
     "aws_lambda_layer_version",
+    # IAM policies belong to the roles drawn in the IAM box; as icons of
+    # their own, each with a line to every resource it grants access to,
+    # they buried the architecture (issue #314)
+    "aws_iam_role_policy",
+    "aws_iam_role_policy_attachment",
+    "aws_iam_policy_attachment",
+    "aws_iam_policy",
     # AgentCore parts that configure a component drawn already: a runtime's
     # endpoint, a memory's strategy, the gateway's rules and policies, a
     # browser profile, resource policies and the token vault's key setting

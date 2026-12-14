@@ -2,6 +2,9 @@
   "aws_az.availability_zone_us_east_1a~1": [
     "aws_subnet.private"
   ],
+  "aws_group.iam": [
+    "aws_iam_role.sagemaker_role"
+  ],
   "aws_group.shared_services": [
     "aws_iam_group.of_services"
   ],

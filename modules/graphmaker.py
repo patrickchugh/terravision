@@ -2866,6 +2866,7 @@ def simplify_graphdict(tfdata: Dict[str, Any]) -> None:
                 result.append(successor)
         return result
 
+    summaries = _count_summaries(graphdict, constants.get("SIMPLIFIED_SUMMARY", []))
     nodes_to_remove = {k for k in graphdict if _should_remove(k)}
     gateway_types = set(constants.get("SIMPLIFIED_GATEWAY_TYPES", []))
 
@@ -2994,6 +2995,91 @@ def simplify_graphdict(tfdata: Dict[str, Any]) -> None:
             for child in graphdict[shared_group]
             if not _should_remove(child) and _is_shared_service(child)
         ]
+        _collapse_box_by_type(tfdata, shared_group)
+
+    _add_summaries(tfdata, summaries)
+
+
+def _base_resource(name: str) -> str:
+    """A resource's name without its copy number or count index.
+
+    for_each keys stay: each key is a resource of its own.
+    """
+    return re.sub(r"\[\d+\]", "", name.split("~")[0])
+
+
+def _count_summaries(
+    graphdict: Dict[str, List[str]], summaries: List[Dict[str, Any]]
+) -> List[Tuple[Dict[str, Any], int]]:
+    """How many distinct resources each simplified-mode summary counts."""
+    nodes = set(graphdict) | {n for links in graphdict.values() for n in links}
+    counted = []
+    for summary in summaries:
+        types = set(summary.get("types", []))
+        found = {
+            _base_resource(n)
+            for n in nodes
+            if helpers.get_no_module_name(n).split(".")[0] in types
+        }
+        if found:
+            counted.append((summary, len(found)))
+    return counted
+
+
+def _set_label(tfdata: Dict[str, Any], node: str, label: str) -> None:
+    annotations = tfdata.setdefault("annotations", {})
+    updates = annotations.setdefault("update", {})
+    updates.setdefault(node, {})["label"] = label
+    tfdata.setdefault("meta_data", {}).setdefault(node, {})
+
+
+def _add_summaries(
+    tfdata: Dict[str, Any], summaries: List[Tuple[Dict[str, Any], int]]
+) -> None:
+    """One icon per summarised type, with its count, in its box, no lines.
+
+    Simplified mode leaves IAM out of the drawing, which then gave no sign
+    that any roles or policies exist (issue #314).
+    """
+    graphdict = tfdata["graphdict"]
+    for summary, count in summaries:
+        node = summary.get("node") or f"{summary['types'][0]}.summary"
+        graphdict[node] = []
+        _set_label(tfdata, node, f"{summary['label']} ×{count}")
+        box = summary.get("box")
+        if box:
+            members = graphdict.setdefault(box, [])
+            if node not in members:
+                members.append(node)
+            tfdata.setdefault("meta_data", {}).setdefault(box, {})
+
+
+def _collapse_box_by_type(tfdata: Dict[str, Any], box: str) -> None:
+    """Draw several members of one type in a box as one icon with a count."""
+    graphdict = tfdata["graphdict"]
+    by_type: Dict[str, List[str]] = {}
+    for member in graphdict.get(box, []):
+        by_type.setdefault(helpers.get_no_module_name(member).split(".")[0], []).append(
+            member
+        )
+    for resource_type, members in by_type.items():
+        distinct = {_base_resource(m) for m in members}
+        if len(distinct) < 2:
+            continue
+        node = f"{resource_type}.summary"
+        label = helpers._service_type_label(f"{resource_type}.x")
+        _set_label(tfdata, node, f"{label} ×{len(distinct)}")
+        graphdict[node] = []
+        for member in members:
+            graphdict[node].extend(
+                t for t in graphdict.pop(member, []) if t not in graphdict[node]
+            )
+        for source, links in graphdict.items():
+            if any(m in links for m in members):
+                kept = [t for t in links if t not in members]
+                if node not in kept and source != node:
+                    kept.append(node)
+                graphdict[source] = kept
 
 
 def innermost_listings(tfdata: Dict[str, Any]) -> Dict[str, List[str]]:
