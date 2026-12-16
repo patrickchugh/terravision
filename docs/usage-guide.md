@@ -563,7 +563,9 @@ The full diagram always draws every resource, however many there are of one type
 
 ### Amazon Bedrock AgentCore
 
-AgentCore parts in Terraform (`aws_bedrockagentcore_*`) are drawn as one agent system in a "Bedrock AgentCore" box: the runtime points at the gateway, memory, code interpreter, browser and data it uses, and the gateway points at each Lambda tool directly. Configuration-only parts (a runtime's endpoint, a memory's strategy, gateway rules, the token vault's key setting) are not drawn separately.
+AgentCore parts in Terraform (`aws_bedrockagentcore_*`) are drawn as one agent system in a "Bedrock AgentCore" box: the runtime points at the gateway, memory, code interpreter, browser and data it uses, and the gateway points at each target and on to the Lambda tool it calls. Every part is drawn in the full diagram; simplified mode leaves out configuration parts (a runtime's endpoint, a memory's strategy, gateway targets and rules, the token vault's key setting).
+
+Runtime, Memory, Gateway, Identity (credential providers) and Observability (evaluators) each have their own icon. AWS's icon pack has a single AgentCore icon, so these are unofficial icons from [aws-agentcore-icons](https://github.com/mauliksoni/aws-agentcore-icons), to be replaced by official ones when AWS publishes them. Other AgentCore parts use the official AgentCore icon.
 
 Many projects deploy the agent itself (runtimes, gateway, memory) with the AgentCore CLI and keep everything else in Terraform. TerraVision then reads the CLI's `agentcore/agentcore.json` (or `agentcore.json`), found in the source folder or a folder above it up to the repository root, and adds its runtimes, memories, gateways, gateway targets, credential providers and policy engines, linked to the Terraform resources they use:
 

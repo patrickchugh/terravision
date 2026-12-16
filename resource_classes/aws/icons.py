@@ -4929,6 +4929,36 @@ class StorageGateway(_AWS):
     _icon = "storage-gateway.png"
 
 
+class BedrockAgentcoreGateway(_AWS):
+    _type = "terravision"
+    _icon_dir = "resource_images/aws/terravision"
+    _icon = "bedrock-agentcore-gateway.png"
+
+
+class BedrockAgentcoreIdentity(_AWS):
+    _type = "terravision"
+    _icon_dir = "resource_images/aws/terravision"
+    _icon = "bedrock-agentcore-identity.png"
+
+
+class BedrockAgentcoreMemory(_AWS):
+    _type = "terravision"
+    _icon_dir = "resource_images/aws/terravision"
+    _icon = "bedrock-agentcore-memory.png"
+
+
+class BedrockAgentcoreObservability(_AWS):
+    _type = "terravision"
+    _icon_dir = "resource_images/aws/terravision"
+    _icon = "bedrock-agentcore-observability.png"
+
+
+class BedrockAgentcoreRuntime(_AWS):
+    _type = "terravision"
+    _icon_dir = "resource_images/aws/terravision"
+    _icon = "bedrock-agentcore-runtime.png"
+
+
 class Blank(_AWS):
     _type = "terravision"
     _icon_dir = "resource_images/aws/terravision"
