@@ -1,4 +1,10 @@
 {
+  "aws_group.iam_policies": [
+    "aws_iam_role_policy.replication"
+  ],
+  "aws_group.iam_roles": [
+    "aws_iam_role.replication"
+  ],
   "aws_group.shared_services": [
     "aws_iam_group.of_services"
   ],

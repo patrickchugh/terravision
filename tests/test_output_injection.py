@@ -148,3 +148,16 @@ def test_drawio_reads_only_bundled_icons(tmp_path):
 
 def test_drawio_label_decodes_before_escaping():
     assert drawio_emitter._sanitize_label("R&amp;D &lt;x&gt;") == "R&amp;D &lt;x&gt;"
+
+
+def test_flow_badges_are_embedded(tmp_path):
+    """Flow step badges are TerraVision's own images: SVG, HTML and draw.io
+    output must embed them (they were left as /tmp links in 0.56.4)."""
+    badge = drawing._badge_image("1", "#2ecc71")
+    assert helpers.is_bundled_image(str(badge))
+    impostor = badge.parent / "secrets.png"
+    impostor.write_bytes(b"x")
+    try:
+        assert not helpers.is_bundled_image(str(impostor))
+    finally:
+        impostor.unlink()

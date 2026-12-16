@@ -405,6 +405,13 @@ RESOURCE_HANDLER_CONFIGS = {
         # TEMPORARILY COMMENTED OUT FOR FUTURE IMPLEMENTATION
         # "additional_handler_function": "aws_handle_firehose",
     },
+    "aws_bedrockagentcore_gateway_target": {
+        "description": "Pure Function: Draw each gateway target as gateway -> target -> Lambda function, finding the function by name when the ARN is literal",
+        # Custom function: the target is linked from both ends in Terraform,
+        # and a literal lambda_arn needs matching by function name, which no
+        # transformer does
+        "additional_handler_function": "aws_handle_agentcore_gateway_targets",
+    },
     "aws_lambda_event_source_mapping": {
         "description": "Pure Function: Create direct connections from event sources (SQS, Kinesis, DynamoDB) to Lambda functions",
         # Creates transitive links and removes intermediary mapping node
@@ -431,13 +438,55 @@ RESOURCE_HANDLER_CONFIGS = {
                 },
             },
             {
+                # The agent's AgentCore parts in one box, so they read as one
+                # system. Parts already in a network box (a VPC-mode code
+                # interpreter in its subnet) stay there.
+                "operation": "group_shared_services",
+                "params": {
+                    "service_patterns": ["aws_bedrockagentcore_", "tv_aws_agentcore_"],
+                    "group_name": "aws_group.bedrock_agentcore",
+                    "always_include": "",
+                    "skip_contained": True,
+                    "minimum": 2,
+                },
+            },
+            {
+                # IAM roles in a box of their own, always, so IAM reads the
+                # same in every diagram (issue #314)
+                "operation": "group_shared_services",
+                "params": {
+                    "service_patterns": ["aws_iam_role."],
+                    "group_name": "aws_group.iam_roles",
+                    "always_include": "",
+                },
+            },
+            {
+                # IAM policies and their attachments in a second box: every
+                # one is drawn (constitution IV), and the box keeps them from
+                # burying the architecture
+                "operation": "group_shared_services",
+                "params": {
+                    "service_patterns": [
+                        "aws_iam_policy.",
+                        "aws_iam_role_policy.",
+                        "aws_iam_role_policy_attachment.",
+                        "aws_iam_policy_attachment.",
+                    ],
+                    "group_name": "aws_group.iam_policies",
+                    "always_include": "",
+                    "skip_contained": True,
+                },
+            },
+            {
+                # A box for these types from 3 icons. Any other type gets
+                # one from AWS_REPEATED_TYPE_BOX_MINIMUM, once every resource
+                # is in its network (graphmaker.group_repeated_types).
                 "operation": "auto_group_by_type",
                 "params": {
                     "resource_types": [
                         "aws_dynamodb_table",
                         "aws_lambda_function",
                         "aws_cloudwatch_metric_alarm",
-                        "aws_iam_role_policy",
                     ],
                     "threshold": 3,
                 },

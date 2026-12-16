@@ -167,11 +167,12 @@ Phase 3: Graph Enrichment (_enrich_graph_data)
 17. reverse_relations() → Fix arrow directions
 18. find_bidirectional_links() → Detect two-way connections
 19. match_resources() → Match resources across providers/sources
-20. place_annotation_groups() → Fill logical groups declared in terravision.yml (user groups beat automatic ones)
+20. group_repeated_types() → Box any type with 10+ icons outside a network box (QR-007)
+21. place_annotation_groups() → Fill logical groups declared in terravision.yml (user groups beat automatic ones)
 
 Phase 4: Output (draw command only)
-21. (Optional) generate_ai_annotations() → Write terravision.ai.yml with AI-suggested labels, titles, flows (--ai-annotate flag)
-22. render_diagram()  → Generate Graphviz output
+22. (Optional) generate_ai_annotations() → Write terravision.ai.yml with AI-suggested labels, titles, flows (--ai-annotate flag)
+23. render_diagram()  → Generate Graphviz output
 ```
 
 ### Key Modules
@@ -209,6 +210,10 @@ All pipeline work is serialised under one lock: output paths resolve against `Pa
 ### Multi-Instance Resource Detection
 
 **Purpose**: Automatically detect and number resources that span multiple availability zones, subnets, or networks but lack explicit Terraform `count` or `for_each` attributes. Count detection logic is in `graphmaker.py:detect_and_set_counts()`.
+
+### Full Diagram Shows Everything (constitution IV, QR-007)
+
+**⚠️ CRITICAL**: never hide resources in the full diagram to reduce clutter, however many of one type there are (IAM policies, Lambdas, EC2 instances, Fargate tasks...). Reduce clutter by grouping instead: a type with many instances gets its own box, and links between boxes are drawn as one box-to-box arrow. Only `--simplified` may remove, fold or count-summarise resources (`SIMPLIFIED_REMOVE_NODES`, `SIMPLIFIED_SUMMARY`). Do not add a type to `HIDE_NODES` without the maintainer's approval; it is only for configuration parts that duplicate what another icon already shows.
 
 ### Resource Handlers Pattern
 

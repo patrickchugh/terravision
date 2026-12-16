@@ -149,6 +149,7 @@ terravision draw [OPTIONS]
 | `--planfile` | Pre-generated Terraform plan JSON | None | `--planfile plan.json` |
 | `--graphfile` | Pre-generated Terraform graph DOT | None | `--graphfile graph.dot` |
 | `--engine` | Infra engine binary: `terraform`, `tofu` (OpenTofu), or `auto` (detect) | `auto` | `--engine tofu` |
+| `--mockcreds` | Plan AWS or Google Cloud code with placeholder credentials (also tried automatically when credentials are missing). See [Draw prod without prod access](draw-any-environment.md) | False | `--mockcreds` |
 | `--debug` | Enable debug output | False | `--debug` |
 
 ### `terravision visualise`
@@ -192,6 +193,9 @@ terravision visualise [OPTIONS]
 | `--planfile` | Pre-generated Terraform plan JSON | None | `--planfile plan.json` |
 | `--graphfile` | Pre-generated Terraform graph DOT | None | `--graphfile graph.dot` |
 | `--engine` | Infra engine binary: `terraform`, `tofu` (OpenTofu), or `auto` (detect) | `auto` | `--engine tofu` |
+| `--mockcreds` | Plan AWS or Google Cloud code with placeholder credentials (also tried automatically when credentials are missing). See [Draw prod without prod access](draw-any-environment.md) | False | `--mockcreds` |
+| `--state` | Terraform state, to show deployed values in a **Deployed** tab (see below) | None | `--state state.json` |
+| `--security` | Run a security scanner on the plan and mark its findings (see below): `auto`, `checkov` or `trivy` | None | `--security auto` |
 | `--debug` | Enable debug output | False | `--debug` |
 
 **Interactive features in the generated HTML:**
@@ -204,6 +208,29 @@ terravision visualise [OPTIONS]
 - **Copy/Expand buttons** on each metadata field for clipboard copy and full-text modal view
 - **Escape key** closes the detail panel
 - **Empty/computed fields** hidden by default with a "Show N fields" toggle
+
+**Deployed values from state.** A plan shows ARNs, IDs and endpoints as "known after apply". Pass a state file and each resource gets a **Deployed** tab with its real values, and TerraVision lists resources that are in the state but not the code, or the reverse:
+
+```bash
+terraform state pull > state.json          # or: terraform show -json > state.json
+terravision visualise --source ./infra --state state.json
+```
+
+TerraVision never fetches state itself: you pull it with your own access. State holds secrets in plain text, so every value Terraform marks sensitive, and any attribute named like a secret (password, token, private key...), is replaced with `(sensitive)` before it reaches the page. The page still holds deployed values, so share it with care. The MCP tool `generate_interactive_html` takes the same file as `statefile`.
+
+**Security findings for review.** `--security` runs an infrastructure-as-code scanner on the plan and puts its findings on the page: a coloured count on each resource or box with findings (red for critical through green for low), a **Findings** tab in its details panel, and a **Security** button listing every finding, worst first, each linked to its resource.
+
+```bash
+pip install checkov            # or install Trivy: https://trivy.dev
+terravision visualise --source ./infra --security auto
+```
+
+| Scanner | Strength | Limitation |
+|---------|----------|------------|
+| Checkov | Names each resource by its full Terraform address, so every finding lands on the right resource | Severity needs a Prisma Cloud API key; otherwise findings show as UNRATED |
+| Trivy | Rates each finding LOW to CRITICAL | Reports resources from a plan without their module path, so a finding shows on every resource with that type and name |
+
+`auto` uses Checkov when it is installed, else Trivy. The scanner runs on your machine like Graphviz and Terraform; nothing is sent anywhere. The MCP tool `generate_interactive_html` takes the same choice as `security`.
 
 **Examples:**
 
@@ -245,6 +272,7 @@ terravision graphdata [OPTIONS]
 | `--planfile` | Pre-generated Terraform plan JSON | None | `--planfile plan.json` |
 | `--graphfile` | Pre-generated Terraform graph DOT | None | `--graphfile graph.dot` |
 | `--engine` | Infra engine binary: `terraform`, `tofu` (OpenTofu), or `auto` (detect) | `auto` | `--engine tofu` |
+| `--mockcreds` | Plan AWS or Google Cloud code with placeholder credentials (also tried automatically when credentials are missing). See [Draw prod without prod access](draw-any-environment.md) | False | `--mockcreds` |
 
 ### `terravision mcp`
 
@@ -425,6 +453,8 @@ terravision draw --planfile plan.json --graphfile graph.dot --source ./path-to-y
   --format svg --outfile my-architecture --annotate custom.yml
 ```
 
+**Modules from your own `terraform init`.** To read module code, TerraVision uses the modules Terraform downloaded: those of its own `terraform init` run, or, with `--planfile`, those in the source folder's `.terraform/modules` from your `terraform init`. Modules from private registries and Git hosts, fetched with your `.terraformrc` or Git credentials, are therefore read without TerraVision needing access to them. Only a module neither has is downloaded again, into `~/.terravision`.
+
 **Requirements**:
 - `--planfile` must be a JSON file from `terraform show -json` (not a binary `.tfplan` file)
 - `--graphfile` must be a DOT file from `terraform graph`
@@ -526,6 +556,38 @@ For large infrastructures, generate high-level overview:
 ```bash
 terravision draw --source ./path-to-your-terraform --simplified --outfile overview
 ```
+
+The overview leaves out networks, subnets, security groups, IAM detail and configuration parts (Lambda layers, AgentCore gateway targets, endpoints and policies), bridging arrows through them. IAM is still shown, as counted icons in an IAM box ("IAM roles ×20" pointing at "IAM policies ×24" and at the resources that use a role), and several shared services of one type (ECR repositories, parameters) become one counted icon. Compute in a network with an internet gateway and no NAT gateway gets an arrow to the internet gateway, since the network's box that showed the route is gone. When a full diagram draws more than 60 resources, TerraVision suggests `--simplified` after drawing it.
+
+The full diagram always draws every resource, however many there are of one type. It keeps them readable with boxes instead: IAM roles in one box and IAM policies in another, three or more Lambdas, DynamoDB tables or alarms in a box of their own, and any other type with 10 or more resources (EC2 instances, Fargate tasks, queues...) in its own box too. Three or more arrows between a box's members and one other box or resource are drawn as one thick line between them. Resources inside a network box (a subnet or VPC) stay there, since that shows where they run. Which resource uses which stays in the interactive HTML details.
+
+### Amazon Bedrock AgentCore
+
+AgentCore parts in Terraform (`aws_bedrockagentcore_*`) are drawn as one agent system in a "Bedrock AgentCore" box: the runtime points at the gateway, memory, code interpreter, browser and data it uses, and the gateway points at each target and on to the Lambda tool it calls. Every part is drawn in the full diagram; simplified mode leaves out configuration parts (a runtime's endpoint, a memory's strategy, gateway targets and rules, the token vault's key setting).
+
+Runtime, Memory, Gateway, Identity (credential providers) and Observability (evaluators) each have their own icon. AWS's icon pack has a single AgentCore icon, so these are unofficial icons from [aws-agentcore-icons](https://github.com/mauliksoni/aws-agentcore-icons), to be replaced by official ones when AWS publishes them. Other AgentCore parts use the official AgentCore icon.
+
+Many projects deploy the agent itself (runtimes, gateway, memory) with the AgentCore CLI and keep everything else in Terraform. TerraVision then reads the CLI's `agentcore/agentcore.json` (or `agentcore.json`), found in the source folder or a folder above it up to the repository root, and adds its runtimes, memories, gateways, gateway targets, credential providers, policy engines, evaluators, knowledge bases, harnesses, configuration bundles and MCP runtime tools, linked to the Terraform resources they use:
+
+| Link | Found from |
+|------|------------|
+| Runtime → role | `executionRoleArn` |
+| Runtime → table, topic, queue, bucket or function | an environment variable holding its name or ARN |
+| Runtime → gateway, memory, other runtime | a gateway URL or memory ID in an environment variable, or the runtime's `connections` |
+| Runtime → built-in browser or code interpreter | `connections` without an ARN, or `aws.browser.v1` / `aws.codeinterpreter.v1` in an environment variable |
+| Runtime → model | `modelProvider` ("Amazon Bedrock", or an outside provider's API), with the model ID when an environment variable holds a Bedrock model ID |
+| Runtime → Cognito user pool | a Cognito JWT authorizer, when the plan has one user pool |
+| Gateway → target → Lambda tool | the target's `lambdaArn`; a `lambda` target's function, which the CLI deploys, is added |
+| Gateway target → built-in tool | a `connector` target: "Web Search (built-in)", "Knowledge Bases (built-in)" |
+| Gateway target → outside server | an `mcpServer` or `passthrough` endpoint, or an OpenAPI schema's server, drawn outside AWS by host name |
+| Gateway target → credential provider | the target's `outboundAuth` |
+| Memory, policy engine, configuration bundle → KMS key | `encryptionKeyArn` / `kmsKeyArn` |
+| Knowledge base → bucket, gateway | an S3 data source's bucket, and its `gateway` |
+| Evaluator → model, online evaluation → runtime | `llmAsAJudge` model, and the configuration's `agent` and `evaluators` |
+
+Gateways and runtimes that speak MCP or A2A say so in their label ("AgentCore Gateway Tools (MCP)"), whether they come from `agentcore.json` or Terraform, and a Terraform gateway target with an `mcp_server` endpoint gets its outside server too. Tools that exist only in code (a Lambda's functions, the tool list in a schema file) are not drawn; their names are in the target's details in the interactive HTML, with the runtime's model provider, protocol, network mode and session timeouts.
+
+Environment variable values are only matched against the plan, never copied into the diagram. The exceptions are AWS's own identifiers: Bedrock model IDs and the built-in tool IDs. An outside endpoint is shown by its host name only, and AWS-hosted endpoints (a Lambda function URL) are not drawn as outside servers. Set `TV_AGENTCORE` to a path to use another file, or to `off` to leave the agent layer out.
 
 ### AI-Powered Annotations
 

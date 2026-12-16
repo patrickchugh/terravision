@@ -365,7 +365,7 @@ def test_patterns_are_valid_plain_single_provider_graphs(entry):
         ("google_sql_instance", "google_sql_database_instance"),
         ("aws_lamda_function", "aws_lambda_function"),
         ("aws_ecs_fargte", "aws_ecs_fargate"),
-        ("aws_rds_sql_server", "aws_rds_sqlserver"),
+        ("aws_rds_sql_server", "tv_aws_rds_sqlserver"),
     ],
 )
 def test_unknown_type_suggestions(unknown, best):
@@ -376,3 +376,18 @@ def test_unknown_type_suggestions(unknown, best):
         if w.startswith("Unknown type")
     ]
     assert f"Did you mean {best}" in warning
+
+
+def test_validator_renamed_types_match_the_config():
+    """Old names of invented types, and the tv_ names they became (#255)."""
+    from modules.config.renamed_types import RENAMED_TYPES
+
+    assert _validator().RENAMED_TYPES == RENAMED_TYPES
+
+
+def test_old_type_names_draw_but_are_flagged():
+    validator = _validator()
+    found = validator.warnings({"aws_nlb.edge": ["aws_lambda_function.fn"]})
+    assert any("aws_nlb is an old name: use tv_aws_nlb" in w for w in found)
+    assert not any(w.startswith("Unknown type") for w in found)
+    assert validator.warnings({"tv_aws_nlb.edge": ["aws_lambda_function.fn"]}) == []

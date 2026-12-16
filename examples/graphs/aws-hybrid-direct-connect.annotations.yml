@@ -25,9 +25,9 @@ update:
     cidr_block: 10.50.250.16/28
   aws_subnet.endpoints~2:
     cidr_block: 10.50.241.0/24
-  aws_rds_oracle.erp~1:
+  tv_aws_rds_oracle.erp~1:
     label: RDS for Oracle ERP (primary)
-  aws_rds_oracle.erp~2:
+  tv_aws_rds_oracle.erp~2:
     label: RDS for Oracle ERP (standby)
 connect:
   tv_aws_client.staff:
@@ -50,11 +50,11 @@ connect:
   aws_alb.erp_internal~1:
   - aws_instance.erp_app~1: HTTPS 8443
   aws_instance.erp_app~1:
-  - aws_rds_oracle.erp~1: Oracle 1521
+  - tv_aws_rds_oracle.erp~1: Oracle 1521
   aws_alb.erp_internal~2:
   - aws_instance.erp_app~2: HTTPS 8443
   aws_instance.erp_app~2:
-  - aws_rds_oracle.erp~2: Oracle 1521
+  - tv_aws_rds_oracle.erp~2: Oracle 1521
 flows:
   Staff use the ERP app:
     description: Office staff reach an application in AWS
@@ -80,7 +80,7 @@ flows:
     - resource: aws_alb.erp_internal~1 -> aws_instance.erp_app~1
       xlabel: Serve
       detail: sends it to an EC2 application server
-    - resource: aws_instance.erp_app~1 -> aws_rds_oracle.erp~1
+    - resource: aws_instance.erp_app~1 -> tv_aws_rds_oracle.erp~1
       xlabel: Query
       detail: which reads the Multi-AZ RDS for Oracle database
   Hybrid DNS:

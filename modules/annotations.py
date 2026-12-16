@@ -80,6 +80,12 @@ def merge_annotations(
     Returns:
         Merged annotation dict. Empty dict when all sources are None/empty.
     """
+    # A graph written by TerraVision names invented types with tv_; the
+    # pipeline uses the short names (issue #255)
+    ai_annotations, user_annotations, cli_annotations = (
+        helpers.rename_nodes(a, helpers.internal_name) if a else a
+        for a in (ai_annotations, user_annotations, cli_annotations)
+    )
     _validate_format(ai_annotations, "terravision.ai.yml")
     _validate_format(user_annotations, "terravision.yml")
     _validate_format(cli_annotations, "--annotate file")
@@ -1169,6 +1175,7 @@ def load_graph_annotations(path: str, graph: Dict[str, List[str]]) -> Dict[str, 
         raise helpers.TerravisionError(
             f"Annotation file {path} must be a YAML mapping."
         )
+    loaded = helpers.rename_nodes(loaded, helpers.internal_name)
     structural = sorted(k for k in GRAPH_STRUCTURAL_KEYS if k in loaded)
     if structural:
         raise helpers.TerravisionError(

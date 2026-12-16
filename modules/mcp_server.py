@@ -147,7 +147,7 @@ _FLOWS_DOC = (
 )
 _EDGE_LABELS_DOC = (
     "Optional text on arrows the graph already has, to say what each "
-    'connection does: {"aws_ecs_fargate.app~1 -> aws_rds_sqlserver.db": '
+    'connection does: {"aws_ecs_fargate.app~1 -> tv_aws_rds_sqlserver.db": '
     '"Reads orders"}. Either direction names the arrow; a label never adds '
     "one. Keep labels to a few words; offer them with the flows rather than "
     "adding them unasked."
@@ -190,6 +190,16 @@ _GraphfileArg = Annotated[
 ]
 _UpgradeArg = Annotated[
     bool, Field(description="Run `terraform init -upgrade` to refresh modules.")
+]
+_MockcredsArg = Annotated[
+    bool,
+    Field(
+        description="Plan AWS or Google Cloud Terraform with placeholder "
+        "credentials, for a sandbox with no cloud access. Also tried "
+        "automatically when a plan fails for lack of credentials. Data "
+        "sources that look up existing resources still need real "
+        "credentials; Azure always needs a login."
+    ),
 ]
 _SimplifiedArg = Annotated[
     bool,
@@ -380,6 +390,7 @@ def build_server() -> MCPServer:
         upgrade: Annotated[
             bool, Field(description="Run `terraform init -upgrade` to refresh modules.")
         ] = False,
+        mockcreds: _MockcredsArg = False,
         simplified: Annotated[
             bool,
             Field(description="Show only services, omitting networking containers."),
@@ -423,8 +434,13 @@ def build_server() -> MCPServer:
         Uses the official AWS, Azure and GCP icon sets. Because the diagram is
         derived from `terraform plan`, it reflects what the code actually
         deploys rather than an approximation. Runs `terraform init` and
-        `terraform plan` (cloud credentials needed) unless planfile and
-        graphfile are given, so a first call can take minutes.
+        `terraform plan` unless planfile and graphfile are given, so a first
+        call can take minutes. Any environment can be drawn from its
+        variables file (varfile) without access to its account, except code
+        that looks things up while planning (data sources reading existing
+        resources, terraform_remote_state, assume_role). For AWS and Google
+        Cloud, a plan with no usable credentials is retried with placeholder
+        ones (mockcreds=true forces this); Azure needs a login.
 
         Returns {"path", "format", "provider", "title", "files"}, plus a
         preview image. "files" holds the PNG, SVG, draw.io file and the
@@ -444,6 +460,7 @@ def build_server() -> MCPServer:
                     graphfile=graphfile,
                     upgrade=upgrade,
                     simplified=simplified,
+                    mockcreds=mockcreds,
                     use_tf_names=use_tf_names,
                     use_resource_names=use_resource_names,
                     fontsize=fontsize,
@@ -478,6 +495,7 @@ def build_server() -> MCPServer:
         graphfile: _GraphfileArg = "",
         upgrade: _UpgradeArg = False,
         simplified: _SimplifiedArg = False,
+        mockcreds: _MockcredsArg = False,
         services_only: Annotated[
             bool,
             Field(
@@ -510,6 +528,7 @@ def build_server() -> MCPServer:
                 graphfile=graphfile,
                 upgrade=upgrade,
                 simplified=simplified,
+                mockcreds=mockcreds,
                 services_only=services_only,
             )
 
@@ -527,6 +546,7 @@ def build_server() -> MCPServer:
         graphfile: _GraphfileArg = "",
         upgrade: _UpgradeArg = False,
         simplified: _SimplifiedArg = False,
+        mockcreds: _MockcredsArg = False,
         use_tf_names: _UseTfNamesArg = False,
         use_resource_names: _UseResourceNamesArg = False,
         fontsize: Annotated[Optional[int], Field(description=_FONTSIZE_DOC)] = None,
@@ -538,6 +558,24 @@ def build_server() -> MCPServer:
                 "annotation file."
             ),
         ] = None,
+        statefile: Annotated[
+            str,
+            Field(
+                description="Optional path to Terraform state (the output of "
+                "`terraform show -json` or `terraform state pull`), to show each "
+                "resource's deployed values in its details panel. Secrets are "
+                "redacted. TerraVision never fetches state itself."
+            ),
+        ] = "",
+        security: Annotated[
+            str,
+            Field(
+                description="Optional security scan of the plan, with findings "
+                "marked on the diagram for a reviewer: 'auto' (Checkov if "
+                "installed, else Trivy), 'checkov' or 'trivy'. Leave empty to "
+                "skip. The scanner must be installed on the user's machine."
+            ),
+        ] = "",
     ) -> Dict[str, Any]:
         """Render a self-contained interactive HTML diagram for a human to open.
 
@@ -547,7 +585,8 @@ def build_server() -> MCPServer:
         architecture themselves rather than read a static picture. Needs
         Terraform code; for a JSON graph use render_graph with format "svg".
 
-        Returns {"path", "provider"} pointing at the generated .html file.
+        Returns {"path", "provider"} pointing at the generated .html file, and
+        "messages" about the state file and security scan when asked for.
         """
         with _tool_errors():
             return mcp_service.run_interactive_html(
@@ -560,11 +599,14 @@ def build_server() -> MCPServer:
                 graphfile=graphfile,
                 upgrade=upgrade,
                 simplified=simplified,
+                mockcreds=mockcreds,
                 use_tf_names=use_tf_names,
                 use_resource_names=use_resource_names,
                 fontsize=fontsize,
                 iconsize=iconsize,
                 title=title,
+                statefile=statefile,
+                security=security,
             )
 
     @mcp.tool()

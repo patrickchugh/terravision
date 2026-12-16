@@ -13,6 +13,7 @@ import platform
 import re
 import shutil
 import subprocess
+import tempfile
 from contextlib import suppress
 from pathlib import Path
 from sys import exit
@@ -1206,6 +1207,7 @@ _BRAND_CASING = {
         "CosmosDB",
         "DocumentDB",
         "MemoryDB",
+        "AgentCore",
     )
 }
 
@@ -1546,19 +1548,132 @@ def node_label(name: str, tfdata: Dict[str, Any], is_group: bool = False) -> str
 _IMAGE_ROOT = Path(__file__).resolve().parents[1] / "resource_images"
 
 
-def is_bundled_image(path: str) -> bool:
-    """Whether ``path`` is an icon file shipped with TerraVision.
+# Flow step badges TerraVision draws (drawing._badge_image), by their
+# generated names only
+_BADGE_DIR = Path(tempfile.gettempdir()) / "terravision-badges"
+_BADGE_NAME = re.compile(r"^badge-[0-9a-f]{16}\.png$")
 
-    SVG, HTML and draw.io output embed the icons a diagram references, so
+
+def is_bundled_image(path: str) -> bool:
+    """Whether ``path`` is an image TerraVision itself provides.
+
+    SVG, HTML and draw.io output embed the images a diagram references, so
     the files stay self-contained. Only TerraVision's own images may be
-    read for that: a link added through a label could otherwise name any
-    file the user can read, and its content would be copied into the output.
+    read for that: its icons, and the flow step badges it generates. A link
+    added through a label could otherwise name any file the user can read,
+    and its content would be copied into the output.
     """
     try:
         resolved = Path(path).resolve()
     except (OSError, ValueError):
         return False
-    return resolved.is_file() and resolved.is_relative_to(_IMAGE_ROOT)
+    if not resolved.is_file():
+        return False
+    if resolved.is_relative_to(_IMAGE_ROOT):
+        return True
+    return resolved.parent == _BADGE_DIR.resolve() and bool(
+        _BADGE_NAME.match(resolved.name)
+    )
+
+
+def _renamed_types() -> Dict[str, str]:
+    from modules.config.renamed_types import RENAMED_TYPES
+
+    return RENAMED_TYPES
+
+
+_TYPE_AT = re.compile(r"(^|\.)([a-z][a-z0-9_]*)(\.)")
+
+
+def _rename_type(node: str, mapping: Dict[str, str]) -> str:
+    """``node`` with its resource type renamed by ``mapping``, if listed.
+
+    The type is the part after any module path: module.x.aws_nlb.web~1.
+    """
+    if not isinstance(node, str):
+        return node
+    plain = get_no_module_name(node)
+    if not plain or "." not in plain:
+        return node
+    kind = plain.split(".", 1)[0]
+    if kind not in mapping:
+        return node
+    prefix = node[: len(node) - len(plain)]
+    return prefix + mapping[kind] + plain[len(kind) :]
+
+
+def public_name(node: str) -> str:
+    """The name a graph written by TerraVision uses: tv_ for invented types."""
+    return _rename_type(node, _renamed_types())
+
+
+def internal_name(node: str) -> str:
+    """The pipeline's name for a node a graph names with a tv_ type."""
+    return _rename_type(node, {v: k for k, v in _renamed_types().items()})
+
+
+def rename_nodes(value: Any, rename) -> Any:
+    """``value`` with every node name in it renamed, keys and strings alike."""
+    if isinstance(value, dict):
+        return {
+            rename_nodes(k, rename): rename_nodes(v, rename) for k, v in value.items()
+        }
+    if isinstance(value, list):
+        return [rename_nodes(v, rename) for v in value]
+    if isinstance(value, str):
+        # A flow step or edge label names an arrow as "A -> B"
+        if " -> " in value:
+            return " -> ".join(rename(part) for part in value.split(" -> "))
+        return rename(value)
+    return value
+
+
+def load_hcl(handle) -> Dict[str, Any]:
+    """Parse HCL with python-hcl2, in the shape TerraVision reads.
+
+    python-hcl2 8 keeps string quotes, marks blocks and keeps comments by
+    default; these options give the 4.x shape (issue #271). One difference
+    remains: an expression holding an object, such as jsonencode({...}),
+    comes back as its HCL text rather than a Python-style dict.
+    """
+    import hcl2
+
+    options = hcl2.SerializationOptions(
+        strip_string_quotes=True,
+        explicit_blocks=False,
+        with_comments=False,
+        preserve_heredocs=False,
+    )
+    return hcl2.load(handle, serialization_options=options)
+
+
+SIMPLIFY_TIP_OVER = 60
+
+
+def drawn_resource_count(tfdata: Dict[str, Any]) -> int:
+    """Resources the diagram draws as icons: not boxes, not hidden types."""
+    from modules.config_loader import load_config
+    from modules.provider_detector import get_primary_provider_or_default
+
+    provider = get_primary_provider_or_default(tfdata)
+    config = load_config(provider)
+    skip = set(getattr(config, f"{provider.upper()}_GROUP_NODES", [])) | set(
+        tfdata.get("hidden") or getattr(config, f"{provider.upper()}_HIDE_NODES", [])
+    )
+    graph = tfdata.get("graphdict") or {}
+    nodes = set(graph) | {n for links in graph.values() for n in links}
+    return sum(1 for n in nodes if get_no_module_name(n).split(".")[0] not in skip)
+
+
+def simplify_tip(tfdata: Dict[str, Any]) -> str:
+    """A suggestion to try --simplified, for a diagram too big to read, or ""."""
+    count = drawn_resource_count(tfdata)
+    if count <= SIMPLIFY_TIP_OVER:
+        return ""
+    return (
+        f"This diagram draws {count} resources. For an overview that leaves out "
+        "networking and IAM detail, draw it again with --simplified."
+    )
 
 
 def dot_text(text: str) -> str:

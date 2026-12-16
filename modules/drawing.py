@@ -736,6 +736,92 @@ def _draw_group_links(tfdata: Dict[str, Any], diagram) -> None:
             )
 
 
+BOX_LINK_MINIMUM = 3
+
+
+def _plan_box_links(tfdata: Dict[str, Any]) -> None:
+    """Replace many arrows into or out of a box with one line from the box.
+
+    When IAM roles in the IAM box each point at a Lambda in the Lambda box,
+    or every Lambda in the box points at the same knowledge base, a dozen
+    lines cross the diagram to say one thing. Three or more arrows between
+    the members of a logical box (aws_group and its kind, not networks) and
+    one other end, another such box or a single resource, become one line
+    clipped at the box border. Other arrows are drawn as before, and which
+    member uses which stays in the interactive HTML details (issue #314).
+    """
+    shared = {g for g in tfdata["graphdict"] if g.split(".")[-1] == "shared_services"}
+    member_box = {}
+    for box, members in tfdata["graphdict"].items():
+        box_type = helpers.get_no_module_name(box).split(".")[0]
+        if box_type not in LOGICAL_GROUP_NODES or box in shared:
+            continue
+        for member in members:
+            if helpers.get_no_module_name(member).split(".")[0] not in GROUP_NODES:
+                member_box[member] = box
+
+    def kind(node: str) -> str:
+        return helpers.get_no_module_name(node).split(".")[0]
+
+    hidden = set(tfdata.get("hidden") or [])
+    pairs: Dict[Tuple[str, str], List[Tuple[str, str]]] = {}
+    for source, targets in tfdata["graphdict"].items():
+        if kind(source) in GROUP_NODES or kind(source) in hidden:
+            continue
+        for target in targets:
+            if kind(target) in GROUP_NODES or kind(target) in hidden:
+                continue
+            tail = member_box.get(source, source)
+            head = member_box.get(target, target)
+            # Only a box at one end at least, and never within one box
+            if tail == head or (tail == source and head == target):
+                continue
+            pairs.setdefault((tail, head), []).append((source, target))
+    tfdata["box_links"] = []
+    tfdata["box_link_edges"] = set()
+    for (tail, head), edges in sorted(pairs.items()):
+        if len(edges) >= BOX_LINK_MINIMUM:
+            tfdata["box_links"].append((tail, head, len(edges)))
+            tfdata["box_link_edges"].update(edges)
+
+
+def _in_box_link(tfdata: Dict[str, Any], source: str, target: str) -> bool:
+    """Whether the arrow source -> target is drawn as part of a box line."""
+    edges = tfdata.get("box_link_edges") or ()
+    return (source, target) in edges or (target, source) in edges
+
+
+def _draw_box_links(tfdata: Dict[str, Any], diagram) -> None:
+    """Draw the lines planned by _plan_box_links, clipped at the box borders."""
+    clusters = {res: name for name, res in (tfdata.get("cluster_id_map") or {}).items()}
+    meta = tfdata.get("meta_data", {})
+
+    def end(name: str):
+        """The node an end is drawn to, and its cluster when it is a box."""
+        if name in clusters:
+            return _drawn_node_inside(name, tfdata), clusters[name]
+        return (meta.get(name) or {}).get("node"), None
+
+    links = tfdata.get("box_links") or []
+    drawn = set()
+    for tail, head, count in links:
+        pair = frozenset((tail, head))
+        if pair in drawn:
+            continue
+        tail_node, tail_cluster = end(tail)
+        head_node, head_cluster = end(head)
+        if tail_node is None or head_node is None:
+            continue
+        drawn.add(pair)
+        two_way = any(t == head and h == tail for t, h, _ in links)
+        attrs = {"dir": "both" if two_way else "forward", "penwidth": "3"}
+        if tail_cluster:
+            attrs["ltail"] = tail_cluster
+        if head_cluster:
+            attrs["lhead"] = head_cluster
+        diagram.dot.edge(tail_node._id, head_node._id, _boxlink=str(count), **attrs)
+
+
 def _node_class_for(resource_type: str, tfdata: Dict[str, Any]):
     """Return the icon class for a resource type, falling back to a generic one.
 
@@ -1147,8 +1233,10 @@ def handle_nodes(
                         permission = is_permission_edge(
                             resource, node_connection, tfdata
                         )
-                        if originNode != connectedNode and (
-                            permission or ok_to_connect(resource_type, node_type)
+                        if (
+                            originNode != connectedNode
+                            and (permission or ok_to_connect(resource_type, node_type))
+                            and not _in_box_link(tfdata, resource, node_connection)
                         ):
                             # Determine edge visibility
                             if permission:
@@ -1808,6 +1896,7 @@ def _build_diagram(
     )
     tfdata["hidden"] = sorted(set(tfdata.get("hidden") or []) | set(hide_nodes))
     _plan_group_links(tfdata)
+    _plan_box_links(tfdata)
 
     # Only one provider's icon set is loaded, and clusters/grouping rules are
     # all that provider's, so resources from another cloud cannot be placed
@@ -1971,6 +2060,7 @@ def _build_diagram(
                         not already
                         and originNode != connectedNode
                         and (permission or ok_to_connect(origin_type, dest_type))
+                        and not _in_box_link(tfdata, origin_resource, dest_resource)
                     ):
                         label = get_edge_labels(originNode, connectedNode, tfdata)
                         if permission:
@@ -2023,6 +2113,7 @@ def _build_diagram(
 
     # Group-to-group links need every cluster to exist first
     _draw_group_links(tfdata, myDiagram)
+    _draw_box_links(tfdata, myDiagram)
 
     # Set context to main diagram so footer is outside all clusters
     setcluster(myDiagram)

@@ -48,13 +48,34 @@ aws_bedrock_custom_model: artificial-intelligence/bedrock
 aws_bedrock_guardrail: artificial-intelligence/bedrock
 aws_bedrock_provisioned_model_throughput: artificial-intelligence/bedrock
 aws_bedrockagent_agent: artificial-intelligence/bedrock
+aws_bedrockagent_data_source: artificial-intelligence/bedrock
 aws_bedrockagent_flow: artificial-intelligence/bedrock
 aws_bedrockagent_knowledge_base: artificial-intelligence/bedrock
-aws_bedrockagentcore_agent_runtime: artificial-intelligence/bedrock-agentcore
+# AgentCore Runtime, Memory, Gateway, Identity and Observability: AWS's
+# icon pack has one AgentCore icon, so these use the unofficial feature
+# icons from github.com/mauliksoni/aws-agentcore-icons until AWS ships
+# official ones (resource_images/aws/terravision/bedrock-agentcore-*).
+aws_bedrockagentcore_agent_runtime: terravision/bedrock-agentcore-runtime
+aws_bedrockagentcore_agent_runtime_endpoint: terravision/bedrock-agentcore-runtime
+aws_bedrockagentcore_api_key_credential_provider: terravision/bedrock-agentcore-identity
 aws_bedrockagentcore_browser: artificial-intelligence/bedrock-agentcore
+aws_bedrockagentcore_browser_profile: artificial-intelligence/bedrock-agentcore
 aws_bedrockagentcore_code_interpreter: artificial-intelligence/bedrock-agentcore
-aws_bedrockagentcore_gateway: artificial-intelligence/bedrock-agentcore
-aws_bedrockagentcore_memory: artificial-intelligence/bedrock-agentcore
+aws_bedrockagentcore_evaluator: terravision/bedrock-agentcore-observability
+aws_bedrockagentcore_gateway: terravision/bedrock-agentcore-gateway
+aws_bedrockagentcore_gateway_rule: terravision/bedrock-agentcore-gateway
+aws_bedrockagentcore_gateway_target: terravision/bedrock-agentcore-gateway
+aws_bedrockagentcore_harness: artificial-intelligence/bedrock-agentcore
+aws_bedrockagentcore_memory: terravision/bedrock-agentcore-memory
+aws_bedrockagentcore_memory_strategy: terravision/bedrock-agentcore-memory
+aws_bedrockagentcore_oauth2_credential_provider: terravision/bedrock-agentcore-identity
+aws_bedrockagentcore_online_evaluation_config: terravision/bedrock-agentcore-observability
+aws_bedrockagentcore_policy: security-identity/verified-permissions
+aws_bedrockagentcore_policy_engine: artificial-intelligence/bedrock-agentcore
+aws_bedrockagentcore_registry: artificial-intelligence/bedrock-agentcore
+aws_bedrockagentcore_resource_policy: security-identity/identity-access-management-permissions
+aws_bedrockagentcore_token_vault_cmk: security-identity/key-management-service
+aws_bedrockagentcore_workload_identity: terravision/bedrock-agentcore-identity
 aws_braket_job: quantum-technologies/braket
 aws_budgets_budget: cloud-financial-management/budgets
 aws_ce_cost_category: cloud-financial-management/cost-explorer
@@ -241,6 +262,8 @@ aws_kms_key: security-identity/key-management-service
 aws_lakeformation_permissions: analytics/lake-formation
 aws_lakeformation_resource: analytics/lake-formation
 aws_lambda_function: compute/lambda
+aws_lambda_function_url: compute/lambda-lambda-function
+aws_lambda_layer_version: compute/lambda-lambda-function
 aws_launch_template: compute/ec2
 aws_lb: networking-content-delivery/elastic-load-balancing
 aws_lb_alb: networking-content-delivery/elastic-load-balancing-application-load-balancer
@@ -323,6 +346,8 @@ aws_rekognition_collection: artificial-intelligence/rekognition
 aws_robomaker_robot_application: retired/robomaker
 aws_robomaker_simulation_application: retired/robomaker-simulator
 aws_robomaker_simulation_job: retired/robomaker-simulator
+aws_rolesanywhere_profile: security-identity/identity-access-management-iam-roles-anywhere
+aws_rolesanywhere_trust_anchor: security-identity/identity-access-management-iam-roles-anywhere
 aws_route53_health_check: networking-content-delivery/route-53
 aws_route53_record: networking-content-delivery/route-53
 aws_route53_resolver_endpoint: networking-content-delivery/route-53-resolver
@@ -341,7 +366,9 @@ aws_s3_directory_bucket: storage/simple-storage-service-directory-bucket
 aws_s3_object: storage/simple-storage-service-object
 aws_s3control_multi_region_access_point: storage/simple-storage-service-general-access-points
 aws_s3tables_table_bucket: storage/simple-storage-service-s3-tables
+aws_s3vectors_index: storage/simple-storage-service-s3-vectors
 aws_s3vectors_vector_bucket: storage/simple-storage-service-s3-vectors
+aws_s3vectors_vector_bucket_policy: security-identity/identity-access-management-permissions
 aws_sagemaker_app: artificial-intelligence/sagemaker-ai
 aws_sagemaker_domain: artificial-intelligence/sagemaker-ai
 aws_sagemaker_endpoint: artificial-intelligence/sagemaker-ai
@@ -427,8 +454,11 @@ aws_workspaces_directory: end-user-computing/workspaces
 aws_workspaces_workspace: end-user-computing/workspaces
 aws_workspacesweb_portal: end-user-computing/workspaces
 aws_xray_group: developer-tools/x-ray
+tv_aws_agentcore_config_bundle: artificial-intelligence/bedrock-agentcore
+tv_aws_agentcore_tool: artificial-intelligence/bedrock-agentcore
 tv_aws_alert: general-icons/alert
 tv_aws_authenticated_user: general-icons/authenticated-user
+tv_aws_bedrock_model: artificial-intelligence/bedrock
 tv_aws_camera: general-icons/camera
 tv_aws_chat: general-icons/chat
 tv_aws_client: general-icons/client
@@ -447,6 +477,7 @@ tv_aws_forums: general-icons/forums
 tv_aws_generic_application: general-icons/generic-application
 tv_aws_git_repository: general-icons/git-repository
 tv_aws_globe: general-icons/globe
+tv_aws_iam_policy: security-identity/identity-access-management-permissions
 tv_aws_internet: general-icons/internet-alt1
 tv_aws_iot_sensor: iot/iot-sensor
 tv_aws_json_script: general-icons/json-script

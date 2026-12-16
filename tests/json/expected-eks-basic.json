@@ -37,6 +37,10 @@
   "aws_eks_service.eks": [
     "aws_eks_cluster.main"
   ],
+  "aws_group.iam_roles": [
+    "aws_iam_role.eks_cluster",
+    "aws_iam_role.eks_nodes"
+  ],
   "aws_group.shared_services": [
     "aws_cloudwatch_log_group.cloudwatch",
     "aws_ecr_repository.ecr",

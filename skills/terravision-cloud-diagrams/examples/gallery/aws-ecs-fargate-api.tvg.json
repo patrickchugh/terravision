@@ -36,7 +36,7 @@
     "aws_vpc_endpoint.secrets_manager~1"
   ],
   "aws_subnet.data~1": [
-    "aws_rds_aurora_postgres.orders~1",
+    "tv_aws_rds_aurora_postgres.orders~1",
     "aws_elasticache_replication_group.cache~1"
   ],
   "aws_alb.api~1": [
@@ -44,14 +44,14 @@
   ],
   "aws_ecs_fargate.api~1": [
     "aws_elasticache_replication_group.cache~1",
-    "aws_rds_aurora_postgres.orders~1",
+    "tv_aws_rds_aurora_postgres.orders~1",
     "aws_vpc_endpoint.sqs~1",
     "aws_vpc_endpoint.secrets_manager~1",
     "aws_vpc_endpoint.ecr~1",
     "aws_vpc_endpoint.s3_gateway"
   ],
   "aws_ecs_fargate.worker~1": [
-    "aws_rds_aurora_postgres.orders~1",
+    "tv_aws_rds_aurora_postgres.orders~1",
     "aws_vpc_endpoint.ecr~1",
     "aws_nat_gateway.egress~1"
   ],
@@ -84,7 +84,7 @@
     "aws_vpc_endpoint.secrets_manager~2"
   ],
   "aws_subnet.data~2": [
-    "aws_rds_aurora_postgres.orders~2",
+    "tv_aws_rds_aurora_postgres.orders~2",
     "aws_elasticache_replication_group.cache~2"
   ],
   "aws_alb.api~2": [
@@ -92,14 +92,14 @@
   ],
   "aws_ecs_fargate.api~2": [
     "aws_elasticache_replication_group.cache~2",
-    "aws_rds_aurora_postgres.orders~2",
+    "tv_aws_rds_aurora_postgres.orders~2",
     "aws_vpc_endpoint.sqs~2",
     "aws_vpc_endpoint.secrets_manager~2",
     "aws_vpc_endpoint.ecr~2",
     "aws_vpc_endpoint.s3_gateway"
   ],
   "aws_ecs_fargate.worker~2": [
-    "aws_rds_aurora_postgres.orders~2",
+    "tv_aws_rds_aurora_postgres.orders~2",
     "aws_vpc_endpoint.ecr~2",
     "aws_nat_gateway.egress~2"
   ],

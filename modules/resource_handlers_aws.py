@@ -854,6 +854,61 @@ def aws_handle_ecs(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     return tfdata
 
 
+_LAMBDA_ARN = re.compile(r"arn:aws[a-z-]*:lambda:[^:]+:[^:]+:function:([A-Za-z0-9_-]+)")
+
+
+def aws_handle_agentcore_gateway_targets(tfdata: Dict[str, Any]) -> Dict[str, Any]:
+    """Draw an AgentCore gateway target as gateway -> target -> function.
+
+    Pure Function: a target references both its gateway and its function, so
+    Terraform links both of them to the target and nothing links the gateway
+    to the tool it calls. Without this the diagram shows two arrows pointing
+    at each target, which reads as backwards. The function is found from the
+    graph, or by name from the target's ``lambda_arn`` when that is a literal
+    ARN rather than a reference. Targets that are not Lambdas (connectors,
+    OpenAPI, MCP servers) are drawn from their gateway. The target stays in
+    the full diagram (constitution IV); simplified mode removes it and joins
+    the gateway to the function.
+    """
+    graph = tfdata["graphdict"]
+    metadata = tfdata.get("original_metadata") or tfdata.get("meta_data") or {}
+
+    def kind(node: str) -> str:
+        return helpers.get_no_module_name(node).split(".")[0]
+
+    functions_by_name = {}
+    for node in graph:
+        if kind(node) == "aws_lambda_function":
+            name = (metadata.get(node) or {}).get("function_name")
+            if isinstance(name, str):
+                functions_by_name[name] = node
+
+    for target in [
+        n for n in graph if kind(n) == "aws_bedrockagentcore_gateway_target"
+    ]:
+        linked = set(graph.get(target, [])) | {
+            n for n, links in graph.items() if target in links
+        }
+        gateways = sorted(
+            n for n in linked if kind(n) == "aws_bedrockagentcore_gateway"
+        )
+        functions = sorted(n for n in linked if kind(n) == "aws_lambda_function")
+        if not functions:
+            names = _LAMBDA_ARN.findall(str(metadata.get(target, "")))
+            functions = sorted(
+                {functions_by_name[n] for n in names if n in functions_by_name}
+            )
+        for gateway in gateways:
+            helpers.safe_remove_connection(tfdata, target, gateway)
+            if target not in graph[gateway]:
+                graph[gateway].append(target)
+        for function in functions:
+            helpers.safe_remove_connection(tfdata, function, target)
+            if function not in graph[target]:
+                graph[target].append(function)
+    return tfdata
+
+
 def aws_handle_lambda_event_source_mapping(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Handle Lambda event source mappings by creating direct event source → Lambda connections.
 
@@ -1750,6 +1805,8 @@ def match_resources(tfdata: Dict[str, Any]) -> Dict[str, Any]:
 
     # Match security groups to subnets by suffix
     tfdata["graphdict"] = match_sg_to_subnets(tfdata["graphdict"])
+    # Keyed (for_each) subnets that share a copy number get one copy each
+    _spread_copies_over_keyed_subnets(tfdata["graphdict"])
     # Link EC2 instances to IAM roles
     tfdata["graphdict"] = link_ec2_to_iam_roles(tfdata["graphdict"])
     # Split NAT gateways per subnet
@@ -2797,6 +2854,37 @@ def link_sqs_queue_policy(terraform_data: Dict[str, List[str]]) -> Dict[str, Lis
                 if sqs_queue not in result[resource]:
                     result[resource].append(sqs_queue)
     return result
+
+
+def _spread_copies_over_keyed_subnets(graph: Dict[str, List[str]]) -> None:
+    """Give each subnet of a for_each set its own numbered copy.
+
+    Subnets made with for_each are numbered by key, so each comes out as
+    copy ``~1`` (``aws_subnet.app["az1"]~1``, ``aws_subnet.app["az2"]~1``).
+    A resource placed in all of them is split into copies ``~1``, ``~2``,
+    but matching by copy number then put copy 1 in every subnet, and the
+    zone boxes nested inside each other (issue #313). Here the subnets of
+    one set are taken in order and the n-th gets copy ``~n`` of each
+    numbered resource it holds, when that copy exists.
+    """
+    sets: Dict[str, List[str]] = {}
+    for node in graph:
+        match = re.match(r'^(.*aws_subnet\.[^.\[]+)\["[^"]*"\]~(\d+)$', node)
+        if match:
+            sets.setdefault(match.group(1), []).append(node)
+    for subnets in sets.values():
+        numbers = [s.rsplit("~", 1)[1] for s in subnets]
+        if len(subnets) < 2 or len(set(numbers)) == len(numbers):
+            continue
+        for position, subnet in enumerate(sorted(subnets), start=1):
+            children = []
+            for child in graph[subnet]:
+                base = re.match(r"^(.*)~\d+$", child)
+                if base and f"{base.group(1)}~{position}" in graph:
+                    child = f"{base.group(1)}~{position}"
+                if child not in children:
+                    children.append(child)
+            graph[subnet] = children
 
 
 def match_sg_to_subnets(terraform_data: Dict[str, List[str]]) -> Dict[str, List[str]]:

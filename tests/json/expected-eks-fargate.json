@@ -31,6 +31,10 @@
   "aws_eks_service.eks": [
     "aws_eks_cluster.main"
   ],
+  "aws_group.iam_roles": [
+    "aws_iam_role.cluster",
+    "aws_iam_role.fargate_pod"
+  ],
   "aws_group.shared_services": [
     "aws_ecr_repository.ecr",
     "aws_iam_group.of_services"

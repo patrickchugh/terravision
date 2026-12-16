@@ -259,6 +259,21 @@ class TestLoadTerraformModulesJson(unittest.TestCase):
         result = _load_terraform_modules_json(self._tmpdir.name)
         self.assertNotIn("", result)
 
+    def test_users_own_init_is_used_when_terravision_did_not_run_it(self):
+        """With --planfile TerraVision runs no init, and its TF_DATA_DIR is
+        empty: modules the user fetched with their own `terraform init`
+        (private registries, .terraformrc) are used from .terraform/ (#48)."""
+        with tempfile.TemporaryDirectory() as empty:
+            os.environ["TF_DATA_DIR"] = empty
+            try:
+                result = _load_terraform_modules_json(self._tmpdir.name)
+            finally:
+                del os.environ["TF_DATA_DIR"]
+        self.assertIn("registry_vpc", result)
+        self.assertTrue(
+            result["registry_vpc"].endswith(".terraform/modules/registry_vpc")
+        )
+
     def test_subfolder_modules_resolved(self):
         """Test modules with subfolder paths (e.g., .terraform/modules/X/modules/Y)."""
         result = _load_terraform_modules_json(self._tmpdir.name)

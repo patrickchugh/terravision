@@ -82,6 +82,7 @@ def test_server_advertises_name_and_instructions(server):
                 "annotate",
                 "services_only",
                 "upgrade",
+                "mockcreds",
             },
         ),
         (
@@ -105,6 +106,7 @@ def test_server_advertises_name_and_instructions(server):
                 "flows",
                 "edge_labels",
                 "upgrade",
+                "mockcreds",
             },
         ),
         (
@@ -124,6 +126,9 @@ def test_server_advertises_name_and_instructions(server):
                 "iconsize",
                 "title",
                 "upgrade",
+                "mockcreds",
+                "statefile",
+                "security",
             },
         ),
     ],
