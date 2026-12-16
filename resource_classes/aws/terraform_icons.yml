@@ -51,27 +51,31 @@ aws_bedrockagent_agent: artificial-intelligence/bedrock
 aws_bedrockagent_data_source: artificial-intelligence/bedrock
 aws_bedrockagent_flow: artificial-intelligence/bedrock
 aws_bedrockagent_knowledge_base: artificial-intelligence/bedrock
-aws_bedrockagentcore_agent_runtime: artificial-intelligence/bedrock-agentcore
-aws_bedrockagentcore_agent_runtime_endpoint: artificial-intelligence/bedrock-agentcore
-aws_bedrockagentcore_api_key_credential_provider: general-icons/credentials
+# AgentCore Runtime, Memory, Gateway, Identity and Observability: AWS's
+# icon pack has one AgentCore icon, so these use the unofficial feature
+# icons from github.com/mauliksoni/aws-agentcore-icons until AWS ships
+# official ones (resource_images/aws/terravision/bedrock-agentcore-*).
+aws_bedrockagentcore_agent_runtime: terravision/bedrock-agentcore-runtime
+aws_bedrockagentcore_agent_runtime_endpoint: terravision/bedrock-agentcore-runtime
+aws_bedrockagentcore_api_key_credential_provider: terravision/bedrock-agentcore-identity
 aws_bedrockagentcore_browser: artificial-intelligence/bedrock-agentcore
 aws_bedrockagentcore_browser_profile: artificial-intelligence/bedrock-agentcore
 aws_bedrockagentcore_code_interpreter: artificial-intelligence/bedrock-agentcore
-aws_bedrockagentcore_evaluator: artificial-intelligence/bedrock-agentcore
-aws_bedrockagentcore_gateway: artificial-intelligence/bedrock-agentcore
-aws_bedrockagentcore_gateway_rule: artificial-intelligence/bedrock-agentcore
-aws_bedrockagentcore_gateway_target: artificial-intelligence/bedrock-agentcore
+aws_bedrockagentcore_evaluator: terravision/bedrock-agentcore-observability
+aws_bedrockagentcore_gateway: terravision/bedrock-agentcore-gateway
+aws_bedrockagentcore_gateway_rule: terravision/bedrock-agentcore-gateway
+aws_bedrockagentcore_gateway_target: terravision/bedrock-agentcore-gateway
 aws_bedrockagentcore_harness: artificial-intelligence/bedrock-agentcore
-aws_bedrockagentcore_memory: artificial-intelligence/bedrock-agentcore
-aws_bedrockagentcore_memory_strategy: artificial-intelligence/bedrock-agentcore
-aws_bedrockagentcore_oauth2_credential_provider: general-icons/credentials
-aws_bedrockagentcore_online_evaluation_config: artificial-intelligence/bedrock-agentcore
+aws_bedrockagentcore_memory: terravision/bedrock-agentcore-memory
+aws_bedrockagentcore_memory_strategy: terravision/bedrock-agentcore-memory
+aws_bedrockagentcore_oauth2_credential_provider: terravision/bedrock-agentcore-identity
+aws_bedrockagentcore_online_evaluation_config: terravision/bedrock-agentcore-observability
 aws_bedrockagentcore_policy: security-identity/verified-permissions
 aws_bedrockagentcore_policy_engine: artificial-intelligence/bedrock-agentcore
 aws_bedrockagentcore_registry: artificial-intelligence/bedrock-agentcore
 aws_bedrockagentcore_resource_policy: security-identity/identity-access-management-permissions
 aws_bedrockagentcore_token_vault_cmk: security-identity/key-management-service
-aws_bedrockagentcore_workload_identity: general-icons/credentials
+aws_bedrockagentcore_workload_identity: terravision/bedrock-agentcore-identity
 aws_braket_job: quantum-technologies/braket
 aws_budgets_budget: cloud-financial-management/budgets
 aws_ce_cost_category: cloud-financial-management/cost-explorer

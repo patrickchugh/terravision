@@ -23,7 +23,8 @@ get mingrammer's rounded corners (12.5% radius).
 
 Two folders are never touched: retired/ holds icons of services the
 provider discontinued, still drawn for their Terraform types, and
-terravision/ holds TerraVision's own (tv_blank, Karpenter). Anything else not
+terravision/ holds TerraVision's own (tv_blank, Karpenter, and the AgentCore
+component icons until AWS's pack has them). Anything else not
 in the pack is deleted, so the import stops first if terraform_icons.yml or
 groups.py uses an icon the pack no longer has: remap the entry to the new
 icon, or, for a discontinued service, move the file to retired/ and point the
