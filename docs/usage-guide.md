@@ -557,9 +557,9 @@ For large infrastructures, generate high-level overview:
 terravision draw --source ./path-to-your-terraform --simplified --outfile overview
 ```
 
-The overview leaves out networks, subnets, security groups and IAM detail, bridging arrows through them. IAM is still shown, as counted icons in an IAM box ("IAM roles ×20", "IAM policies ×24"), and several shared services of one type (ECR repositories, parameters) become one counted icon. When a full diagram draws more than 60 resources, TerraVision suggests `--simplified` after drawing it.
+The overview leaves out networks, subnets, security groups, IAM detail and configuration parts (Lambda layers, AgentCore gateway targets, endpoints and policies), bridging arrows through them. IAM is still shown, as counted icons in an IAM box ("IAM roles ×20" pointing at "IAM policies ×24" and at the resources that use a role), and several shared services of one type (ECR repositories, parameters) become one counted icon. Compute in a network with an internet gateway and no NAT gateway gets an arrow to the internet gateway, since the network's box that showed the route is gone. When a full diagram draws more than 60 resources, TerraVision suggests `--simplified` after drawing it.
 
-Even in the full diagram, repeated types are kept readable: IAM roles sit in an IAM box with their policies folded in, three or more Lambdas share a box, and three or more arrows between a box's members and one other box or resource are drawn as one line between them. Which resource uses which stays in the interactive HTML details.
+The full diagram always draws every resource, however many there are of one type. It keeps them readable with boxes instead: IAM roles in one box and IAM policies in another, three or more Lambdas, DynamoDB tables or alarms in a box of their own, and any other type with 10 or more resources (EC2 instances, Fargate tasks, queues...) in its own box too. Three or more arrows between a box's members and one other box or resource are drawn as one thick line between them. Resources inside a network box (a subnet or VPC) stay there, since that shows where they run. Which resource uses which stays in the interactive HTML details.
 
 ### Amazon Bedrock AgentCore
 

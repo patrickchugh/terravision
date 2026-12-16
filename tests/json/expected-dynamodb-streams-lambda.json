@@ -12,7 +12,11 @@
     "aws_lambda_function.stream_processor",
     "aws_lambda_function.user_event_processor"
   ],
-  "aws_group.iam": [
+  "aws_group.iam_policies": [
+    "aws_iam_role_policy.lambda_dynamodb_policy",
+    "aws_iam_role_policy.lambda_kinesis_policy"
+  ],
+  "aws_group.iam_roles": [
     "aws_iam_role.lambda_role"
   ],
   "aws_group.shared_services": [

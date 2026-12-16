@@ -14,7 +14,10 @@
     "aws_s3_bucket.scripts",
     "aws_s3_object.etl_script"
   ],
-  "aws_group.iam": [
+  "aws_group.iam_policies": [
+    "aws_iam_role_policy.glue_s3_policy"
+  ],
+  "aws_group.iam_roles": [
     "aws_iam_role.glue_role"
   ],
   "aws_group.shared_services": [

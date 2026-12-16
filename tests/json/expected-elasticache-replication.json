@@ -16,7 +16,7 @@
   "aws_elasticache_replication_group.redis~2": [],
   "aws_elasticache_replication_group.redis~3": [],
   "aws_elasticache_subnet_group.redis": [],
-  "aws_group.iam": [
+  "aws_group.iam_roles": [
     "aws_iam_role.lambda"
   ],
   "aws_group.shared_services": [

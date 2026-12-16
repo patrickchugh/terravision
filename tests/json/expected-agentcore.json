@@ -22,8 +22,14 @@
     "aws_bedrockagentcore_online_evaluation_config.live"
   ],
   "aws_bedrockagentcore_gateway.tools": [
-    "aws_iam_role.gateway",
-    "aws_lambda_function.orders",
+    "aws_bedrockagentcore_gateway_target.orders",
+    "aws_bedrockagentcore_gateway_target.search",
+    "aws_iam_role.gateway"
+  ],
+  "aws_bedrockagentcore_gateway_target.orders": [
+    "aws_lambda_function.orders"
+  ],
+  "aws_bedrockagentcore_gateway_target.search": [
     "aws_lambda_function.search"
   ],
   "aws_bedrockagentcore_memory.chat": [
@@ -54,13 +60,15 @@
     "aws_bedrockagentcore_code_interpreter.sandbox",
     "aws_bedrockagentcore_evaluator.helpful",
     "aws_bedrockagentcore_gateway.tools",
+    "aws_bedrockagentcore_gateway_target.orders",
+    "aws_bedrockagentcore_gateway_target.search",
     "aws_bedrockagentcore_memory.chat",
     "aws_bedrockagentcore_memory_strategy.facts",
     "aws_bedrockagentcore_online_evaluation_config.live",
     "aws_bedrockagentcore_token_vault_cmk.default",
     "aws_bedrockagentcore_workload_identity.agent"
   ],
-  "aws_group.iam": [
+  "aws_group.iam_roles": [
     "aws_iam_role.evaluation",
     "aws_iam_role.gateway",
     "aws_iam_role.runtime",

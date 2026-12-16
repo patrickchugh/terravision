@@ -2962,6 +2962,15 @@ def simplify_graphdict(tfdata: Dict[str, Any]) -> None:
         base_name = helpers.get_no_module_name(resource_name)
         return bool(base_name) and base_name.split(".")[0] in group_types
 
+    summary_links = _summary_links(graphdict, summaries, nodes_to_remove, _is_group)
+    summary_links += _internet_gateway_links(
+        graphdict,
+        set(constants.get("SIMPLIFIED_INTERNET_GATEWAY_TYPES", [])),
+        gateway_types,
+        _is_group,
+        _is_compute,
+    )
+
     # Bridge connections: for kept nodes pointing to a removed node,
     # replace with the removed node's resolved (non-removed) successors.
     # A kept box takes over a removed member's links only when that member
@@ -3069,6 +3078,99 @@ def simplify_graphdict(tfdata: Dict[str, Any]) -> None:
         _collapse_box_by_type(tfdata, shared_group)
 
     _add_summaries(tfdata, summaries)
+    for source, target in summary_links:
+        source, target = _base_resource(source), _base_resource(target)
+        if source in graphdict and target in graphdict:
+            if target not in graphdict[source]:
+                graphdict[source].append(target)
+
+
+def _internet_gateway_links(
+    graphdict: Dict[str, List[str]],
+    igw_types: set,
+    nat_types: set,
+    is_group,
+    is_compute,
+) -> List[Tuple[str, str]]:
+    """Compute -> internet gateway lines for networks drawn without boxes.
+
+    In the full diagram, compute in a VPC with an internet gateway is drawn
+    in the same box as the gateway, which shows how it reaches the internet.
+    Simplified mode removes the box, which left the gateway linked to
+    nothing but the internet. Only for networks without a NAT gateway: those
+    reach the internet through the NAT, linked by SIMPLIFIED_GATEWAY_TYPES.
+    """
+
+    def kind(node: str) -> str:
+        return helpers.get_no_module_name(node).split(".")[0]
+
+    links: List[Tuple[str, str]] = []
+    for network, children in graphdict.items():
+        gateways = [c for c in children if kind(c) in igw_types]
+        if not gateways:
+            continue
+        inside, queue = set(), list(children)
+        while queue:
+            node = queue.pop()
+            if node in inside:
+                continue
+            inside.add(node)
+            if is_group(node):
+                queue.extend(graphdict.get(node, []))
+        if any(kind(n) in nat_types for n in inside):
+            continue
+        for node in sorted(inside):
+            if is_compute(node) and not is_group(node):
+                links.extend((node, gateway) for gateway in gateways)
+    return links
+
+
+def _summary_node(summary: Dict[str, Any]) -> str:
+    """The pseudo-node a simplified-mode summary is drawn as."""
+    return summary.get("node") or f"{summary['types'][0]}.summary"
+
+
+def _summary_links(
+    graphdict: Dict[str, List[str]],
+    summaries: List[Tuple[Dict[str, Any], int]],
+    removed: set,
+    is_group,
+) -> List[Tuple[str, str]]:
+    """Lines to keep when simplified mode draws a type as one counted icon.
+
+    Summaries linked to each other are joined in the order they are listed
+    (IAM roles -> IAM policies), and a summary marked ``link_users`` points
+    at every kept resource linked to one of its members (the resources that
+    assume the roles). Without them the counted icons float unconnected.
+    """
+    owner = {}
+    for summary, _ in summaries:
+        types = set(summary.get("types", []))
+        for node in graphdict:
+            if helpers.get_no_module_name(node).split(".")[0] in types:
+                owner[node] = summary
+    links: List[Tuple[str, str]] = []
+
+    def add(link: Tuple[str, str]) -> None:
+        if link[0] != link[1] and link not in links:
+            links.append(link)
+
+    order = [id(summary) for summary, _ in summaries]
+    for source, targets in graphdict.items():
+        for target in targets:
+            for a, b in ((source, target), (target, source)):
+                if a not in owner:
+                    continue
+                if b in owner:
+                    first, second = sorted(
+                        (owner[a], owner[b]), key=lambda s: order.index(id(s))
+                    )
+                    add((_summary_node(first), _summary_node(second)))
+                elif (
+                    owner[a].get("link_users") and b not in removed and not is_group(b)
+                ):
+                    add((_summary_node(owner[a]), b))
+    return links
 
 
 def _base_resource(name: str) -> str:
@@ -3107,14 +3209,14 @@ def _set_label(tfdata: Dict[str, Any], node: str, label: str) -> None:
 def _add_summaries(
     tfdata: Dict[str, Any], summaries: List[Tuple[Dict[str, Any], int]]
 ) -> None:
-    """One icon per summarised type, with its count, in its box, no lines.
+    """One icon per summarised type, with its count, in its box.
 
     Simplified mode leaves IAM out of the drawing, which then gave no sign
     that any roles or policies exist (issue #314).
     """
     graphdict = tfdata["graphdict"]
     for summary, count in summaries:
-        node = summary.get("node") or f"{summary['types'][0]}.summary"
+        node = _summary_node(summary)
         graphdict[node] = []
         _set_label(tfdata, node, f"{summary['label']} ×{count}")
         box = summary.get("box")

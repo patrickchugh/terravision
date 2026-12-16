@@ -858,16 +858,17 @@ _LAMBDA_ARN = re.compile(r"arn:aws[a-z-]*:lambda:[^:]+:[^:]+:function:([A-Za-z0-
 
 
 def aws_handle_agentcore_gateway_targets(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Draw an AgentCore gateway target that calls a Lambda as gateway -> function.
+    """Draw an AgentCore gateway target as gateway -> target -> function.
 
     Pure Function: a target references both its gateway and its function, so
     Terraform links both of them to the target and nothing links the gateway
-    to the tool it calls. Without this the diagram shows a target icon per
-    tool between two arrows pointing at it, which reads as backwards. The
-    function is found from the graph, or by name from the target's
-    ``lambda_arn`` when that is a literal ARN rather than a reference.
-    Targets that are not Lambdas (connectors, OpenAPI, MCP servers) stay as
-    nodes, linked from their gateway.
+    to the tool it calls. Without this the diagram shows two arrows pointing
+    at each target, which reads as backwards. The function is found from the
+    graph, or by name from the target's ``lambda_arn`` when that is a literal
+    ARN rather than a reference. Targets that are not Lambdas (connectors,
+    OpenAPI, MCP servers) are drawn from their gateway. The target stays in
+    the full diagram (constitution IV); simplified mode removes it and joins
+    the gateway to the function.
     """
     graph = tfdata["graphdict"]
     metadata = tfdata.get("original_metadata") or tfdata.get("meta_data") or {}
@@ -897,18 +898,14 @@ def aws_handle_agentcore_gateway_targets(tfdata: Dict[str, Any]) -> Dict[str, An
             functions = sorted(
                 {functions_by_name[n] for n in names if n in functions_by_name}
             )
-        if not functions:
-            # Not a Lambda tool: keep the target, drawn from its gateway
-            for gateway in gateways:
-                helpers.safe_remove_connection(tfdata, target, gateway)
-                if target not in graph[gateway]:
-                    graph[gateway].append(target)
-            continue
         for gateway in gateways:
-            for function in functions:
-                if function not in graph[gateway]:
-                    graph[gateway].append(function)
-        helpers.delete_node(tfdata, target, delete_meta_data=True)
+            helpers.safe_remove_connection(tfdata, target, gateway)
+            if target not in graph[gateway]:
+                graph[gateway].append(target)
+        for function in functions:
+            helpers.safe_remove_connection(tfdata, function, target)
+            if function not in graph[target]:
+                graph[target].append(function)
     return tfdata
 
 

@@ -542,60 +542,98 @@ def group_shared_services(
     return tfdata
 
 
+def _types_with_many(
+    tfdata: Dict[str, Any], group_prefix: str, minimum: int
+) -> List[str]:
+    """Resource types with at least `minimum` drawn icons outside any box.
+
+    Resources inside a box (a subnet, a VPC, a logical group) stay where
+    they are: one node cannot be drawn in two boxes. Hidden types, boxes and
+    TerraVision's own pseudo-nodes are not counted.
+    """
+    box_types = set(_group_node_types(tfdata)) | {group_prefix}
+    hidden = set(tfdata.get("hidden") or [])
+    contained = {
+        child
+        for parent, children in tfdata["graphdict"].items()
+        if helpers.get_no_module_name(parent).split(".")[0] in box_types
+        for child in children
+    }
+    counts: Dict[str, int] = {}
+    for node in tfdata["graphdict"]:
+        node_type = helpers.get_no_module_name(node).split(".")[0]
+        if (
+            node in contained
+            or node_type in box_types
+            or node_type in hidden
+            or node_type.startswith("tv_")
+        ):
+            continue
+        counts[node_type] = counts.get(node_type, 0) + 1
+    return sorted(t for t, n in counts.items() if n >= minimum)
+
+
 def auto_group_by_type(
     tfdata: Dict[str, Any],
     resource_types: List[str],
     threshold: int = 3,
+    any_type_minimum: int = 0,
+    group_prefix: str = "aws_group",
 ) -> Dict[str, Any]:
-    """Group resources of the same type into a visual cluster when count exceeds threshold.
+    """Group resources of the same type into a box when there are many of them.
 
-    Only groups resource types listed in `resource_types`. Resources are moved
-    from their current parents into an aws_group.* container that renders as a
-    dashed cluster.
+    The full diagram never hides a resource because there are many of its
+    kind (constitution IV, QR-007): a box per repeated type keeps it
+    readable, and drawing.py joins boxes with one line instead of a line per
+    resource. Types in `resource_types` are boxed from `threshold` icons;
+    with `any_type_minimum`, any other type with that many icons outside a
+    box is boxed too. Only resources outside any box are grouped, into a
+    ``<group_prefix>.<type>`` container that renders as a dashed cluster.
 
     Args:
         tfdata: Terraform data dictionary
         resource_types: Resource type prefixes to consider for grouping
-        threshold: Minimum count of a type to trigger grouping
+        threshold: Minimum count of a listed type to trigger grouping
+        any_type_minimum: Minimum count for any other type (0: off)
+        group_prefix: The provider's logical group type
 
     Returns:
         Updated tfdata with auto-generated group nodes
     """
-    for resource_type in resource_types:
-        resources = helpers.list_of_dictkeys_containing(
-            tfdata["graphdict"], resource_type
-        )
-        group_name = f"aws_group.{resource_type}"
-        # Resources already in a group of this kind (a logical group from
-        # terravision.yml) stay there and do not count towards the threshold
-        grouped = _in_other_groups_of_type(tfdata, group_name)
+    rules = [(t, threshold) for t in resource_types]
+    if any_type_minimum:
+        rules += [
+            (t, any_type_minimum)
+            for t in _types_with_many(tfdata, group_prefix, any_type_minimum)
+            if t not in resource_types
+        ]
+    box_types = set(_group_node_types(tfdata)) | {group_prefix}
+    for resource_type, minimum in rules:
+        group_name = f"{group_prefix}.{resource_type}"
+        # Resources already in a box stay there: a subnet or VPC says where
+        # they run, and a logical group from terravision.yml is the user's
+        # choice. Moving them, or moving the whole box into the network one
+        # member sits in, drew every member inside that network.
+        contained = {
+            child
+            for parent, children in tfdata["graphdict"].items()
+            if parent != group_name
+            and helpers.get_no_module_name(parent).split(".")[0] in box_types
+            for child in children
+        }
         resources = [
             r
-            for r in resources
+            for r in helpers.list_of_dictkeys_containing(
+                tfdata["graphdict"], resource_type
+            )
             if helpers.get_no_module_name(r).split(".")[0] == resource_type
-            and r not in grouped
+            and r not in contained
         ]
-        if len(resources) < threshold:
+        if len(resources) < minimum:
             continue
 
         tfdata = create_group_node(tfdata, group_name, resources)
         tfdata.setdefault("auto_grouped_resources", set()).update(resources)
-
-        from modules.config.cloud_config_aws import AWS_GROUP_NODES as group_nodes
-
-        for parent in list(tfdata["graphdict"].keys()):
-            if parent == group_name:
-                continue
-            parent_type = helpers.get_no_module_name(parent).split(".")[0]
-            if parent_type not in group_nodes:
-                continue
-            children = tfdata["graphdict"][parent]
-            matched = [r for r in resources if r in children]
-            if matched:
-                for r in matched:
-                    children.remove(r)
-                if group_name not in children:
-                    children.append(group_name)
 
     return tfdata
 

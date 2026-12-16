@@ -15,7 +15,7 @@
     "aws_internet_gateway.igw",
     "module.private-vpc.aws_nat_gateway.nat_gw"
   ],
-  "aws_group.iam": [
+  "aws_group.iam_roles": [
     "module.ec2-instance.aws_iam_role.ec2_iam_role"
   ],
   "aws_group.shared_services": [
