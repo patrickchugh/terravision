@@ -167,11 +167,12 @@ Phase 3: Graph Enrichment (_enrich_graph_data)
 17. reverse_relations() → Fix arrow directions
 18. find_bidirectional_links() → Detect two-way connections
 19. match_resources() → Match resources across providers/sources
-20. place_annotation_groups() → Fill logical groups declared in terravision.yml (user groups beat automatic ones)
+20. group_repeated_types() → Box any type with 10+ icons outside a network box (QR-007)
+21. place_annotation_groups() → Fill logical groups declared in terravision.yml (user groups beat automatic ones)
 
 Phase 4: Output (draw command only)
-21. (Optional) generate_ai_annotations() → Write terravision.ai.yml with AI-suggested labels, titles, flows (--ai-annotate flag)
-22. render_diagram()  → Generate Graphviz output
+22. (Optional) generate_ai_annotations() → Write terravision.ai.yml with AI-suggested labels, titles, flows (--ai-annotate flag)
+23. render_diagram()  → Generate Graphviz output
 ```
 
 ### Key Modules

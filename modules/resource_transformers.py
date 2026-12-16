@@ -542,6 +542,29 @@ def group_shared_services(
     return tfdata
 
 
+def _in_any_box(tfdata: Dict[str, Any], box_types: set, skip: str = "") -> set:
+    """Resources drawn inside a box, or that will be.
+
+    Handlers run before reverse_relations, so a resource in a subnet may
+    still point at the subnet (from its subnet_id) rather than be listed by
+    it: both directions count. Grouping such a resource as well drew it in
+    two boxes.
+    """
+
+    def is_box(node: str) -> bool:
+        return (
+            node != skip and helpers.get_no_module_name(node).split(".")[0] in box_types
+        )
+
+    inside = set()
+    for node, links in tfdata["graphdict"].items():
+        if is_box(node):
+            inside.update(links)
+        elif any(is_box(link) for link in links):
+            inside.add(node)
+    return inside
+
+
 def _types_with_many(
     tfdata: Dict[str, Any], group_prefix: str, minimum: int
 ) -> List[str]:
@@ -553,12 +576,7 @@ def _types_with_many(
     """
     box_types = set(_group_node_types(tfdata)) | {group_prefix}
     hidden = set(tfdata.get("hidden") or [])
-    contained = {
-        child
-        for parent, children in tfdata["graphdict"].items()
-        if helpers.get_no_module_name(parent).split(".")[0] in box_types
-        for child in children
-    }
+    contained = _in_any_box(tfdata, box_types)
     counts: Dict[str, int] = {}
     for node in tfdata["graphdict"]:
         node_type = helpers.get_no_module_name(node).split(".")[0]
@@ -614,13 +632,7 @@ def auto_group_by_type(
         # they run, and a logical group from terravision.yml is the user's
         # choice. Moving them, or moving the whole box into the network one
         # member sits in, drew every member inside that network.
-        contained = {
-            child
-            for parent, children in tfdata["graphdict"].items()
-            if parent != group_name
-            and helpers.get_no_module_name(parent).split(".")[0] in box_types
-            for child in children
-        }
+        contained = _in_any_box(tfdata, box_types, skip=group_name)
         resources = [
             r
             for r in helpers.list_of_dictkeys_containing(

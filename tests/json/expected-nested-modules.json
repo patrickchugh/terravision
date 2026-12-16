@@ -31,24 +31,6 @@
   ],
   "aws_default_route_table.main": [],
   "aws_ecs_cluster.ecs": [],
-  "aws_group.aws_route_table_association": [
-    "module.az1_aws_route_table_association[\"data-1\"].aws_route_table_association.this",
-    "module.az1_aws_route_table_association[\"data-2\"].aws_route_table_association.this",
-    "module.az1_aws_route_table_association[\"pub-1\"].aws_route_table_association.this",
-    "module.az1_aws_route_table_association[\"pub-2\"].aws_route_table_association.this",
-    "module.az1_aws_route_table_association[\"pvt-1\"].aws_route_table_association.this",
-    "module.az1_aws_route_table_association[\"pvt-2\"].aws_route_table_association.this",
-    "module.az1_aws_route_table_association[\"vpce-1\"].aws_route_table_association.this",
-    "module.az1_aws_route_table_association[\"vpce-2\"].aws_route_table_association.this",
-    "module.az2_aws_route_table_association[\"data-1\"].aws_route_table_association.this",
-    "module.az2_aws_route_table_association[\"data-2\"].aws_route_table_association.this",
-    "module.az2_aws_route_table_association[\"pub-1\"].aws_route_table_association.this",
-    "module.az2_aws_route_table_association[\"pub-2\"].aws_route_table_association.this",
-    "module.az2_aws_route_table_association[\"pvt-1\"].aws_route_table_association.this",
-    "module.az2_aws_route_table_association[\"pvt-2\"].aws_route_table_association.this",
-    "module.az2_aws_route_table_association[\"vpce-1\"].aws_route_table_association.this",
-    "module.az2_aws_route_table_association[\"vpce-2\"].aws_route_table_association.this"
-  ],
   "aws_group.iam_policies": [
     "aws_iam_role_policy.ecs_pgadmin_exec_secrets",
     "aws_iam_role_policy.ecs_task_role_policy"

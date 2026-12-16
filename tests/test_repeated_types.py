@@ -221,3 +221,20 @@ def test_simplified_mode_leaves_nat_networks_to_the_nat_gateway():
         }
     )
     assert tfdata["graphdict"]["aws_instance.app"] == ["aws_nat_gateway.nat"]
+
+
+def test_a_resource_pointing_at_its_subnet_is_inside_it():
+    """Before reverse_relations a resource still points at its subnet."""
+    graph = {f"aws_instance.web{i}": [] for i in range(10)}
+    graph["aws_instance.web0"] = ["aws_subnet.private"]
+    graph["aws_subnet.private"] = []
+    graph = _group(_aws(graph))
+    # Nine left outside a box: below the threshold, so no box at all
+    assert "aws_group.aws_instance" not in graph
+
+
+def test_repeated_types_are_boxed_after_resources_are_placed():
+    graph = {f"aws_sqs_queue.q{i}": [] for i in range(10)}
+    graph["aws_subnet.a"] = []
+    tfdata = graphmaker.group_repeated_types(_aws(graph))
+    assert len(tfdata["graphdict"]["aws_group.aws_sqs_queue"]) == 10
