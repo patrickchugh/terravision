@@ -117,6 +117,44 @@ terravision draw --source aws-eks-karpenter.tvg.json --annotate aws-eks-karpente
 
 Download: [PNG](https://raw.githubusercontent.com/patrickchugh/terravision/main/examples/graphs/aws-eks-karpenter.png) · [SVG](https://raw.githubusercontent.com/patrickchugh/terravision/main/examples/graphs/aws-eks-karpenter.svg) · [source graph](https://raw.githubusercontent.com/patrickchugh/terravision/main/examples/graphs/aws-eks-karpenter.tvg.json) · [annotations: title, CIDR ranges, labels, flows](https://raw.githubusercontent.com/patrickchugh/terravision/main/examples/graphs/aws-eks-karpenter.annotations.yml)
 
+## Amazon Bedrock AgentCore AI agent architecture diagram { #amazon-bedrock-agentcore-agent-architecture-diagram }
+
+A customer support agent on Amazon Bedrock AgentCore. Customers sign in with Amazon Cognito and talk to an AgentCore runtime, which keeps the conversation in AgentCore Memory, runs code in the built-in code interpreter and calls a Claude model on Amazon Bedrock. Its tools sit behind an AgentCore Gateway speaking MCP, with a policy engine deciding which calls are allowed: an orders Lambda that reads DynamoDB, the built-in web search, and an outside CRM API reached with an API key held by AgentCore Identity. Answers are grounded in a Bedrock knowledge base over product documents in S3, with embeddings in S3 Vectors, and an LLM-judge evaluator scores a sample of live sessions.
+
+[![Amazon Bedrock AgentCore AI agent architecture diagram](assets/gallery/aws-agentcore-agent.webp){ width=1400 height=1937 loading=lazy .no-lightbox }](https://raw.githubusercontent.com/patrickchugh/terravision/main/examples/graphs/aws-agentcore-agent.png)
+
+**Ask your AI assistant:**
+
+> Draw an Amazon Bedrock AgentCore customer support agent: customers signing in with Cognito, an AgentCore runtime with memory, the built-in code interpreter and a Claude model on Bedrock, an MCP gateway with a policy engine and targets for an orders Lambda with DynamoDB, the built-in web search and an outside CRM API with an API key credential, a Bedrock knowledge base over S3 documents with S3 Vectors, and an evaluator running online evaluation, with CloudWatch and KMS as shared services.
+
+**Or reproduce it exactly** from the source file [aws-agentcore-agent.tvg.json](https://github.com/patrickchugh/terravision/blob/main/examples/graphs/aws-agentcore-agent.tvg.json) and its title, labels and numbered flow steps in [aws-agentcore-agent.annotations.yml](https://github.com/patrickchugh/terravision/blob/main/examples/graphs/aws-agentcore-agent.annotations.yml):
+
+```bash
+terravision draw --source aws-agentcore-agent.tvg.json --annotate aws-agentcore-agent.annotations.yml --format svg      # or png, pdf
+terravision draw --source aws-agentcore-agent.tvg.json --annotate aws-agentcore-agent.annotations.yml --format drawio   # editable in draw.io or Lucidchart
+```
+
+Download: [PNG](https://raw.githubusercontent.com/patrickchugh/terravision/main/examples/graphs/aws-agentcore-agent.png) · [SVG](https://raw.githubusercontent.com/patrickchugh/terravision/main/examples/graphs/aws-agentcore-agent.svg) · [source graph](https://raw.githubusercontent.com/patrickchugh/terravision/main/examples/graphs/aws-agentcore-agent.tvg.json) · [annotations: title, labels, flows](https://raw.githubusercontent.com/patrickchugh/terravision/main/examples/graphs/aws-agentcore-agent.annotations.yml)
+
+## Amazon Bedrock AgentCore multi-agent architecture diagram { #amazon-bedrock-agentcore-multi-agent-architecture-diagram }
+
+A multi-agent system on Amazon Bedrock AgentCore. Employees sign in with Cognito and ask a supervisor agent, which keeps sessions in AgentCore Memory, reads web pages with the built-in browser and hands analysis over A2A to research agents. The research agents run in VPC mode in private subnets across two availability zones, next to VPC code interpreters and an Aurora PostgreSQL warehouse, and reach a market data API through NAT gateways. Company tools sit behind an MCP gateway: an outside documentation MCP server signed in with OAuth, an inventory REST API with Lambda and DynamoDB, and the built-in knowledge base connector over HR policies.
+
+[![Amazon Bedrock AgentCore multi-agent architecture diagram](assets/gallery/aws-agentcore-multi-agent.webp){ width=1400 height=1268 loading=lazy .no-lightbox }](https://raw.githubusercontent.com/patrickchugh/terravision/main/examples/graphs/aws-agentcore-multi-agent.png)
+
+**Ask your AI assistant:**
+
+> Draw an Amazon Bedrock AgentCore multi-agent system: a supervisor runtime with memory, the built-in browser and a Claude model on Bedrock, handing work over A2A to research agents in VPC mode across two availability zones with VPC code interpreters, an Aurora PostgreSQL warehouse and NAT gateways to a market data API, and an MCP gateway with targets for an outside MCP server with an OAuth credential, an inventory REST API with Lambda and DynamoDB, and the built-in knowledge base connector.
+
+**Or reproduce it exactly** from the source file [aws-agentcore-multi-agent.tvg.json](https://github.com/patrickchugh/terravision/blob/main/examples/graphs/aws-agentcore-multi-agent.tvg.json) and its title, CIDR ranges, labels and numbered flow steps in [aws-agentcore-multi-agent.annotations.yml](https://github.com/patrickchugh/terravision/blob/main/examples/graphs/aws-agentcore-multi-agent.annotations.yml):
+
+```bash
+terravision draw --source aws-agentcore-multi-agent.tvg.json --annotate aws-agentcore-multi-agent.annotations.yml --format svg      # or png, pdf
+terravision draw --source aws-agentcore-multi-agent.tvg.json --annotate aws-agentcore-multi-agent.annotations.yml --format drawio   # editable in draw.io or Lucidchart
+```
+
+Download: [PNG](https://raw.githubusercontent.com/patrickchugh/terravision/main/examples/graphs/aws-agentcore-multi-agent.png) · [SVG](https://raw.githubusercontent.com/patrickchugh/terravision/main/examples/graphs/aws-agentcore-multi-agent.svg) · [source graph](https://raw.githubusercontent.com/patrickchugh/terravision/main/examples/graphs/aws-agentcore-multi-agent.tvg.json) · [annotations: title, CIDR ranges, labels, flows](https://raw.githubusercontent.com/patrickchugh/terravision/main/examples/graphs/aws-agentcore-multi-agent.annotations.yml)
+
 ## AWS serverless event-driven architecture diagram { #aws-serverless-event-driven-architecture-diagram }
 
 A serverless order platform whose Lambda functions run inside a VPC, as most enterprises require. Customers call an HTTP API on API Gateway, authenticated with Cognito, which invokes order Lambdas in private subnets across two availability zones. The functions reach DynamoDB through a gateway VPC endpoint, and EventBridge, SNS and Secrets Manager through interface endpoints in a dedicated endpoints subnet in each zone. Only the payment step leaves the VPC, through NAT gateways, to reach an external payment provider. The EventBridge bus fans out to a Step Functions fulfilment workflow, an SQS notifications queue with a dead-letter queue, and Firehose to an S3 event lake catalogued by Glue and queried with Athena.

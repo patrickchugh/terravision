@@ -1,0 +1,86 @@
+# Title, CIDR ranges, labels and flow steps for the gallery diagram. Use with:
+#   terravision draw --source aws-agentcore-multi-agent.tvg.json --annotate aws-agentcore-multi-agent.annotations.yml
+format: '0.3'
+title: Amazon Bedrock AgentCore multi-agent system with VPC research agents, an MCP gateway and built-in tools
+update:
+  aws_vpc.agents:
+    cidr_block: 10.40.0.0/16
+  aws_subnet.public~1:
+    cidr_block: 10.40.0.0/24
+  aws_subnet.private~1:
+    cidr_block: 10.40.16.0/20
+  aws_subnet.data~1:
+    cidr_block: 10.40.64.0/24
+  aws_subnet.public~2:
+    cidr_block: 10.40.1.0/24
+  aws_subnet.private~2:
+    cidr_block: 10.40.32.0/20
+  aws_subnet.data~2:
+    cidr_block: 10.40.65.0/24
+  aws_bedrockagentcore_agent_runtime.supervisor:
+    label: AgentCore Runtime Supervisor
+  aws_bedrockagentcore_agent_runtime.research:
+    label: Research Agent (A2A)
+  aws_bedrockagentcore_code_interpreter.analysis:
+    label: Code Interpreter Analysis
+  aws_bedrockagentcore_gateway.enterprise:
+    label: AgentCore Gateway Enterprise (MCP)
+  aws_bedrockagentcore_browser.builtin:
+    label: Browser (built-in)
+  tv_aws_agentcore_tool.knowledge_bases:
+    label: Knowledge Bases (built-in)
+  aws_bedrockagentcore_gateway_target.docs:
+    label: Gateway Target Docs
+  aws_bedrockagentcore_gateway_target.inventory:
+    label: Gateway Target Inventory
+  aws_bedrockagentcore_gateway_target.policies:
+    label: Gateway Target Policies
+  aws_bedrockagentcore_oauth2_credential_provider.docs:
+    label: OAuth Credential Docs
+  tv_aws_bedrock_model.claude:
+    label: Amazon Bedrock Claude
+  tv_aws_server.docs_mcp:
+    label: MCP server docs.example.com
+  tv_aws_internet.market_data:
+    label: Market data API
+connect:
+  aws_bedrockagentcore_agent_runtime.supervisor:
+  - aws_bedrockagentcore_agent_runtime.research~1: A2A
+  - aws_bedrockagentcore_gateway.enterprise: MCP
+  aws_bedrockagentcore_gateway_target.docs:
+  - tv_aws_server.docs_mcp: MCP + OAuth
+flows:
+  1_research_question:
+    description: An employee asks for a market analysis
+    steps:
+    - resource: tv_aws_users.employees -> aws_cognito_user_pool.workforce
+      detail: The employee signs in with the workforce user pool
+    - resource: tv_aws_users.employees -> aws_bedrockagentcore_agent_runtime.supervisor
+      detail: and asks the supervisor agent a question
+    - resource: aws_bedrockagentcore_agent_runtime.supervisor -> aws_bedrockagentcore_memory.sessions
+      detail: The supervisor loads the session from memory
+    - resource: aws_bedrockagentcore_agent_runtime.supervisor -> aws_bedrockagentcore_agent_runtime.research~1
+      detail: and hands the analysis to a research agent over A2A
+    - resource: aws_bedrockagentcore_agent_runtime.research~1 -> tv_aws_rds_aurora_postgres.warehouse~1
+      detail: The research agent, running in the VPC, queries the warehouse
+    - resource: aws_bedrockagentcore_agent_runtime.research~1 -> aws_bedrockagentcore_code_interpreter.analysis~1
+      detail: runs its analysis code in a VPC code interpreter
+    - resource: aws_bedrockagentcore_agent_runtime.research~1 -> aws_nat_gateway.egress~1
+      detail: and fetches market data through the NAT gateway
+    - resource: aws_bedrockagentcore_agent_runtime.supervisor -> tv_aws_bedrock_model.claude
+      detail: The supervisor writes the answer with the model on Amazon Bedrock
+  2_enterprise_tools:
+    description: The supervisor uses company tools through the gateway
+    steps:
+    - resource: aws_bedrockagentcore_agent_runtime.supervisor -> aws_bedrockagentcore_gateway.enterprise
+      detail: The supervisor lists and calls tools through the MCP gateway
+    - resource: aws_bedrockagentcore_gateway_target.docs -> tv_aws_server.docs_mcp
+      detail: Documentation questions go to an outside MCP server, signed in with OAuth
+    - resource: aws_bedrockagentcore_gateway_target.inventory -> aws_api_gateway_rest_api.inventory
+      detail: Stock levels come from the inventory REST API
+    - resource: aws_lambda_function.inventory -> aws_dynamodb_table.inventory
+      detail: whose Lambda reads DynamoDB
+    - resource: tv_aws_agentcore_tool.knowledge_bases -> aws_bedrockagent_knowledge_base.hr_policies
+      detail: HR policy questions use the built-in knowledge base connector
+    - resource: aws_bedrockagentcore_agent_runtime.supervisor -> aws_bedrockagentcore_browser.builtin
+      detail: and the built-in browser reads public web pages when needed
