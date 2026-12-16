@@ -443,7 +443,7 @@ RESOURCE_HANDLER_CONFIGS = {
                 # interpreter in its subnet) stay there.
                 "operation": "group_shared_services",
                 "params": {
-                    "service_patterns": ["aws_bedrockagentcore_"],
+                    "service_patterns": ["aws_bedrockagentcore_", "tv_aws_agentcore_"],
                     "group_name": "aws_group.bedrock_agentcore",
                     "always_include": "",
                     "skip_contained": True,
