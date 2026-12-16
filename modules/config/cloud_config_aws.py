@@ -163,6 +163,11 @@ AWS_GROUP_NODES = [
     "tv_aws_region",
 ]
 
+# Any resource type with at least this many icons outside a network box is
+# drawn in a box of its own, joined to other boxes by one line, so the full
+# diagram stays readable without leaving anything out (constitution QR-007)
+AWS_REPEATED_TYPE_BOX_MINIMUM = 10
+
 # Generic box a terravision.yml annotation declares a logical group with
 # (add: aws_group.<name>, connect: aws_group.<name>: [members]). Its members
 # leave any automatic group, and the box is placed inside the innermost

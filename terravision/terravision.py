@@ -179,6 +179,7 @@ def _enrich_graph_data(
         graphmaker.reverse_relations,
         helpers.find_bidirectional_links,
         resource_handlers.match_resources,
+        graphmaker.group_repeated_types,
         graphmaker.place_annotation_groups,
     ]
     # A run that has gone wrong stops with an error naming the step, instead

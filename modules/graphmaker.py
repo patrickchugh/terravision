@@ -2110,6 +2110,28 @@ def _annotation_groups(tfdata: Dict[str, Any], logical_types: Set[str]) -> List[
     return groups
 
 
+def group_repeated_types(tfdata: Dict[str, Any]) -> Dict[str, Any]:
+    """Put any type with many icons outside a network box in its own box.
+
+    The full diagram draws every resource (constitution IV); a box per
+    repeated type, joined to other boxes by one line, keeps it readable
+    (QR-007). Runs once every resource is in its subnet or VPC: handlers run
+    before reverse_relations and match_resources put resources there, so
+    grouping earlier drew some in two boxes. User groups from terravision.yml
+    are placed afterwards and take their members out of this box.
+    """
+    constants = _load_config_constants(tfdata)
+    minimum = constants.get("REPEATED_TYPE_BOX_MINIMUM")
+    logical = constants.get("LOGICAL_GROUP_NODES") or []
+    if not minimum or not logical:
+        return tfdata
+    from modules import resource_transformers
+
+    return resource_transformers.auto_group_by_type(
+        tfdata, [], any_type_minimum=minimum, group_prefix=logical[0]
+    )
+
+
 def place_annotation_groups(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Make logical groups declared in terravision.yml hold their members.
 

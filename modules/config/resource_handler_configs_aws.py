@@ -478,9 +478,9 @@ RESOURCE_HANDLER_CONFIGS = {
                 },
             },
             {
-                # A box per repeated type: these from 3, any other type from
-                # 10 icons outside a box, whether EC2, Lambda or Fargate
-                # tasks (QR-007). drawing.py draws one line between boxes.
+                # A box for these types from 3 icons. Any other type gets
+                # one from AWS_REPEATED_TYPE_BOX_MINIMUM, once every resource
+                # is in its network (graphmaker.group_repeated_types).
                 "operation": "auto_group_by_type",
                 "params": {
                     "resource_types": [
@@ -489,7 +489,6 @@ RESOURCE_HANDLER_CONFIGS = {
                         "aws_cloudwatch_metric_alarm",
                     ],
                     "threshold": 3,
-                    "any_type_minimum": 10,
                 },
             },
         ],
