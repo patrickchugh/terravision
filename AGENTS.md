@@ -210,6 +210,10 @@ All pipeline work is serialised under one lock: output paths resolve against `Pa
 
 **Purpose**: Automatically detect and number resources that span multiple availability zones, subnets, or networks but lack explicit Terraform `count` or `for_each` attributes. Count detection logic is in `graphmaker.py:detect_and_set_counts()`.
 
+### Full Diagram Shows Everything (constitution IV, QR-007)
+
+**⚠️ CRITICAL**: never hide resources in the full diagram to reduce clutter, however many of one type there are (IAM policies, Lambdas, EC2 instances, Fargate tasks...). Reduce clutter by grouping instead: a type with many instances gets its own box, and links between boxes are drawn as one box-to-box arrow. Only `--simplified` may remove, fold or count-summarise resources (`SIMPLIFIED_REMOVE_NODES`, `SIMPLIFIED_SUMMARY`). Do not add a type to `HIDE_NODES` without the maintainer's approval; it is only for configuration parts that duplicate what another icon already shows.
+
 ### Resource Handlers Pattern
 
 **⚠️ CRITICAL PRINCIPLE**: Most services DO NOT need custom handlers. TerraVision's core engine (Terraform graph parsing + relationship detection + icon mapping) produces accurate diagrams for the majority of resources. **Default to no handler; add only when baseline output is demonstrably insufficient.**
