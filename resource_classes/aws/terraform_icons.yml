@@ -454,8 +454,11 @@ aws_workspaces_directory: end-user-computing/workspaces
 aws_workspaces_workspace: end-user-computing/workspaces
 aws_workspacesweb_portal: end-user-computing/workspaces
 aws_xray_group: developer-tools/x-ray
+tv_aws_agentcore_config_bundle: artificial-intelligence/bedrock-agentcore
+tv_aws_agentcore_tool: artificial-intelligence/bedrock-agentcore
 tv_aws_alert: general-icons/alert
 tv_aws_authenticated_user: general-icons/authenticated-user
+tv_aws_bedrock_model: artificial-intelligence/bedrock
 tv_aws_camera: general-icons/camera
 tv_aws_chat: general-icons/chat
 tv_aws_client: general-icons/client

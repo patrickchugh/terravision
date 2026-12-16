@@ -262,3 +262,215 @@ def test_parts_terraform_already_has_are_not_added_twice(project):
         "aws_bedrockagentcore_agent_runtime.agent"
         in graph["aws_bedrockagentcore_memory.main"]
     )
+
+
+# The wider agentcore.json: built-in tools, outside services, models, keys
+
+WIDER = {
+    "runtimes": [
+        {
+            "name": "agent",
+            "modelProvider": "Bedrock",
+            "protocol": "HTTP",
+            "envVars": [
+                {"name": "MODEL_ID", "value": "eu.anthropic.claude-sonnet-4-5-v1:0"},
+                {"name": "TOOLS", "value": "aws.codeinterpreter.v1"},
+            ],
+            "connections": [{"id": "b", "to": {"type": "browser"}}],
+            "lifecycleConfiguration": {"idleRuntimeSessionTimeout": 900},
+        },
+        {"name": "helper", "protocol": "A2A", "modelProvider": "Anthropic"},
+    ],
+    "memories": [
+        {
+            "name": "chat",
+            "eventExpiryDuration": 30,
+            "encryptionKeyArn": "arn:aws:kms:eu-west-1:123456789012:key/abc",
+        }
+    ],
+    "policyEngines": [
+        {
+            "name": "rules",
+            "encryptionKeyArn": "arn:aws:kms:eu-west-1:123456789012:key/abc",
+        }
+    ],
+    "agentCoreGateways": [
+        {
+            "name": "tools",
+            "protocolType": "MCP",
+            "targets": [
+                {
+                    "name": "search",
+                    "targetType": "connector",
+                    "connectorId": "web-search",
+                },
+                {
+                    "name": "docs",
+                    "targetType": "mcpServer",
+                    "endpoint": "https://mcp.example.com/v1/mcp?token=x",
+                },
+                {
+                    "name": "fn",
+                    "targetType": "lambda",
+                    "toolDefinitions": [{"name": "lookup"}],
+                },
+                {
+                    "name": "inside",
+                    "targetType": "mcpServer",
+                    "endpoint": "https://abc.lambda-url.eu-west-1.on.aws/",
+                },
+            ],
+        }
+    ],
+    "unassignedTargets": [{"name": "later", "targetType": "connector"}],
+    "knowledgeBases": [
+        {
+            "name": "handbook",
+            "gateway": "tools",
+            "dataSources": [{"type": "S3", "uri": "s3://agent-docs/handbook/"}],
+        }
+    ],
+    "harnesses": [{"name": "smoke", "path": "harness/"}],
+    "configBundles": [
+        {
+            "name": "prompts",
+            "components": {"system": {}},
+            "kmsKeyArn": "arn:aws:kms:eu-west-1:123456789012:key/abc",
+        }
+    ],
+    "evaluators": [
+        {
+            "name": "judge",
+            "level": "SESSION",
+            "config": {"llmAsAJudge": {"model": "amazon.nova-pro-v1:0"}},
+        }
+    ],
+    "onlineEvalConfigs": [
+        {"name": "live", "agent": "agent", "evaluators": ["judge"], "samplingRate": 5}
+    ],
+}
+
+
+@pytest.fixture
+def wider(tmp_path, monkeypatch):
+    monkeypatch.delenv("TV_AGENTCORE", raising=False)
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "agentcore").mkdir()
+    (tmp_path / "agentcore" / "agentcore.json").write_text(json.dumps(WIDER))
+    plan = {
+        "aws_s3_bucket.docs": {"bucket": "agent-docs"},
+        "aws_kms_key.main": {"arn": "arn:aws:kms:eu-west-1:123456789012:key/abc"},
+    }
+    tfdata = _tfdata({node: [] for node in plan}, plan)
+    tfdata["codepath"] = [str(tmp_path)]
+    return agentcore_project.inject_agentcore_project(tfdata)
+
+
+def _labels(tfdata):
+    return {k: v["label"] for k, v in tfdata["annotations"]["update"].items()}
+
+
+def test_built_in_tools_are_drawn_as_aws_services(wider):
+    graph, labels = wider["graphdict"], _labels(wider)
+    search = "tv_aws_agentcore_tool.builtin_web_search"
+    assert graph["aws_bedrockagentcore_gateway_target.tools_search"] == [search]
+    assert labels[search] == "Web Search (built-in)"
+    runtime = graph["aws_bedrockagentcore_agent_runtime.agent"]
+    assert "aws_bedrockagentcore_browser.builtin_browser" in runtime
+    assert "aws_bedrockagentcore_code_interpreter.builtin_code_interpreter" in runtime
+
+
+def test_outside_mcp_servers_show_only_their_host(wider):
+    graph, labels = wider["graphdict"], _labels(wider)
+    server = "tv_aws_server.mcp_server_mcp_example_com"
+    assert graph["aws_bedrockagentcore_gateway_target.tools_docs"] == [server]
+    assert labels[server] == "MCP server mcp.example.com"
+    assert "token=x" not in json.dumps(wider, default=str)
+    # A Lambda function URL is in AWS, not an outside server
+    assert graph["aws_bedrockagentcore_gateway_target.tools_inside"] == []
+
+
+def test_mcp_and_a2a_parts_say_so(wider):
+    labels = _labels(wider)
+    assert labels["aws_bedrockagentcore_gateway.tools"].endswith("(MCP)")
+    assert labels["aws_bedrockagentcore_agent_runtime.helper"].endswith("(A2A)")
+    assert "aws_bedrockagentcore_agent_runtime.agent" not in labels
+
+
+def test_models_are_drawn(wider):
+    graph, labels = wider["graphdict"], _labels(wider)
+    sonnet = "tv_aws_bedrock_model.eu_anthropic_claude_sonnet_4_5_v1_0"
+    assert sonnet in graph["aws_bedrockagentcore_agent_runtime.agent"]
+    assert labels[sonnet] == "Amazon Bedrock eu.anthropic.claude-sonnet-4-5-v1:0"
+    assert (
+        "tv_aws_server.anthropic_api"
+        in graph["aws_bedrockagentcore_agent_runtime.helper"]
+    )
+    nova = "tv_aws_bedrock_model.amazon_nova_pro_v1_0"
+    assert nova in graph["aws_bedrockagentcore_evaluator.judge"]
+
+
+def test_keys_and_other_lists_are_linked(wider):
+    graph = wider["graphdict"]
+    for user in (
+        "aws_bedrockagentcore_memory.chat",
+        "aws_bedrockagentcore_policy_engine.rules",
+        "tv_aws_agentcore_config_bundle.prompts",
+    ):
+        assert graph[user] == ["aws_kms_key.main"]
+    handbook = "aws_bedrockagent_knowledge_base.handbook"
+    assert handbook in graph["aws_s3_bucket.docs"]
+    assert "aws_bedrockagentcore_gateway.tools" in graph[handbook]
+    assert "aws_bedrockagentcore_harness.smoke" in graph
+    assert "aws_bedrockagentcore_gateway_target.unassigned_later" in graph
+    # The CLI deploys a lambda target's function itself
+    assert graph["aws_lambda_function.tools_fn"] == [
+        "aws_bedrockagentcore_gateway_target.tools_fn"
+    ]
+    live = "aws_bedrockagentcore_online_evaluation_config.live"
+    assert live in graph["aws_bedrockagentcore_agent_runtime.agent"]
+    assert live in graph["aws_bedrockagentcore_evaluator.judge"]
+
+
+def test_runtime_settings_reach_the_details(wider):
+    meta = wider["meta_data"]["aws_bedrockagentcore_agent_runtime.agent"]
+    assert meta["model_provider"] == "Bedrock"
+    assert meta["idle_session_timeout"] == 900
+    tools = wider["meta_data"]["aws_bedrockagentcore_gateway_target.tools_fn"]
+    assert tools["tools"] == ["lookup"]
+
+
+def test_terraform_mcp_parts_are_marked():
+    tfdata = _tfdata(
+        {
+            "aws_bedrockagentcore_gateway.g": [],
+            "aws_bedrockagentcore_agent_runtime.r": [],
+            "aws_bedrockagentcore_gateway_target.t": [],
+        },
+        {
+            "aws_bedrockagentcore_gateway.g": {"protocol_type": "MCP"},
+            "aws_bedrockagentcore_agent_runtime.r": {
+                "protocol_configuration": [{"server_protocol": "MCP"}]
+            },
+            "aws_bedrockagentcore_gateway_target.t": {
+                "target_configuration": [
+                    {
+                        "mcp": [
+                            {
+                                "mcp_server": [
+                                    {"endpoint": "https://tools.example.org/mcp"}
+                                ]
+                            }
+                        ]
+                    }
+                ]
+            },
+        },
+    )
+    tfdata = agentcore_project.enrich_agentcore(tfdata)
+    labels = _labels(tfdata)
+    assert labels["aws_bedrockagentcore_gateway.g"].endswith("(MCP)")
+    assert labels["aws_bedrockagentcore_agent_runtime.r"].endswith("(MCP server)")
+    assert tfdata["graphdict"]["aws_bedrockagentcore_gateway_target.t"] == [
+        "tv_aws_server.mcp_server_tools_example_org"
+    ]
