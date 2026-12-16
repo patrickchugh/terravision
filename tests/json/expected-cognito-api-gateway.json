@@ -9,7 +9,7 @@
     "aws_api_gateway_integration.gateway",
     "aws_lambda_function.get_users"
   ],
-  "aws_group.iam": [
+  "aws_group.iam_roles": [
     "aws_iam_role.lambda"
   ],
   "aws_group.shared_services": [

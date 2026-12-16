@@ -87,7 +87,13 @@ def test_simplified_mode_counts_iam_in_its_own_box():
     updates = tfdata["annotations"]["update"]
     assert updates["aws_iam_role.summary"]["label"] == "IAM roles ×2"
     assert updates["tv_aws_iam_policy.summary"]["label"] == "IAM policies ×3"
-    assert graph["aws_iam_role.summary"] == []
+    # Roles link to their policies and to the resources that use them
+    assert sorted(graph["aws_iam_role.summary"]) == [
+        "aws_lambda_function.a",
+        "aws_lambda_function.b",
+        "tv_aws_iam_policy.summary",
+    ]
+    assert graph["tv_aws_iam_policy.summary"] == []
 
 
 def test_simplified_mode_collapses_shared_services_of_one_type():
@@ -122,3 +128,96 @@ def test_big_diagrams_suggest_simplified():
     assert helpers.simplify_tip(small) == ""
     assert "--simplified" in helpers.simplify_tip(big)
     assert "80 resources" in helpers.simplify_tip(big)
+
+
+# The full diagram never drops resources (constitution IV, QR-007)
+
+
+def _aws(graph):
+    return {
+        "graphdict": graph,
+        "meta_data": {},
+        "hidden": [],
+        "provider_detection": {"primary_provider": "aws"},
+    }
+
+
+def _group(tfdata):
+    from modules import resource_transformers
+
+    return resource_transformers.auto_group_by_type(
+        tfdata, ["aws_lambda_function"], threshold=3, any_type_minimum=10
+    )["graphdict"]
+
+
+def test_any_type_with_ten_or_more_gets_its_own_box():
+    graph = {f"aws_instance.web{i}": [] for i in range(10)}
+    graph.update({f"aws_ecs_task_definition.t{i}": [] for i in range(9)})
+    graph = _group(_aws(graph))
+    assert len(graph["aws_group.aws_instance"]) == 10
+    # Nine is below the threshold: drawn as before
+    assert "aws_group.aws_ecs_task_definition" not in graph
+    # Nothing is removed
+    assert all(f"aws_instance.web{i}" in graph for i in range(10))
+
+
+def test_resources_in_a_network_box_stay_in_it():
+    graph = {f"aws_instance.web{i}": [] for i in range(12)}
+    graph["aws_subnet.private"] = ["aws_instance.web0", "aws_instance.web1"]
+    graph["aws_lambda_function.door"] = []
+    graph["aws_vpc.main"] = ["aws_subnet.private", "aws_lambda_function.door"]
+    graph.update({f"aws_lambda_function.f{i}": [] for i in range(3)})
+    graph = _group(_aws(graph))
+    assert graph["aws_subnet.private"] == ["aws_instance.web0", "aws_instance.web1"]
+    assert len(graph["aws_group.aws_instance"]) == 10
+    # One Lambda in the VPC does not pull the Lambda box into it
+    assert "aws_lambda_function.door" in graph["aws_vpc.main"]
+    assert "aws_group.aws_lambda_function" not in graph["aws_vpc.main"]
+    assert "aws_lambda_function.door" not in graph["aws_group.aws_lambda_function"]
+
+
+def test_iam_policies_are_drawn_in_the_full_diagram():
+    from modules.config import cloud_config_aws
+
+    for resource_type in (
+        "aws_iam_policy",
+        "aws_iam_role_policy",
+        "aws_iam_role_policy_attachment",
+        "aws_iam_policy_attachment",
+    ):
+        assert resource_type not in cloud_config_aws.AWS_HIDE_NODES
+        assert resource_type in cloud_config_aws.AWS_SIMPLIFIED_REMOVE_NODES
+
+
+def test_simplified_mode_links_compute_to_the_internet_gateway():
+    tfdata = _simplify(
+        {
+            "aws_vpc.phone": ["aws_internet_gateway.igw", "aws_subnet.public"],
+            "aws_subnet.public": ["aws_lambda_function.door"],
+            "aws_internet_gateway.igw": ["tv_aws_internet.internet"],
+            "aws_lambda_function.door": [],
+            "aws_lambda_function.elsewhere": [],
+            "tv_aws_internet.internet": [],
+        }
+    )
+    graph = tfdata["graphdict"]
+    assert graph["aws_lambda_function.door"] == ["aws_internet_gateway.igw"]
+    assert graph["aws_lambda_function.elsewhere"] == []
+
+
+def test_simplified_mode_leaves_nat_networks_to_the_nat_gateway():
+    tfdata = _simplify(
+        {
+            "aws_vpc.main": [
+                "aws_internet_gateway.igw",
+                "aws_subnet.public",
+                "aws_subnet.private",
+            ],
+            "aws_subnet.public": ["aws_nat_gateway.nat"],
+            "aws_subnet.private": ["aws_instance.app"],
+            "aws_nat_gateway.nat": [],
+            "aws_internet_gateway.igw": [],
+            "aws_instance.app": [],
+        }
+    )
+    assert tfdata["graphdict"]["aws_instance.app"] == ["aws_nat_gateway.nat"]

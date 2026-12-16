@@ -24,7 +24,7 @@
   "aws_eks_service.eks": [
     "aws_eks_cluster.main"
   ],
-  "aws_group.iam": [
+  "aws_group.iam_roles": [
     "aws_iam_role.cluster",
     "aws_iam_role.node"
   ],

@@ -7,7 +7,14 @@
   "aws_az.availability_zone_us_east_1": [
     "module.local_vpc.aws_subnet.local"
   ],
-  "aws_group.iam": [
+  "aws_group.iam_policies": [
+    "module.git_https_iam_group.aws_iam_policy.this[0]~1",
+    "module.git_https_iam_policy.aws_iam_policy.policy[0]~1",
+    "module.git_https_readonly_ref.aws_iam_policy.policy[0]~1",
+    "module.iam-group.aws_iam_policy.this[0]~1",
+    "module.iam-policy.aws_iam_policy.policy[0]~1"
+  ],
+  "aws_group.iam_roles": [
     "module.github_short_path.aws_iam_role.this[0]~1"
   ],
   "aws_group.shared_services": [

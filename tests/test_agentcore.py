@@ -24,7 +24,8 @@ def _tfdata(graph, metadata=None):
     }
 
 
-def test_lambda_target_becomes_a_gateway_to_function_arrow():
+def test_lambda_target_is_drawn_between_gateway_and_function():
+    """The target stays in the full diagram (constitution IV)."""
     tfdata = _tfdata(
         {
             "aws_bedrockagentcore_gateway.tools": [
@@ -39,8 +40,12 @@ def test_lambda_target_becomes_a_gateway_to_function_arrow():
     graph = resource_handlers_aws.aws_handle_agentcore_gateway_targets(tfdata)[
         "graphdict"
     ]
-    assert "aws_bedrockagentcore_gateway_target.search" not in graph
-    assert graph["aws_bedrockagentcore_gateway.tools"] == ["aws_lambda_function.search"]
+    assert graph["aws_bedrockagentcore_gateway.tools"] == [
+        "aws_bedrockagentcore_gateway_target.search"
+    ]
+    assert graph["aws_bedrockagentcore_gateway_target.search"] == [
+        "aws_lambda_function.search"
+    ]
     assert graph["aws_lambda_function.search"] == []
 
 
@@ -62,7 +67,9 @@ def test_literal_lambda_arn_is_matched_by_function_name():
     graph = resource_handlers_aws.aws_handle_agentcore_gateway_targets(tfdata)[
         "graphdict"
     ]
-    assert graph["aws_bedrockagentcore_gateway.tools"] == ["aws_lambda_function.orders"]
+    assert graph["aws_bedrockagentcore_gateway_target.orders"] == [
+        "aws_lambda_function.orders"
+    ]
 
 
 def test_other_targets_stay_as_nodes_from_their_gateway():

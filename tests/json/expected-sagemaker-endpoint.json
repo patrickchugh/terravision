@@ -1,6 +1,9 @@
 {
   "aws_cloudwatch_log_group.cloudwatch": [],
-  "aws_group.iam": [
+  "aws_group.iam_policies": [
+    "aws_iam_role_policy.lambda_sagemaker_policy"
+  ],
+  "aws_group.iam_roles": [
     "aws_iam_role.lambda_role",
     "aws_iam_role.sagemaker_role"
   ],

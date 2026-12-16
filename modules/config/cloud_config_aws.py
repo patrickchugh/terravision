@@ -197,21 +197,50 @@ AWS_SIMPLIFIED_REMOVE_NODES = [
     "aws_iam_role_policy",
     "aws_iam_instance_profile",
     "aws_iam_group",
+    "aws_iam_policy_attachment",
+    # Parts drawn in the full diagram that the overview can do without: a
+    # Lambda layer, AgentCore parts that configure a component (a runtime's
+    # endpoint, a memory's strategy, gateway targets, rules and policies, a
+    # browser profile, resource policies, the token vault's key setting) and
+    # a vector bucket's policy. The full diagram never hides them
+    # (constitution IV, QR-007).
+    "aws_lambda_layer_version",
+    "aws_bedrockagentcore_agent_runtime_endpoint",
+    "aws_bedrockagentcore_memory_strategy",
+    "aws_bedrockagentcore_gateway_target",
+    "aws_bedrockagentcore_gateway_rule",
+    "aws_bedrockagentcore_policy",
+    "aws_bedrockagentcore_browser_profile",
+    "aws_bedrockagentcore_resource_policy",
+    "aws_bedrockagentcore_token_vault_cmk",
+    "aws_s3vectors_vector_bucket_policy",
 ]
 
 # In simplified mode, each of these types is drawn as one icon with a count
-# ("IAM roles ×20") in the given box, with no lines: enough to show they
-# exist without drawing each one (issue #314). Each entry: the types counted,
+# ("IAM roles ×20") in the given box: enough to show they exist without
+# drawing each one (issue #314). Linked summaries are joined in list order,
+# and link_users draws a line to each resource that uses one. Each entry: the types counted,
 # the label, and the box. Shared services of one type are also collapsed
 # into one counted icon (see graphmaker.simplify_graphdict).
 AWS_SIMPLIFIED_SUMMARY = [
-    {"types": ["aws_iam_role"], "label": "IAM roles", "box": "aws_group.iam"},
     {
-        "types": ["aws_iam_policy", "aws_iam_role_policy"],
+        "types": ["aws_iam_role"],
+        "label": "IAM roles",
+        "box": "aws_group.iam",
+        # A line to each resource that uses a role
+        "link_users": True,
+    },
+    {
+        "types": [
+            "aws_iam_policy",
+            "aws_iam_role_policy",
+            "aws_iam_role_policy_attachment",
+            "aws_iam_policy_attachment",
+        ],
         "label": "IAM policies",
         "box": "aws_group.iam",
-        # Policy types are hidden (AWS_HIDE_NODES), so the summary is a
-        # pseudo-node with the same icon
+        # The policy types are removed in simplified mode, so the summary is
+        # a pseudo-node with the same icon
         "node": "tv_aws_iam_policy.summary",
     },
 ]
@@ -223,6 +252,11 @@ AWS_SIMPLIFIED_SUMMARY = [
 AWS_SIMPLIFIED_GATEWAY_TYPES = [
     "aws_nat_gateway",
 ]
+
+# In simplified mode, compute in a network with one of these and no NAT
+# gateway is linked to it: the network's box, which showed the path to the
+# internet, is not drawn
+AWS_SIMPLIFIED_INTERNET_GATEWAY_TYPES = ["aws_internet_gateway"]
 
 # Compute resource types that should get connected to gateway types above
 AWS_SIMPLIFIED_COMPUTE_TYPES = [
@@ -454,29 +488,6 @@ AWS_HIDE_NODES = [
     # network, and the policy and its rule groups configure them.
     "aws_networkfirewall_firewall_policy",
     "aws_networkfirewall_rule_group",
-    # A Lambda layer is code packaged for the functions that use it, which
-    # are drawn already
-    "aws_lambda_layer_version",
-    # IAM policies belong to the roles drawn in the IAM box; as icons of
-    # their own, each with a line to every resource it grants access to,
-    # they buried the architecture (issue #314)
-    "aws_iam_role_policy",
-    "aws_iam_role_policy_attachment",
-    "aws_iam_policy_attachment",
-    "aws_iam_policy",
-    # AgentCore parts that configure a component drawn already: a runtime's
-    # endpoint, a memory's strategy, the gateway's rules and policies, a
-    # browser profile, resource policies and the token vault's key setting
-    # (its KMS key is drawn). Gateway targets that call a Lambda are folded
-    # into a gateway -> function arrow by aws_handle_agentcore_gateway_targets.
-    "aws_bedrockagentcore_agent_runtime_endpoint",
-    "aws_bedrockagentcore_memory_strategy",
-    "aws_bedrockagentcore_gateway_rule",
-    "aws_bedrockagentcore_policy",
-    "aws_bedrockagentcore_browser_profile",
-    "aws_bedrockagentcore_resource_policy",
-    "aws_bedrockagentcore_token_vault_cmk",
-    "aws_s3vectors_vector_bucket_policy",
     "aws_vpc_dhcp_options",
     "aws_vpc_dhcp_options_association",
     # Wraps an IAM role for attachment to an instance; the role is what

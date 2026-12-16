@@ -406,7 +406,7 @@ RESOURCE_HANDLER_CONFIGS = {
         # "additional_handler_function": "aws_handle_firehose",
     },
     "aws_bedrockagentcore_gateway_target": {
-        "description": "Pure Function: Draw a gateway target that calls a Lambda as gateway -> function; other targets stay as nodes from their gateway",
+        "description": "Pure Function: Draw each gateway target as gateway -> target -> Lambda function, finding the function by name when the ARN is literal",
         # Custom function: the target is linked from both ends in Terraform,
         # and a literal lambda_arn needs matching by function name, which no
         # transformer does
@@ -451,17 +451,36 @@ RESOURCE_HANDLER_CONFIGS = {
                 },
             },
             {
-                # IAM roles in a box of their own, always: with its policies
-                # folded in (AWS_HIDE_NODES), IAM reads the same in the full
-                # and simplified diagrams (issue #314)
+                # IAM roles in a box of their own, always, so IAM reads the
+                # same in every diagram (issue #314)
                 "operation": "group_shared_services",
                 "params": {
                     "service_patterns": ["aws_iam_role."],
-                    "group_name": "aws_group.iam",
+                    "group_name": "aws_group.iam_roles",
                     "always_include": "",
                 },
             },
             {
+                # IAM policies and their attachments in a second box: every
+                # one is drawn (constitution IV), and the box keeps them from
+                # burying the architecture
+                "operation": "group_shared_services",
+                "params": {
+                    "service_patterns": [
+                        "aws_iam_policy.",
+                        "aws_iam_role_policy.",
+                        "aws_iam_role_policy_attachment.",
+                        "aws_iam_policy_attachment.",
+                    ],
+                    "group_name": "aws_group.iam_policies",
+                    "always_include": "",
+                    "skip_contained": True,
+                },
+            },
+            {
+                # A box per repeated type: these from 3, any other type from
+                # 10 icons outside a box, whether EC2, Lambda or Fargate
+                # tasks (QR-007). drawing.py draws one line between boxes.
                 "operation": "auto_group_by_type",
                 "params": {
                     "resource_types": [
@@ -470,6 +489,7 @@ RESOURCE_HANDLER_CONFIGS = {
                         "aws_cloudwatch_metric_alarm",
                     ],
                     "threshold": 3,
+                    "any_type_minimum": 10,
                 },
             },
         ],
