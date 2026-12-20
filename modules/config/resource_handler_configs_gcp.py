@@ -16,7 +16,7 @@ See AGENTS.md for detailed documentation on the handler architecture.
 # Maps Terraform resource types to their handler configurations
 RESOURCE_HANDLER_CONFIGS = {
     "google_compute_route": {
-        "description": "Give each subnet its own copy of a route shared with its siblings - a node can only be drawn in one cluster, so sharing leaves the other subnets empty and they drift out of their parent (Pure Config-Driven)",
+        "description": "Pure Config-Driven: Give each subnet its own copy of a route shared with its siblings - a node can only be drawn in one cluster, so sharing leaves the other subnets empty and they drift out of their parent",
         "transformations": [
             {
                 "operation": "expand_shared_children",
@@ -28,7 +28,7 @@ RESOURCE_HANDLER_CONFIGS = {
         ],
     },
     "google_compute_subnetwork": {
-        "description": "Create region nodes and link to subnets (VPC→Subnet becomes VPC→Region→Subnet)",
+        "description": "Hybrid: Create region nodes and link to subnets (VPC→Subnet becomes VPC→Region→Subnet)",
         "handler_execution_order": "before",  # Run custom function FIRST to prepare metadata
         "additional_handler_function": "gcp_prepare_subnet_region_metadata",
         "transformations": [
@@ -48,7 +48,7 @@ RESOURCE_HANDLER_CONFIGS = {
         ],
     },
     "google_compute_instance": {
-        "description": "Create zone nodes and link to instances (Subnet→Instance becomes Subnet→Zone→Instance)",
+        "description": "Hybrid: Create zone nodes and link to instances (Subnet→Instance becomes Subnet→Zone→Instance)",
         "handler_execution_order": "before",  # Run custom function FIRST to prepare metadata
         "additional_handler_function": "gcp_prepare_zone_metadata",
         "transformations": [
@@ -68,7 +68,7 @@ RESOURCE_HANDLER_CONFIGS = {
         ],
     },
     "google_container_cluster": {
-        "description": "Create region nodes and link to GKE clusters (GKE is regional)",
+        "description": "Hybrid: Create region nodes and link to GKE clusters (GKE is regional)",
         "handler_execution_order": "before",  # Run custom function FIRST to prepare metadata
         "additional_handler_function": "gcp_prepare_subnet_region_metadata",
         "transformations": [
@@ -88,13 +88,13 @@ RESOURCE_HANDLER_CONFIGS = {
         ],
     },
     "google_compute_instance_group_manager": {
-        "description": "Link IGMs to zones under their associated subnets (Pure Function: traces template→subnet relationships)",
+        "description": "Pure Function: Link IGMs to zones under their associated subnets (traces template→subnet relationships)",
         "handler_execution_order": "before",  # Run BEFORE templates moved to regions, so we can trace subnet→template→IGM
         "additional_handler_function": "gcp_link_igms_to_subnet_zones",
         "transformations": [],
     },
     "google_compute_region_instance_group_manager": {
-        "description": "Create region nodes and link to regional instance group managers",
+        "description": "Hybrid: Create region nodes and link to regional instance group managers",
         "handler_execution_order": "before",
         "additional_handler_function": "gcp_prepare_subnet_region_metadata",
         "transformations": [
@@ -113,7 +113,7 @@ RESOURCE_HANDLER_CONFIGS = {
         ],
     },
     "google_compute_instance_template": {
-        "description": "Move instance templates from subnets/zones to region (regional resources, not zonal)",
+        "description": "Pure Function: Move instance templates from subnets/zones to region (regional resources, not zonal)",
         "handler_execution_order": "after",  # Run AFTER other handlers create zones
         "additional_handler_function": "gcp_move_templates_to_region",
         "transformations": [],
@@ -124,7 +124,7 @@ RESOURCE_HANDLER_CONFIGS = {
     #
     # Load Balancer grouping - groups all LB components into a tv_gcp_load_balancer zone
     "google_compute_global_forwarding_rule": {
-        "description": "Group load balancer components into tv_gcp_load_balancer zone",
+        "description": "Pure Function: Group load balancer components into tv_gcp_load_balancer zone",
         "handler_execution_order": "after",  # Run after other handlers
         "additional_handler_function": "gcp_group_load_balancer_components",
         "transformations": [],

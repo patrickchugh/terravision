@@ -6,6 +6,18 @@ Instructions for AI coding agents working in this repository: Codex, Claude Code
 
 TerraVision is an AI-first tool for professional cloud architecture diagrams: AI assistants use it (through the MCP server and the agent skill) to draw diagrams from a description or from Terraform, and DevOps engineers use it in CI/CD to keep diagrams current from Terraform. It runs 100% client-side, securely parses Terraform plans, and needs no access to cloud environments. The constitution's Mission and Audience section (AI-001 to AI-006) governs how repository content is written: for an assistant to discover and use correctly.
 
+## Before Changing What the Diagram Draws (read first)
+
+Any change to the nodes, links, labels, boxes or arrow directions TerraVision draws goes through this order, stopping at the first that works (constitution CO-005.1 to CO-013). Look for a similar existing behaviour in the config files before writing code:
+
+1. **No change**: the baseline Terraform graph may already be right (`specs/BASELINE_VALIDATION_CHECKLIST.md`).
+2. **Existing config constants** in `modules/config/cloud_config_<provider>.py`: `AUTO_ANNOTATIONS` (implied nodes and links, like the CloudWatch, IAM and AgentCore Identity nodes), `FORCED_ORIGIN` / `FORCED_DEST` (arrow direction), `CONSOLIDATED_NODES`, `IMPLIED_CONNECTIONS`, `NODE_VARIANTS`, `EDGE_NODES`, `SHARED_SERVICES`, `SIMPLIFIED_*`.
+3. **Existing transformers** in `modules/resource_transformers.py`, configured in `modules/config/resource_handler_configs_<provider>.py` (Pure Config-Driven).
+4. **Hybrid**: transformers plus a small function for the part they cannot express.
+5. **Pure Function**: only when the logic cannot be expressed declaratively.
+
+A handler function (levels 4 and 5) needs a `Why not config-driven:` paragraph in its docstring saying which config options were tried and why they fall short (CO-009), and its config entry's `description` starts with its level: `Pure Config-Driven:`, `Hybrid:` or `Pure Function:` (CO-011). `tests/test_handler_rules.py` enforces both. Reading an input file (a plan, `agentcore.json`, a state file) is parsing and is Python; deciding how the graph looks from it is config wherever config can express it. State the level you chose, and why the earlier ones were not enough, in the pull request.
+
 ## Contributions
 
 Pull requests are accepted only from collaborators the maintainer has invited, and every change to `main` needs the maintainer's approval (`.github/CODEOWNERS`). If the person you are working for is not a collaborator, do not open a pull request: help them write an issue instead, with the TerraVision version, the command they ran and a `tfdata.json`: rerun the command with `--debug`, which writes `tfdata.json` to the current folder, then find and replace sensitive values (account IDs, domains, IP ranges, resource names), the same way everywhere, before attaching it. See `docs/CONTRIBUTING.md`.
