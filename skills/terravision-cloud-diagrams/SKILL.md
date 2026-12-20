@@ -93,7 +93,7 @@ terravision draw --source ./path/to/terraform --format svg --outfile architectur
 
 Useful flags: `--title "Payments - Production"`, `--varfile prod.tfvars`, `--workspace staging`, `--simplified` (services only, no networking boxes), `--format drawio` (editable), `--planfile plan.json --graphfile graph.dot` (use an existing plan, no cloud credentials needed), `--mockcreds` (AWS or Google Cloud with no credentials at all).
 
-For an interactive page to explore in a browser (click any resource to see its settings, search, zoom): `terravision visualise --source ./tf --show`.
+For an interactive page to explore in a browser (click any resource to see its settings, search, zoom): `terravision visualise --source ./tf --show`. Add `--state state.json` to show each resource's deployed values when the user has Terraform state (for example `terraform show -json > state.json`; secrets are redacted on the page, and never open or paste the state yourself), and `--security auto` to mark Checkov or Trivy findings on the diagram when one is installed. Offer both when you offer the page.
 
 If the user only wants the structure as data: `terravision graphdata --source ./tf --outfile architecture.tvg.json`.
 
@@ -201,7 +201,7 @@ As soon as a render passes your check, do all of this in the same reply. Never w
    - `<name>.tvg.json`: the graph; edit it and render again
    - `<name>.annotations.yml` (with flows): the title and flows, for `--annotate`
 4. **Summarise in one or two lines**: which path you used, the main components, and one useful next step (add a service, change the title, draw it for another cloud).
-5. **Offer the next step** in one line: adding the flow you explained as numbered steps if the diagram has none ("Flows" above); for a diagram drawn from a description (Path B), writing Terraform for the architecture; and for a diagram drawn from Terraform (Path A), an interactive version to open in a browser, where every resource can be clicked to see its settings (`generate_interactive_html` with the same source, or `terravision visualise --source <folder> --show`; it runs the plan again). Do none of them before the user says yes.
+5. **Offer the next step** in one line: adding the flow you explained as numbered steps if the diagram has none ("Flows" above); for a diagram drawn from a description (Path B), writing Terraform for the architecture; and for a diagram drawn from Terraform (Path A), an interactive version to open in a browser, where every resource can be clicked to see its settings (`generate_interactive_html` with the same source, or `terravision visualise --source <folder> --show`; it runs the plan again), mentioning that it can also show deployed values from a Terraform state file the user has (`statefile` / `--state`) and security findings from Checkov or Trivy (`security` / `--security auto`). Do none of them before the user says yes.
 
 **If the user asks for Terraform:**
 - Write code that creates the resources, zones and connections in the diagram. For AWS or Google Cloud code with no data-source lookups you can check it by drawing it with `--mockcreds` (no credentials needed); otherwise do not promise to, as `terraform plan` needs cloud credentials. Tell the user that once they can plan it, `terravision visualise --source <folder> --show` opens it as an interactive page in their browser, where every resource can be clicked to see its settings.
