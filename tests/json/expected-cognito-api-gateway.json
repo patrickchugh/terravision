@@ -32,5 +32,8 @@
   ],
   "tv_aws_mobile_client.mobile": [
     "aws_api_gateway_integration.gateway"
+  ],
+  "tv_aws_users.users": [
+    "aws_cognito_user_pool.cognito"
   ]
 }

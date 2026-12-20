@@ -375,6 +375,47 @@ AWS_AUTO_ANNOTATIONS = [
             "follow_forced_origin": True,
         }
     },
+    # The token vault's key setting belongs to AgentCore Identity and names
+    # a KMS key: linked to both, so it is not a loose key-shaped icon
+    {
+        "aws_bedrockagentcore_token_vault_cmk.": {
+            "link": ["aws_bedrockagentcore_workload_identity.*"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+        }
+    },
+    {
+        "aws_bedrockagentcore_token_vault_cmk.": {
+            "link": ["aws_kms_key.*"],
+            "arrow": "forward",
+            "follow_forced_origin": True,
+        }
+    },
+    # Entry points the infrastructure implies, drawn as the people or places
+    # outside AWS that use them: a user pool's users sign in, a Lambda
+    # function URL is reachable from the internet, and IAM Roles Anywhere
+    # trusts certificates held by workstations or servers outside AWS
+    {
+        "aws_cognito_user_pool.": {
+            "link": ["tv_aws_users.users"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+        }
+    },
+    {
+        "aws_lambda_function_url.": {
+            "link": ["tv_aws_internet.internet"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+        }
+    },
+    {
+        "aws_rolesanywhere_trust_anchor.": {
+            "link": ["tv_aws_client.workstation"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+        }
+    },
 ]
 
 # Variant icons for the same service - matches keyword in meta data and changes resource type
@@ -629,6 +670,7 @@ AWS_NAME_REPLACEMENTS = {
     "bedrockagentcore": "AgentCore",
     "bedrockagentcore_agent_runtime": "AgentCore Runtime",
     "bedrockagentcore_workload_identity": "AgentCore Identity",
+    "bedrockagentcore_token_vault_cmk": "AgentCore Token Vault Key",
     "bedrockagent": "Bedrock Agent",
     "bedrockagent_knowledge_base": "Knowledge Base",
     "s3tables": "S3 Tables",

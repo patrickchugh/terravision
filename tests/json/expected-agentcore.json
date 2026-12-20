@@ -47,7 +47,8 @@
   ],
   "aws_bedrockagentcore_workload_identity.agent": [
     "aws_bedrockagentcore_agent_runtime.agent",
-    "aws_bedrockagentcore_gateway.tools"
+    "aws_bedrockagentcore_gateway.tools",
+    "aws_bedrockagentcore_token_vault_cmk.default"
   ],
   "aws_cloudwatch_log_group.cloudwatch": [
     "aws_bedrockagentcore_online_evaluation_config.live"
