@@ -74,7 +74,7 @@ RESOURCE_HANDLER_CONFIGS = {
                     # Each network or subnet gets its own region or zone box
                     "one_per_parent": True,
                     "parent_pattern": "google_compute_subnetwork",
-                    "child_pattern": "google_compute_instance",
+                    "child_pattern": "google_compute_instance.",
                     "intermediate_node_generator": "generate_zone_node_name",
                     "plan_metadata_keys": ["zone"],
                     "create_if_missing": True,
@@ -126,10 +126,18 @@ RESOURCE_HANDLER_CONFIGS = {
         ],
     },
     "google_compute_instance_template": {
-        "description": "Pure Function: Move instance templates from subnets/zones to region (regional resources, not zonal)",
-        "handler_execution_order": "after",  # Run AFTER other handlers create zones
-        "additional_handler_function": "gcp_move_templates_to_region",
-        "transformations": [],
+        "description": "Pure Config-Driven: Move instance templates from subnets up to their region (templates are regional, not zonal)",
+        "transformations": [
+            {
+                "operation": "move_to_vpc_parent",
+                "params": {
+                    "resource_pattern": "google_compute_instance_template.",
+                    "container_pattern": "google_compute_subnetwork.",
+                    "parent_pattern": "tv_gcp_region.",
+                    "through_pattern": "tv_gcp_zone.",
+                },
+            },
+        ],
     },
     # NOTE: google_compute_firewall is in GROUP_NODES list in cloud_config_gcp.py
     # It renders as a grouping zone with hex color #FBE9E7 (peach)

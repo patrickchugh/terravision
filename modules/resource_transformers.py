@@ -382,15 +382,25 @@ def delete_nodes(
 def move_to_vpc_parent(
     tfdata: Dict[str, Any],
     resource_pattern: str,
+    container_pattern: str = "aws_subnet",
+    parent_pattern: str = "aws_vpc",
+    through_pattern: str = "aws_az",
 ) -> Dict[str, Any]:
-    """Move resources from subnets to VPC parent.
+    """Move resources from subnets up to the network above them.
+
+    For resources that belong to a whole network rather than one subnet,
+    such as a Lambda's VPC config or a GCP instance template (regional).
+    The defaults are AWS's; other providers name their own boxes.
 
     Args:
         tfdata: Terraform data dictionary
         resource_pattern: Pattern to match resources to move
+        container_pattern: The boxes to move them out of (subnets)
+        parent_pattern: The box above to move them into (VPC, GCP region)
+        through_pattern: A box that may sit between the two (an AZ box)
 
     Returns:
-        Updated tfdata with resources moved to VPC
+        Updated tfdata with resources moved up
     """
     resources = helpers.list_of_dictkeys_containing(
         tfdata["graphdict"], resource_pattern
@@ -398,20 +408,25 @@ def move_to_vpc_parent(
 
     for resource in resources:
         parents = helpers.list_of_parents(tfdata["graphdict"], resource)
-        subnets = [p for p in parents if "aws_subnet" in p]
+        containers = [p for p in parents if container_pattern in p]
 
-        for subnet in subnets:
-            if resource in tfdata["graphdict"].get(subnet, []):
-                helpers.safe_remove_connection(tfdata, subnet, resource)
-                for vpc in _vpcs_above_subnet(tfdata, subnet):
-                    if resource not in tfdata["graphdict"][vpc]:
-                        tfdata["graphdict"][vpc].append(resource)
+        for container in containers:
+            if resource in tfdata["graphdict"].get(container, []):
+                helpers.safe_remove_connection(tfdata, container, resource)
+                for above in _boxes_above(
+                    tfdata, container, parent_pattern, through_pattern
+                ):
+                    if resource not in tfdata["graphdict"][above]:
+                        tfdata["graphdict"][above].append(resource)
 
     return tfdata
 
 
-def _vpcs_above_subnet(tfdata: Dict[str, Any], subnet: str) -> List[str]:
-    """VPCs that contain a subnet, whether or not an AZ box sits between them.
+def _boxes_above(
+    tfdata: Dict[str, Any], container: str, parent_pattern: str, through_pattern: str
+) -> List[str]:
+    """The boxes of parent_pattern holding a container, directly or through
+    one box of through_pattern.
 
     Availability zone nodes are inserted by the aws_subnet handler, which runs
     after handlers such as aws_db_subnet_group and aws_lambda_function. At that
@@ -419,16 +434,16 @@ def _vpcs_above_subnet(tfdata: Dict[str, Any], subnet: str) -> List[str]:
     found nothing, so the resource had been unlinked from its subnet and was
     never attached to the VPC: RDS instances were drawn outside the VPC.
     """
-    vpcs: List[str] = []
-    for parent in helpers.list_of_parents(tfdata["graphdict"], subnet):
-        if "aws_vpc" in parent:
+    found: List[str] = []
+    for parent in helpers.list_of_parents(tfdata["graphdict"], container):
+        if parent_pattern in parent:
             candidates = [parent]
-        elif "aws_az" in parent:
+        elif through_pattern and through_pattern in parent:
             candidates = helpers.list_of_parents(tfdata["graphdict"], parent)
         else:
             continue
-        vpcs.extend(c for c in candidates if "aws_vpc" in c and c not in vpcs)
-    return vpcs
+        found.extend(c for c in candidates if parent_pattern in c and c not in found)
+    return found
 
 
 def redirect_to_security_group(

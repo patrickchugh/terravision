@@ -33,8 +33,6 @@ NOT_YET_JUSTIFIED = {
     # and GCP template move go with the 0.60 bug fixes
     "aws:aws_handle_efs",
     "aws:aws_handle_eks",
-    "aws:aws_handle_waf_associations",
-    "gcp:gcp_move_templates_to_region",
 }
 
 # CO-013: about 30 operations. Raise only with a reused pattern (CO-010).
