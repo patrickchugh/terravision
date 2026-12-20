@@ -111,7 +111,7 @@ RESOURCE_HANDLER_CONFIGS = {
         ],
     },
     "aws_cloudfront_distribution": {
-        "description": "Hybrid: Connect CloudFront to load balancers and handle origins",
+        "description": "Pure Config-Driven: Connect CloudFront to the load balancers and other origins it serves",
         "transformations": [
             {
                 "operation": "link_via_shared_child",
@@ -131,7 +131,6 @@ RESOURCE_HANDLER_CONFIGS = {
                 },
             },
         ],
-        "additional_handler_function": "handle_cf_origins",
     },
     "aws_api_gateway_rest_api": {
         "description": "Pure Config-Driven: Link consolidated API Gateway to Lambda via shared lambda_permission connection",
@@ -217,10 +216,6 @@ RESOURCE_HANDLER_CONFIGS = {
     "aws_lb": {
         "description": "Pure Function: Handle load balancer type variants and connections",
         "additional_handler_function": "aws_handle_lb",
-    },
-    "aws_ecs": {
-        "description": "Pure Function: Handle ECS service configurations",
-        "additional_handler_function": "aws_handle_ecs",
     },
     "aws_eks": {
         "description": "Pure Function: Handle EKS cluster and node group configurations",
@@ -397,11 +392,6 @@ RESOURCE_HANDLER_CONFIGS = {
                 },
             },
         ],
-    },
-    "aws_kinesis_firehose_delivery_stream": {
-        "description": "Pure Function: Parse Firehose configuration for S3/Redshift/Elasticsearch destinations",
-        # TEMPORARILY COMMENTED OUT FOR FUTURE IMPLEMENTATION
-        # "additional_handler_function": "aws_handle_firehose",
     },
     "aws_bedrockagentcore_gateway_target": {
         "description": "Pure Function: Draw each gateway target as gateway -> target -> Lambda function, finding the function by name when the ARN is literal",

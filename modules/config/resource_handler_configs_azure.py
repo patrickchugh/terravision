@@ -5,31 +5,9 @@ Patterns support wildcards via substring matching.
 """
 
 RESOURCE_HANDLER_CONFIGS = {
-    # Core Azure hierarchy handlers (Pure Function - complex logic)
-    "azurerm_resource_group": {
-        "description": "Pure Function: Handle Azure Resource Group relationships - all resources belong to RG",
-        "additional_handler_function": "azure_handle_resource_group",
-    },
     "azurerm_virtual_network": {
         "description": "Pure Function: Handle Azure Virtual Network relationships - network boundary containers",
         "additional_handler_function": "azure_handle_vnet",
-    },
-    "azurerm_subnet": {
-        "description": "Pure Function: Handle Azure Subnet relationships - places VMs and NICs in correct subnet",
-        "additional_handler_function": "azure_handle_subnet",
-    },
-    # VMSS with zone expansion
-    "azurerm_virtual_machine_scale_set": {
-        "description": "Pure Function: Handle Azure VMSS - expansion and zone containerization",
-        "additional_handler_function": "azure_handle_vmss",
-    },
-    "azurerm_linux_virtual_machine_scale_set": {
-        "description": "Pure Function: Handle Azure Linux VMSS - expansion and zone containerization",
-        "additional_handler_function": "azure_handle_vmss",
-    },
-    "azurerm_windows_virtual_machine_scale_set": {
-        "description": "Pure Function: Handle Azure Windows VMSS - expansion and zone containerization",
-        "additional_handler_function": "azure_handle_vmss",
     },
     # NSG: resolve association resources into connections, place NSG in subnet as a node
     "azurerm_network_security_group": {
@@ -180,8 +158,4 @@ RESOURCE_HANDLER_CONFIGS = {
             },
         ],
     },
-}
-
-COMPLEX_HANDLERS = {
-    # Azure complex handlers that need custom functions
 }

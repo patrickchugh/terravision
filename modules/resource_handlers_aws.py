@@ -182,92 +182,6 @@ def aws_handle_autoscaling(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     return tfdata
 
 
-def handle_cloudfront_domains(
-    origin_string: str, domain: str, mdata: Dict[str, Any]
-) -> str:
-    """Link CloudFront to resources by matching domain names.
-
-    Args:
-        origin_string: Original origin configuration string
-        domain: Domain name to search for
-        mdata: Resource metadata dictionary
-
-    Returns:
-        Updated origin string with resource references
-    """
-    # Check if domain is a module output reference (e.g., module.s3_bucket.output_name)
-    if "module." in domain:
-        # Extract module name and find matching resources
-        module_pattern = r"module\.([^.]+)\.(.+)"
-        match = re.match(module_pattern, domain)
-        if match:
-            module_name = match.group(1)
-            # Find S3 bucket resources that match the module name
-            for key in mdata.keys():
-                if module_name in key and "aws_s3_bucket" in key:
-                    return origin_string.replace(domain, key)
-
-    # Search metadata for domain references
-    for key, value in mdata.items():
-        for _, v in value.items():
-            # Check if domain is referenced in non-CloudFront/Route53 resources
-            if (
-                domain in str(v)
-                and not domain.startswith("aws_")
-                and not helpers.get_no_module_name(key).startswith("aws_cloudfront")
-                and not helpers.get_no_module_name(key).startswith("aws_route53")
-            ):
-                # Replace domain with resource reference
-                return origin_string.replace(domain, key)
-    return origin_string
-
-
-def handle_cf_origins(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Process CloudFront origin configurations.
-
-    Args:
-        tfdata: Terraform data dictionary
-
-    Returns:
-        Updated tfdata with CloudFront origins configured
-    """
-    # Find all CloudFront resources
-    cf_data = [s for s in tfdata["meta_data"].keys() if "aws_cloudfront" in s]
-    if cf_data:
-        for cf_resource in cf_data:
-            # Process origin configuration
-            if "origin" in tfdata["meta_data"][cf_resource]:
-                origin_source = tfdata["meta_data"][cf_resource]["origin"]
-                # Parse string representation of dict/list. The resolver
-                # may produce malformed strings when module outputs can't
-                # be fully resolved (e.g. UNKNOWN placeholders with
-                # partial function calls). Guard with try/except so a
-                # single bad origin doesn't crash the entire render.
-                if isinstance(origin_source, str) and (
-                    origin_source.startswith("{") or origin_source.startswith("[")
-                ):
-                    try:
-                        origin_source = literal_eval(origin_source)
-                    except (ValueError, SyntaxError):
-                        continue
-                # Extract first origin if list
-                if isinstance(origin_source, list):
-                    origin_source = origin_source[0]
-                # Process origin dict
-                if isinstance(origin_source, dict):
-                    origin_domain = helpers.cleanup(
-                        origin_source.get("domain_name")
-                    ).strip()
-                    # Link origin domain to resources
-                    if origin_domain:
-                        tfdata["meta_data"][cf_resource]["origin"] = (
-                            handle_cloudfront_domains(
-                                str(origin_source), origin_domain, tfdata["meta_data"]
-                            )
-                        )
-    return tfdata
-
-
 def _add_suffix(s: str) -> str:
     """Add numeric suffix based on last character.
 
@@ -757,100 +671,6 @@ def aws_handle_lb(tfdata: Dict[str, Any]) -> Dict[str, Any]:
         if renamed_node not in tfdata["graphdict"][lb]:
             tfdata["graphdict"][lb].append(renamed_node)
 
-    return tfdata
-
-
-def aws_handle_dbsubnet(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Handle RDS database subnet group relationships.
-
-    Args:
-        tfdata: Terraform data dictionary
-
-    Returns:
-        Updated tfdata with DB subnet groups configured
-    """
-    # Find all DB subnet groups
-    db_subnet_list = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "aws_db_subnet_group"
-    )
-    for dbsubnet in db_subnet_list:
-        db_grouping = helpers.list_of_parents(tfdata["graphdict"], dbsubnet)
-        if db_grouping:
-            vpc = None
-            # Move DB subnet group from subnet to VPC level
-            for subnet in db_grouping:
-                if helpers.get_no_module_name(subnet).startswith("aws_subnet"):
-                    helpers.safe_remove_connection(tfdata, subnet, dbsubnet)
-                    # Navigate up to VPC through AZ; either level may be absent
-                    az_parents = helpers.list_of_parents(tfdata["graphdict"], subnet)
-                    if not az_parents:
-                        continue
-                    vpc_parents = helpers.list_of_parents(
-                        tfdata["graphdict"], az_parents[0]
-                    )
-                    if not vpc_parents:
-                        continue
-                    vpc = vpc_parents[0]
-                    if dbsubnet not in tfdata["graphdict"][vpc]:
-                        tfdata["graphdict"][vpc].append(dbsubnet)
-            if vpc is None:
-                continue
-            # If RDS has security group, use that instead
-            for rds in sorted(tfdata["graphdict"][dbsubnet]):
-                rds_references = helpers.list_of_parents(tfdata["graphdict"], rds)
-                for check_sg in rds_references:
-                    if helpers.get_no_module_name(check_sg).startswith(
-                        "aws_security_group"
-                    ):
-                        helpers.safe_remove_connection(tfdata, vpc, dbsubnet)
-                        tfdata["graphdict"][vpc].append(check_sg)
-                        break
-    return tfdata
-
-
-def aws_handle_vpcendpoints(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Move VPC endpoints into VPC parent.
-
-    Args:
-        tfdata: Terraform data dictionary
-
-    Returns:
-        Updated tfdata with VPC endpoints moved
-    """
-    # Find all VPC endpoints
-    vpc_endpoints = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "aws_vpc_endpoint"
-    )
-    # Get the VPC node; it may be absent when the VPC comes from a data source
-    vpc_nodes = helpers.list_of_dictkeys_containing(tfdata["graphdict"], "aws_vpc.")
-    if not vpc_nodes:
-        return tfdata
-    vpc = vpc_nodes[0]
-    # Move endpoints into VPC and remove as separate nodes
-    for vpc_endpoint in vpc_endpoints:
-        tfdata["graphdict"][vpc].append(vpc_endpoint)
-        helpers.delete_node(tfdata, vpc_endpoint, remove_from_connections=False)
-    return tfdata
-
-
-def aws_handle_ecs(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Handle ECS service configurations.
-
-    Only processes EC2-based ECS services to link them with autoscaling targets.
-    Fargate services are skipped as they are serverless and handled well by the
-    generic pipeline (shown in subnets like Lambda functions).
-
-    EC2-based ECS requires special handling to show the infrastructure layer
-    (autoscaling groups, capacity providers, EC2 instances).
-
-    Args:
-        tfdata: Terraform data dictionary
-
-    Returns:
-        Updated tfdata with EC2 ECS services linked to autoscaling targets
-    """
-    # ASG expansion is now handled by the aws_autoscaling_group config handler
-    # which calls expand_autoscaling_groups_to_subnets directly.
     return tfdata
 
 
@@ -1776,21 +1596,6 @@ def _handle_karpenter_release(tfdata: Dict[str, Any], release: str) -> None:
         helpers.delete_node(
             tfdata, key, remove_from_connections=False, delete_meta_data=True
         )
-
-
-def random_string_handler(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Remove random string resources from graph.
-
-    Args:
-        tfdata: Terraform data dictionary
-
-    Returns:
-        Updated tfdata with random strings removed
-    """
-    randoms = helpers.list_of_dictkeys_containing(tfdata["graphdict"], "random_string.")
-    for r in list(randoms):
-        helpers.delete_node(tfdata, r)
-    return tfdata
 
 
 def match_resources(tfdata: Dict[str, Any]) -> Dict[str, Any]:
@@ -2744,6 +2549,36 @@ def _remove_consolidated_subnet_refs(
     return graphdict
 
 
+def link_ec2_to_iam_roles(terraform_data: Dict[str, List[str]]) -> Dict[str, List[str]]:
+    """Link EC2 instances to IAM roles via instance profiles.
+
+    Args:
+        terraform_data: Resource graph dictionary
+
+    Returns:
+        Updated graph with EC2-IAM links
+    """
+    result = dict(terraform_data)
+
+    # Map instance profiles to IAM roles
+    profile_to_role = {}
+    for resource, deps in sorted(terraform_data.items()):
+        if "aws_iam_role" in resource:
+            for dep in deps:
+                if "aws_iam_instance_profile" in dep:
+                    profile_to_role[dep] = resource
+
+    # Find instance profiles that connect to EC2 instances and add EC2 to IAM role deps
+    for resource, deps in sorted(terraform_data.items()):
+        if "aws_iam_instance_profile" in resource and resource in profile_to_role:
+            iam_role = profile_to_role[resource]
+            for dep in deps:
+                if "aws_instance" in dep and dep not in result[iam_role]:
+                    result[iam_role].append(dep)
+
+    return result
+
+
 def split_nat_gateways(terraform_data: Dict[str, List[str]]) -> Dict[str, List[str]]:
     """Split NAT gateways into numbered instances per subnet.
 
@@ -2793,36 +2628,6 @@ def split_nat_gateways(terraform_data: Dict[str, List[str]]) -> Dict[str, List[s
                     else:
                         new_deps.append(dep)
                 result[resource] = new_deps
-
-    return result
-
-
-def link_ec2_to_iam_roles(terraform_data: Dict[str, List[str]]) -> Dict[str, List[str]]:
-    """Link EC2 instances to IAM roles via instance profiles.
-
-    Args:
-        terraform_data: Resource graph dictionary
-
-    Returns:
-        Updated graph with EC2-IAM links
-    """
-    result = dict(terraform_data)
-
-    # Map instance profiles to IAM roles
-    profile_to_role = {}
-    for resource, deps in sorted(terraform_data.items()):
-        if "aws_iam_role" in resource:
-            for dep in deps:
-                if "aws_iam_instance_profile" in dep:
-                    profile_to_role[dep] = resource
-
-    # Find instance profiles that connect to EC2 instances and add EC2 to IAM role deps
-    for resource, deps in sorted(terraform_data.items()):
-        if "aws_iam_instance_profile" in resource and resource in profile_to_role:
-            iam_role = profile_to_role[resource]
-            for dep in deps:
-                if "aws_instance" in dep and dep not in result[iam_role]:
-                    result[iam_role].append(dep)
 
     return result
 

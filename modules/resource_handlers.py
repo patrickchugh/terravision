@@ -84,17 +84,3 @@ def match_resources(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """
     handler_module = get_handler_module(tfdata)
     return handler_module.match_resources(tfdata)
-
-
-def random_string_handler(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Remove random string resources from graph (provider-agnostic).
-
-    Args:
-        tfdata: Terraform data dictionary
-
-    Returns:
-        Updated tfdata with random strings removed
-    """
-    # This is common across all providers, but dispatch for consistency
-    handler_module = get_handler_module(tfdata)
-    return handler_module.random_string_handler(tfdata)

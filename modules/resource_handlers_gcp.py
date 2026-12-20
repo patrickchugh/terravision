@@ -38,61 +38,6 @@ def handle_special_cases(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     return tfdata
 
 
-def gcp_handle_sharedgroup(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Group shared GCP services into a shared services group.
-
-    Shared services include KMS, Cloud Storage, Logging, Monitoring, GCR, etc.
-
-    Args:
-        tfdata: Terraform data dictionary
-
-    Returns:
-        Updated tfdata with shared services grouped
-    """
-    # Find all shared services and group them
-    for node in sorted(tfdata["graphdict"].keys()):
-        substring_match = [s for s in SHARED_SERVICES if s in node]
-        if substring_match:
-            # Create shared services group if needed
-            if not tfdata["graphdict"].get("google_group.shared_services"):
-                tfdata["graphdict"]["google_group.shared_services"] = []
-                tfdata["meta_data"]["google_group.shared_services"] = {}
-            # Add node to shared services group
-            if node not in tfdata["graphdict"]["google_group.shared_services"]:
-                tfdata["graphdict"]["google_group.shared_services"].append(node)
-
-    # Replace consolidated nodes with their consolidated names
-    if tfdata["graphdict"].get("google_group.shared_services"):
-        for service in sorted(
-            list(tfdata["graphdict"]["google_group.shared_services"])
-        ):
-            if helpers.consolidated_node_check(service, tfdata):
-                tfdata["graphdict"]["google_group.shared_services"] = list(
-                    map(
-                        lambda x: x.replace(
-                            service, helpers.consolidated_node_check(service, tfdata)
-                        ),
-                        tfdata["graphdict"]["google_group.shared_services"],
-                    )
-                )
-    return tfdata
-
-
-def random_string_handler(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Remove random string resources from graph.
-
-    Args:
-        tfdata: Terraform data dictionary
-
-    Returns:
-        Updated tfdata with random strings removed
-    """
-    randoms = helpers.list_of_dictkeys_containing(tfdata["graphdict"], "random_string.")
-    for r in list(randoms):
-        helpers.delete_node(tfdata, r, remove_from_connections=False)
-    return tfdata
-
-
 def match_resources(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Match GCP resources based on patterns and dependencies.
 
