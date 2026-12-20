@@ -374,8 +374,9 @@ def _labels(tfdata):
 
 def test_built_in_tools_are_drawn_as_aws_services(wider):
     graph, labels = wider["graphdict"], _labels(wider)
-    search = "tv_aws_agentcore_tool.builtin_web_search"
-    assert graph["aws_bedrockagentcore_gateway_target.tools_search"] == [search]
+    # The connector target is what AWS runs: labelled, with no extra node
+    search = "aws_bedrockagentcore_gateway_target.tools_search"
+    assert graph[search] == []
     assert labels[search] == "Web Search (built-in)"
     runtime = graph["aws_bedrockagentcore_agent_runtime.agent"]
     assert "aws_bedrockagentcore_browser.builtin_browser" in runtime

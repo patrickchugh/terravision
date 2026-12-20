@@ -11,8 +11,41 @@ RESOURCE_HANDLER_CONFIGS = {
     },
     # NSG: resolve association resources into connections, place NSG in subnet as a node
     "azurerm_network_security_group": {
-        "description": "Pure Function: Place NSGs inside associated subnets and clean up association resources",
+        "description": "Hybrid: Draw NSGs inside the subnets and on the NICs their association resources name, and mark them as badges",
+        # The association resource is the only link between a subnet (or
+        # NIC) and its NSG: the two both point at it, which becomes a direct
+        # link before it is deleted. The function then records badges.
         "additional_handler_function": "azure_handle_nsg",
+        "transformations": [
+            {
+                "operation": "link_via_common_connection",
+                "params": {
+                    "source_pattern": "azurerm_subnet.",
+                    "target_pattern": "azurerm_network_security_group.",
+                    "remove_shared_connection": True,
+                },
+            },
+            {
+                "operation": "delete_nodes",
+                "params": {
+                    "resource_pattern": "azurerm_subnet_network_security_group_association."
+                },
+            },
+            {
+                "operation": "link_via_common_connection",
+                "params": {
+                    "source_pattern": "azurerm_network_security_group.",
+                    "target_pattern": "azurerm_network_interface.",
+                    "remove_shared_connection": True,
+                },
+            },
+            {
+                "operation": "delete_nodes",
+                "params": {
+                    "resource_pattern": "azurerm_network_interface_security_group_association."
+                },
+            },
+        ],
     },
     # Load balancers keep their own identity (external vs internal matters), so
     # instead of consolidating them we fold each LB's own sub-resources into it
@@ -125,9 +158,22 @@ RESOURCE_HANDLER_CONFIGS = {
     # A local network gateway is Azure's stand-in for the far end of a VPN
     # tunnel, not a device in the subscription, so it belongs in the
     # on-premises box rather than loose on the canvas
+    # A local network gateway is Azure's record of the device at the far
+    # end of a VPN tunnel, so it is drawn in the on-premises box that
+    # AZURE_AUTO_ANNOTATIONS links the VPN gateway to, reached by that one
+    # arrow; AZURE_BIDIRECTIONAL_NODES draws the tunnel two-way
     "azurerm_local_network_gateway": {
-        "description": "Pure Function: Move VPN peers into the on-premises box and make the tunnel two-way",
-        "additional_handler_function": "azure_handle_local_network_gateway",
+        "description": "Pure Config-Driven: Draw VPN peers inside the on-premises box, reached through one arrow",
+        "transformations": [
+            {
+                "operation": "move_into_group",
+                "params": {
+                    "resource_pattern": "azurerm_local_network_gateway.",
+                    "group_name": "tv_azure_onprem.corporate_datacenter",
+                    "detach_incoming": True,
+                },
+            },
+        ],
     },
     # Route tables: the association resource is pure plumbing, but it is the
     # only thing linking a subnet to its route table - so collapse rather than
@@ -165,8 +211,21 @@ RESOURCE_HANDLER_CONFIGS = {
         "additional_handler_function": "azure_handle_permission_links",
     },
     "azuread_": {
-        "description": "Pure Function: Box Entra ID objects in a Microsoft Entra ID container, after turning their grants into arrows",
-        "additional_handler_function": "azure_handle_entra",
+        "description": "Hybrid: Turn Entra ID grants into arrows, then box Entra ID objects in a Microsoft Entra ID container",
+        "handler_execution_order": "before",
+        "additional_handler_function": "azure_handle_permission_links",
+        "transformations": [
+            {
+                # Users, groups, apps and policies live in the tenant's
+                # directory, not in a resource group
+                "operation": "move_into_group",
+                "params": {
+                    "resource_pattern": "azuread_",
+                    "group_name": "tv_azure_entra.tenant",
+                    "skip_hidden": True,
+                },
+            },
+        ],
     },
     # Runs last: sweeps up services that belong to no network boundary so they
     # stop floating loose around the diagram

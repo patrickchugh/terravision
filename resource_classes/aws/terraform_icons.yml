@@ -455,7 +455,6 @@ aws_workspaces_workspace: end-user-computing/workspaces
 aws_workspacesweb_portal: end-user-computing/workspaces
 aws_xray_group: developer-tools/x-ray
 tv_aws_agentcore_config_bundle: artificial-intelligence/bedrock-agentcore
-tv_aws_agentcore_tool: artificial-intelligence/bedrock-agentcore
 tv_aws_alert: general-icons/alert
 tv_aws_authenticated_user: general-icons/authenticated-user
 tv_aws_bedrock_model: artificial-intelligence/bedrock
@@ -477,7 +476,6 @@ tv_aws_forums: general-icons/forums
 tv_aws_generic_application: general-icons/generic-application
 tv_aws_git_repository: general-icons/git-repository
 tv_aws_globe: general-icons/globe
-tv_aws_iam_policy: security-identity/identity-access-management-permissions
 tv_aws_internet: general-icons/internet-alt1
 tv_aws_iot_sensor: iot/iot-sensor
 tv_aws_json_script: general-icons/json-script

@@ -1,16 +1,16 @@
 {
   "aws-agentcore-agent": {
-    "height": 2271,
+    "height": 2101,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/aws-agentcore-agent.png",
-    "source_sha256": "2ae1fca21cb7904ed8378bfaf40a75f92c4ff0e193c6114bf9aefa685ecc5c9d",
+    "source_sha256": "efdf8166152a72a2db955582c870fb56d5cf1823d829c0d3fdecc2e86212ae2b",
     "width": 1400
   },
   "aws-agentcore-multi-agent": {
-    "height": 1276,
+    "height": 1394,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/aws-agentcore-multi-agent.png",
-    "source_sha256": "b5675c700b8820e8f89753484493749bd263fd6258d23b12a1a6046ab7795db4",
+    "source_sha256": "84d337fff5747e503f7e13d2b7b2adfe0c33d01b8f049470a741b292caff9b99",
     "width": 1400
   },
   "aws-batch-hpc": {

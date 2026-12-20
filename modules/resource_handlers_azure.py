@@ -88,118 +88,31 @@ def azure_handle_vnet(tfdata: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def azure_handle_nsg(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Handle Azure Network Security Group relationships.
+    """Record each NSG as a badge on the subnet or NIC it protects.
 
-    Places NSGs as sibling nodes inside the subnet they protect (following
-    standard Azure diagram conventions where NSGs are icons, not containers).
-    Association resources are resolved into connections and then removed.
+    The config's transformers have already drawn subnet -> NSG and
+    NSG -> NIC from the association resources and deleted them. This marks
+    those pairs so the renderer draws the NSG as a shield in the subnet's
+    corner or on the NIC icon.
 
-    Args:
-        tfdata: Terraform data dictionary
-
-    Returns:
-        Updated tfdata with NSG relationships configured
+    Why not config-driven: badges are a drawing hint (tfdata["badges"]),
+    and no transformer records drawing hints.
     """
-    # Find all NSGs
-    nsgs = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "azurerm_network_security_group"
-    )
-
-    # Filter out association resources from the NSG list
-    nsgs = [n for n in nsgs if "association" not in n]
-
-    if not nsgs:
-        return tfdata
-
-    # Find subnet-NSG associations
-    subnet_nsg_associations = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "azurerm_subnet_network_security_group_association"
-    )
-
-    # Find NIC-NSG associations
-    nic_nsg_associations = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "azurerm_network_interface_security_group_association"
-    )
-
-    # Process subnet-NSG associations: place NSG inside the subnet as a sibling node
-    for assoc in subnet_nsg_associations:
-        if not tfdata["meta_data"].get(assoc):
-            continue
-
-        subnet_id = _search_text(assoc, "subnet_id", tfdata)
-        nsg_id = _search_text(assoc, "network_security_group_id", tfdata)
-
-        # Find the subnet and NSG
-        target_subnet = None
-        target_nsg = None
-
-        for subnet in helpers.list_of_dictkeys_containing(
-            tfdata["graphdict"], "azurerm_subnet"
-        ):
-            if "association" in subnet:
-                continue
-            if _node_matches(subnet, subnet_id, tfdata):
-                target_subnet = subnet
-                break
-
-        for nsg in nsgs:
-            if _node_matches(nsg, nsg_id, tfdata):
-                target_nsg = nsg
-                break
-
-        # Place NSG as a node inside the subnet, and record it as a badge so
-        # the renderer can draw it as a shield in the subnet's corner instead
-        if target_subnet and target_nsg:
-            if target_nsg not in tfdata["graphdict"].get(target_subnet, []):
-                tfdata["graphdict"][target_subnet].append(target_nsg)
-            tfdata.setdefault("badges", {})[target_subnet] = target_nsg
-
-        # Remove the association resource from graph (it's a linking resource)
-        if assoc in tfdata["graphdict"]:
-            helpers.delete_node(tfdata, assoc)
-
-    # Process NIC-NSG associations: connect NSG to its NIC
-    for assoc in nic_nsg_associations:
-        if not tfdata["meta_data"].get(assoc):
-            continue
-
-        # Both views: the plan resolves these to ARM ids, HCL leaves them as
-        # ${...} references, and either can identify the target
-        nic_id = _search_text(assoc, "network_interface_id", tfdata)
-        nsg_id = _search_text(assoc, "network_security_group_id", tfdata)
-
-        # Find the NIC and NSG
-        target_nic = None
-        target_nsg = None
-
-        # "azurerm_network_interface" also prefixes the association resources
-        # themselves, which would otherwise match first and be mistaken for the
-        # NIC (their names are substrings of the same ARM id)
-        for nic in helpers.list_of_dictkeys_containing(
-            tfdata["graphdict"], "azurerm_network_interface."
-        ):
-            if "association" in nic:
-                continue
-            nic_azure_name = _value(nic, "name", tfdata)
-            if _node_matches(nic, nic_id, tfdata):
-                target_nic = nic
-                break
-
-        for nsg in nsgs:
-            if _node_matches(nsg, nsg_id, tfdata):
-                target_nsg = nsg
-                break
-
-        # Connect NSG to NIC, and record it as a badge for the NIC icon
-        if target_nic and target_nsg:
-            if target_nic not in tfdata["graphdict"].get(target_nsg, []):
-                tfdata["graphdict"][target_nsg].append(target_nic)
-            tfdata.setdefault("badges", {})[target_nic] = target_nsg
-
-        # Remove the association resource from graph
-        if assoc in tfdata["graphdict"]:
-            helpers.delete_node(tfdata, assoc)
-
+    graph = tfdata["graphdict"]
+    for node, links in graph.items():
+        kind = _type_of(node)
+        for target in links:
+            target_kind = _type_of(target)
+            if (
+                kind == "azurerm_subnet"
+                and target_kind == "azurerm_network_security_group"
+            ):
+                tfdata.setdefault("badges", {})[node] = target
+            elif (
+                kind == "azurerm_network_security_group"
+                and target_kind == "azurerm_network_interface"
+            ):
+                tfdata.setdefault("badges", {})[target] = node
     return tfdata
 
 
@@ -656,48 +569,6 @@ def _value(node: str, key: str, tfdata: Dict[str, Any]) -> str:
     return ""
 
 
-def azure_handle_local_network_gateway(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Put local network gateways inside the on-premises box.
-
-    A local network gateway is not a device in Azure - it is Azure's
-    representation of whatever sits at the far end of a VPN tunnel, holding
-    that peer's public address and routes. Drawn as a bare Azure icon it reads
-    as a resource in the subscription, which it is not, and a redundant tunnel
-    design scatters four near-identical icons across the canvas.
-
-    AZURE_AUTO_ANNOTATIONS already creates tv_azure_onprem.corporate_datacenter
-    and links the VPN gateway to it, but nothing was ever put inside, so the
-    empty box was dropped before drawing. Moving the peers into it is what the
-    annotation was always for, and matches how AWS draws customer gateways
-    behind a Corporate Datacenter boundary.
-
-    The tunnel is drawn two-way via AZURE_BIDIRECTIONAL_NODES rather than by
-    adding a reverse edge here: the box is a cluster, so an edge into it would
-    make the VPN gateway a child and draw it inside the remote site.
-    """
-    onprem_boxes = [k for k in tfdata["graphdict"] if k.startswith("tv_azure_onprem.")]
-    if not onprem_boxes:
-        return tfdata
-    box = onprem_boxes[0]
-
-    peers = [
-        k
-        for k in tfdata["graphdict"]
-        if helpers.get_no_module_name(k).startswith("azurerm_local_network_gateway.")
-    ]
-    if not peers:
-        return tfdata
-
-    for peer in peers:
-        for parent in helpers.list_of_parents(tfdata["graphdict"], peer):
-            if parent != box:
-                helpers.safe_remove_connection(tfdata, parent, peer)
-        if peer not in tfdata["graphdict"][box]:
-            tfdata["graphdict"][box].append(peer)
-
-    return tfdata
-
-
 def _vnet_containing(subnets: List[str], tfdata: Dict[str, Any]) -> Optional[str]:
     """Return the VNET that holds the most of the given subnets, if any."""
     vnets = [
@@ -906,35 +777,4 @@ def azure_handle_permission_links(tfdata: Dict[str, Any]) -> Dict[str, Any]:
                     if label:
                         meta.setdefault("edge_labels", []).append({target: label})
             helpers.delete_node(tfdata, grant)
-    return tfdata
-
-
-def azure_handle_entra(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Put Entra ID objects (azuread_*) in a Microsoft Entra ID box.
-
-    Users, groups, app registrations, service principals and policies live
-    in the tenant's directory, not in a resource group, so they get a box of
-    their own: tv_azure_entra.tenant. Grants between them (a group member, an
-    app role assignment) become arrows first.
-    """
-    tfdata = azure_handle_permission_links(tfdata)
-    graphdict = tfdata["graphdict"]
-    hidden = set(tfdata.get("hidden", []))
-    members = [
-        n
-        for n in graphdict
-        if _type_of(n).startswith("azuread_") and _type_of(n) not in hidden
-    ]
-    if not members:
-        return tfdata
-    box = "tv_azure_entra.tenant"
-    graphdict.setdefault(box, [])
-    tfdata["meta_data"].setdefault(box, {})
-    for member in members:
-        # Out of any other box; arrows to and from other nodes stay
-        for parent in helpers.list_of_parents(graphdict, member, exactmatch=True):
-            if parent != box and _type_of(parent) in GROUP_NODES:
-                helpers.safe_remove_connection(tfdata, parent, member)
-        if member not in graphdict[box]:
-            graphdict[box].append(member)
     return tfdata

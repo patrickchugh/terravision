@@ -143,7 +143,16 @@ def test_entra_objects_are_boxed_and_memberships_become_arrows():
             }
         },
     )
-    tfdata = handlers.azure_handle_entra(tfdata)
+    # The azuread_ handler config: grants to arrows, then the Entra box
+    from modules import resource_transformers
+    from modules.config.resource_handler_configs_azure import (
+        RESOURCE_HANDLER_CONFIGS,
+    )
+
+    tfdata = handlers.azure_handle_permission_links(tfdata)
+    tfdata = resource_transformers.apply_transformation_pipeline(
+        tfdata, RESOURCE_HANDLER_CONFIGS["azuread_"]["transformations"]
+    )
     graph = tfdata["graphdict"]
     assert sorted(graph["tv_azure_entra.tenant"]) == [
         "azuread_group.admins",

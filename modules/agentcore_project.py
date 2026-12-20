@@ -77,9 +77,9 @@ HARNESS = "aws_bedrockagentcore_harness"
 KNOWLEDGE_BASE = "aws_bedrockagent_knowledge_base"
 LAMBDA = "aws_lambda_function"
 KMS_KEY = "aws_kms_key"
-# TerraVision's own nodes: a tool AWS runs for the gateway, the Bedrock
-# model, a configuration bundle, and a server outside AWS
-BUILTIN_TOOL = "tv_aws_agentcore_tool"
+# TerraVision's own nodes, for things no Terraform type describes: the
+# Bedrock model, a configuration bundle (AgentCore CLI only), and a server
+# outside AWS
 BEDROCK_MODEL = "tv_aws_bedrock_model"
 CONFIG_BUNDLE = "tv_aws_agentcore_config_bundle"
 OUTSIDE = "tv_aws_server"
@@ -456,7 +456,9 @@ def inject_agentcore_project(tfdata: Dict[str, Any]) -> Dict[str, Any]:
         elif kind == "connector":
             connector = target.get("connectorId")
             label = CONNECTORS.get(connector, str(connector or tname))
-            _link(graph, tnode, _builtin(tfdata, BUILTIN_TOOL, label))
+            # The target is the connector AWS runs: labelled as such, with
+            # no node of its own
+            _label(tfdata, tnode, f"{label} (built-in)")
         elif kind in ("mcpServer", "passthrough"):
             host = _host(target.get("endpoint"))
             if host:

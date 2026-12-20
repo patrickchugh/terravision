@@ -244,9 +244,6 @@ AWS_SIMPLIFIED_SUMMARY = [
         ],
         "label": "IAM policies",
         "box": "aws_group.iam",
-        # The policy types are removed in simplified mode, so the summary is
-        # a pseudo-node with the same icon
-        "node": "tv_aws_iam_policy.summary",
     },
 ]
 

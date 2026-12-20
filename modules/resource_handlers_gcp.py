@@ -69,7 +69,12 @@ def generate_region_node_name(subnet_name: str, subnet_metadata: Dict[str, Any])
     """
     _ = subnet_name  # Unused but required by transformer signature
 
-    region = subnet_metadata.get("region", "unknown-region")
+    # GKE clusters and some other resources give "location" for "region"
+    region = (
+        subnet_metadata.get("region")
+        or subnet_metadata.get("location")
+        or "unknown-region"
+    )
 
     # Use tv_gcp_region prefix (synthetic TerraVision node, not real Terraform resource)
     # Similar to existing: tv_gcp_users, tv_gcp_onprem, tv_azurerm_zone, aws_az
@@ -77,59 +82,6 @@ def generate_region_node_name(subnet_name: str, subnet_metadata: Dict[str, Any])
     region_node = region_node.replace("-", "_")
 
     return region_node
-
-
-def gcp_prepare_subnet_region_metadata(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Prepare region metadata for regional resources before transformers run.
-
-    This function runs BEFORE transformations (handler_execution_order: "before")
-    to copy region data from original_metadata to meta_data so that the
-    generic insert_intermediate_node transformer can use it.
-
-    Handles: subnets, GKE clusters, instance templates, regional instance group managers
-
-    Args:
-        tfdata: Terraform data dictionary
-
-    Returns:
-        Updated tfdata with region metadata prepared
-    """
-    # Find all regional resources (excluding hidden)
-    regional_resource_patterns = [
-        "google_compute_subnetwork",
-        "google_container_cluster",
-        "google_compute_instance_template",
-        "google_compute_region_instance_group_manager",
-    ]
-
-    regional_resources = [
-        k
-        for k in tfdata["graphdict"]
-        if any(
-            helpers.get_no_module_name(k).startswith(pattern)
-            for pattern in regional_resource_patterns
-        )
-        and k not in tfdata.get("hidden", [])
-    ]
-
-    # Copy necessary metadata from original_metadata to meta_data
-    # so that generate_region_node_name can access it
-    for resource in regional_resources:
-        original_meta = tfdata.get("original_metadata", {}).get(resource, {})
-
-        # Ensure meta_data exists for this resource
-        if resource not in tfdata["meta_data"]:
-            tfdata["meta_data"][resource] = {}
-
-        # Copy region for region name generation
-        # Some resources use "region", others use "location" (e.g., GKE clusters)
-        if "region" in original_meta:
-            tfdata["meta_data"][resource]["region"] = original_meta["region"]
-        elif "location" in original_meta:
-            # GKE clusters and some other resources use "location" instead of "region"
-            tfdata["meta_data"][resource]["region"] = original_meta["location"]
-
-    return tfdata
 
 
 def generate_zone_node_name(
@@ -156,56 +108,6 @@ def generate_zone_node_name(
     zone_node = zone_node.replace("-", "_")
 
     return zone_node
-
-
-def gcp_prepare_zone_metadata(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Prepare zone metadata for zonal resources before transformers run.
-
-    This function runs BEFORE transformations (handler_execution_order: "before")
-    to copy zone data from original_metadata to meta_data so that the
-    generic insert_intermediate_node transformer can use it.
-
-    Handles: compute instances, zonal instance group managers
-
-    Args:
-        tfdata: Terraform data dictionary
-
-    Returns:
-        Updated tfdata with zone metadata prepared
-    """
-    # Find all zonal resources (excluding hidden)
-    # Note: google_compute_instance_group_manager is zonal (vs google_compute_region_instance_group_manager)
-    zonal_resource_patterns = [
-        "google_compute_instance",
-        "google_compute_instance_group_manager",
-    ]
-
-    zonal_resources = [
-        k
-        for k in tfdata["graphdict"]
-        if any(
-            helpers.get_no_module_name(k).startswith(pattern)
-            for pattern in zonal_resource_patterns
-        )
-        and k not in tfdata.get("hidden", [])
-        # Exclude regional instance group managers (they have "region" in the name)
-        and "region_instance_group" not in helpers.get_no_module_name(k)
-    ]
-
-    # Copy necessary metadata from original_metadata to meta_data
-    # so that generate_zone_node_name can access it
-    for resource in zonal_resources:
-        original_meta = tfdata.get("original_metadata", {}).get(resource, {})
-
-        # Ensure meta_data exists for this resource
-        if resource not in tfdata["meta_data"]:
-            tfdata["meta_data"][resource] = {}
-
-        # Copy zone for zone name generation
-        if "zone" in original_meta:
-            tfdata["meta_data"][resource]["zone"] = original_meta["zone"]
-
-    return tfdata
 
 
 def gcp_link_igms_to_subnet_zones(tfdata: Dict[str, Any]) -> Dict[str, Any]:
@@ -475,110 +377,5 @@ def gcp_move_templates_to_region(tfdata: Dict[str, Any]) -> Dict[str, Any]:
         for resource, children in tfdata["graphdict"].items():
             if zone in children:
                 tfdata["graphdict"][resource] = [c for c in children if c != zone]
-
-    return tfdata
-
-
-def gcp_group_load_balancer_components(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Group load balancer components into a tv_gcp_load_balancer zone.
-
-    GCP load balancers are composed of multiple resources that work together:
-    - google_compute_global_forwarding_rule (entry point)
-    - google_compute_target_http_proxy / google_compute_target_https_proxy
-    - google_compute_url_map (routing)
-    - google_compute_backend_service (backend config)
-    - google_compute_health_check (health checking)
-    - google_compute_global_address (IP address)
-
-    This handler creates a synthetic tv_gcp_load_balancer group node and
-    moves all LB components inside it for cleaner visualization.
-
-    Args:
-        tfdata: Terraform data dictionary
-
-    Returns:
-        Updated tfdata with LB components grouped
-    """
-    lb_component_prefixes = cloud_config.GCP_LOAD_BALANCER_COMPONENTS
-
-    # Find all load balancer components in the graph
-    lb_components = []
-    for resource in tfdata["graphdict"]:
-        resource_type = helpers.get_no_module_name(resource)
-        for prefix in lb_component_prefixes:
-            if resource_type.startswith(prefix):
-                lb_components.append(resource)
-                break
-
-    if not lb_components:
-        return tfdata
-
-    # Create the load balancer group node
-    lb_group_name = "tv_gcp_load_balancer.http_load_balancer"
-
-    if lb_group_name not in tfdata["graphdict"]:
-        tfdata["graphdict"][lb_group_name] = []
-    if lb_group_name not in tfdata["meta_data"]:
-        tfdata["meta_data"][lb_group_name] = {"type": "load_balancer_group"}
-
-    # Move LB components into the group
-    for component in lb_components:
-        # Add component as child of LB group
-        if component not in tfdata["graphdict"][lb_group_name]:
-            tfdata["graphdict"][lb_group_name].append(component)
-
-        # Remove component from other parent nodes (except within the LB group itself)
-        for parent, children in list(tfdata["graphdict"].items()):
-            if parent == lb_group_name:
-                continue
-            if parent.startswith("tv_gcp_load_balancer"):
-                continue
-            # Keep LB components pointing to each other within the group
-            if parent in lb_components:
-                continue
-            # Keep connections from synthetic TV nodes (like tv_gcp_users_icon.users)
-            # These are auto-annotation connections that should be preserved
-            if helpers.get_no_module_name(parent).startswith("tv_"):
-                continue
-            if component in children:
-                tfdata["graphdict"][parent] = [c for c in children if c != component]
-
-    # Preserve connections from LB components to non-LB resources (e.g., backend_service → IGM)
-    # These connections should remain as the LB group will have arrows pointing out
-
-    # Add missing connections within the LB group based on known GCP LB hierarchy:
-    # Forwarding Rule → Target Proxy → URL Map → Backend Service
-    # (These connections may be missing if terraform plan shows computed values as 'true')
-    forwarding_rules = [
-        c for c in lb_components if "forwarding_rule" in helpers.get_no_module_name(c)
-    ]
-    target_proxies = [
-        c
-        for c in lb_components
-        if "target_http_proxy" in helpers.get_no_module_name(c)
-        or "target_https_proxy" in helpers.get_no_module_name(c)
-    ]
-
-    # Connect forwarding rules to target proxies
-    # Extract module path (everything before the resource type)
-    def get_module_path(resource: str) -> str:
-        """Extract module path from resource name like 'module.foo.google_xxx.name'."""
-        parts = resource.split(".")
-        # Find where the google_ resource type starts
-        for i, part in enumerate(parts):
-            if part.startswith("google_"):
-                return ".".join(parts[:i]) if i > 0 else ""
-        return ""
-
-    for fr in forwarding_rules:
-        for tp in target_proxies:
-            # Only connect if they share the same module path (belong to same LB)
-            fr_module = get_module_path(fr)
-            tp_module = get_module_path(tp)
-            if fr_module == tp_module:
-                if tp not in tfdata["graphdict"].get(fr, []):
-                    if fr not in tfdata["graphdict"]:
-                        tfdata["graphdict"][fr] = []
-                    tfdata["graphdict"][fr].append(tp)
 
     return tfdata

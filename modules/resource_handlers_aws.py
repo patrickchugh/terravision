@@ -245,55 +245,6 @@ def _subnet_copy_number(subnet_name: str) -> int:
     return 0
 
 
-def aws_prepare_subnet_az_metadata(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Prepare AZ metadata for subnets before transformers run.
-
-    This function runs BEFORE transformations (handler_execution_order: "before")
-    to copy availability_zone and region data from original_metadata to meta_data
-    so that the generic insert_intermediate_node transformer can use them.
-
-    Args:
-        tfdata: Terraform data dictionary
-
-    Returns:
-        Updated tfdata with AZ metadata prepared
-    """
-    # Find all subnet resources (excluding hidden)
-    subnet_resources = [
-        k
-        for k in tfdata["graphdict"]
-        if helpers.get_no_module_name(k).startswith("aws_subnet")
-        and k not in tfdata.get("hidden", [])
-    ]
-
-    # Copy necessary metadata from original_metadata to meta_data
-    # so that generate_az_node_name can access it
-    for subnet in subnet_resources:
-        original_meta = tfdata.get("original_metadata", {}).get(subnet, {})
-
-        # Ensure meta_data exists for this subnet
-        if subnet not in tfdata["meta_data"]:
-            tfdata["meta_data"][subnet] = {}
-
-        # Copy availability_zone, availability_zone_id, and region for AZ name generation
-        if "availability_zone" in original_meta:
-            tfdata["meta_data"][subnet]["availability_zone"] = original_meta[
-                "availability_zone"
-            ]
-        if "availability_zone_id" in original_meta:
-            tfdata["meta_data"][subnet]["availability_zone_id"] = original_meta[
-                "availability_zone_id"
-            ]
-        if "region" in original_meta:
-            tfdata["meta_data"][subnet]["region"] = original_meta["region"]
-
-    # Blank-node filling is deferred until the end of match_resources so that
-    # we only fill subnets that are *still* empty after all placement logic
-    # (place_resources_in_subnets, NAT expansion, LB expansion, etc.) runs.
-
-    return tfdata
-
-
 def aws_handle_efs(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Handle EFS mount target and file system relationships.
 
