@@ -27,6 +27,18 @@ RESOURCE_HANDLER_CONFIGS = {
             # deletes the intermediate inside its target loop, so with more than
             # one target only the first link survives. The nodes are dropped by
             # the delete_nodes steps below instead.
+            #
+            # First the pool takes over its NIC associations' NICs, which also
+            # covers counted associations the pool lists by base name
+            {
+                "operation": "link_peers_via_intermediary",
+                "params": {
+                    "intermediary_pattern": "azurerm_network_interface_backend_address_pool_association.",
+                    "source_pattern": "azurerm_lb_backend_address_pool.",
+                    "target_pattern": "azurerm_network_interface.",
+                    "remove_intermediary": False,
+                },
+            },
             {
                 "operation": "create_transitive_links",
                 "params": {
@@ -45,6 +57,15 @@ RESOURCE_HANDLER_CONFIGS = {
                     "remove_intermediate": False,
                 },
             },
+            # The LB and a VM both pointing at the VM's NIC: draw LB -> VM
+            {
+                "operation": "link_via_common_connection",
+                "params": {
+                    "source_pattern": "azurerm_lb.",
+                    "target_pattern": "_virtual_machine.",
+                    "remove_shared_connection": True,
+                },
+            },
             {
                 "operation": "delete_nodes",
                 "params": {"resource_pattern": "azurerm_lb_probe."},
@@ -61,6 +82,19 @@ RESOURCE_HANDLER_CONFIGS = {
                 "operation": "delete_nodes",
                 "params": {
                     "resource_pattern": "azurerm_network_interface_backend_address_pool_association."
+                },
+            },
+        ],
+    },
+    "azurerm_application_gateway": {
+        "description": "Pure Config-Driven: Draw an application gateway straight to the backend VMs whose NICs it points at",
+        "transformations": [
+            {
+                "operation": "link_via_common_connection",
+                "params": {
+                    "source_pattern": "azurerm_application_gateway.",
+                    "target_pattern": "_virtual_machine.",
+                    "remove_shared_connection": True,
                 },
             },
         ],

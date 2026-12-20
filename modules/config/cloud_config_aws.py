@@ -485,6 +485,9 @@ AWS_FORCED_ORIGIN = [
     # runtime names its memory, gateway, tools and tables), so the arrows
     # point at the runtime. The runtime calls them. Listed after the gateway:
     # when both are origins, the later one is reversed to point away.
+    # A gateway target before its gateway: gateway -> target keeps its
+    # direction and the function's link turns into target -> function
+    "aws_bedrockagentcore_gateway_target.",
     "aws_bedrockagentcore_gateway.",
     "aws_bedrockagentcore_agent_runtime.",
     # After the gateway and runtime, so its arrows to them keep their

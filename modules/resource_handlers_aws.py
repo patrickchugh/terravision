@@ -89,10 +89,15 @@ def handle_special_cases(tfdata: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def aws_handle_autoscaling(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Handle AWS autoscaling relationships and counts.
+    """Number an autoscaling target and its service per subnet.
 
-    Part 1: Copies subnet count metadata to autoscaling targets and their ECS services
-    Part 2: Redirects subnet→service connections to subnet→ASG
+    Copies the count of the subnet a scaled service sits in onto the
+    autoscaling target and the service, so create_multiple_resources draws
+    one copy per subnet. The config's link_via_common_connection then turns
+    subnet -> service into subnet -> target.
+
+    Why not config-driven: this writes count metadata for the numbering
+    step, and no transformer writes metadata; the link change is config.
 
     Args:
         tfdata: Terraform data dictionary
@@ -159,25 +164,6 @@ def aws_handle_autoscaling(tfdata: Dict[str, Any]) -> Dict[str, Any]:
                                 else count_value
                             )
                     break  # Found subnet for this service, move to next service
-
-    # Part 2: Connection redirection (subnet→service becomes subnet→ASG)
-    for asg in asg_resources:
-        for connection in sorted(tfdata["graphdict"].get(asg, [])):
-            # Find subnets that have this service as child
-            asg_target_parents = helpers.list_of_parents(
-                tfdata["graphdict"], connection
-            )
-            subnets_to_change = [
-                k
-                for k in asg_target_parents
-                if helpers.get_no_module_name(k).startswith("aws_subnet")
-            ]
-
-            # Redirect subnet→service to subnet→ASG
-            for subnet in subnets_to_change:
-                if asg not in tfdata["graphdict"][subnet]:
-                    tfdata["graphdict"][subnet].append(asg)
-                helpers.safe_remove_connection(tfdata, subnet, connection)
 
     return tfdata
 
@@ -678,17 +664,17 @@ _LAMBDA_ARN = re.compile(r"arn:aws[a-z-]*:lambda:[^:]+:[^:]+:function:([A-Za-z0-
 
 
 def aws_handle_agentcore_gateway_targets(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Draw an AgentCore gateway target as gateway -> target -> function.
+    """Link a gateway target to the Lambda it calls when the ARN is literal.
 
-    Pure Function: a target references both its gateway and its function, so
-    Terraform links both of them to the target and nothing links the gateway
-    to the tool it calls. Without this the diagram shows two arrows pointing
-    at each target, which reads as backwards. The function is found from the
-    graph, or by name from the target's ``lambda_arn`` when that is a literal
-    ARN rather than a reference. Targets that are not Lambdas (connectors,
-    OpenAPI, MCP servers) are drawn from their gateway. The target stays in
-    the full diagram (constitution IV); simplified mode removes it and joins
-    the gateway to the function.
+    A target that names its function with a reference already has a
+    Terraform edge to it, and AWS_FORCED_ORIGIN (the target listed before
+    the gateway) draws gateway -> target -> function. A target whose
+    ``lambda_arn`` is a literal ARN has no edge: this finds the function by
+    the name in the ARN and adds the link, in Terraform's direction.
+
+    Why not config-driven: the function is found by matching a name parsed
+    out of an attribute value against each function's ``function_name``;
+    no transformer matches resources by a parsed attribute value.
     """
     graph = tfdata["graphdict"]
     metadata = tfdata.get("original_metadata") or tfdata.get("meta_data") or {}
@@ -709,70 +695,12 @@ def aws_handle_agentcore_gateway_targets(tfdata: Dict[str, Any]) -> Dict[str, An
         linked = set(graph.get(target, [])) | {
             n for n, links in graph.items() if target in links
         }
-        gateways = sorted(
-            n for n in linked if kind(n) == "aws_bedrockagentcore_gateway"
-        )
-        functions = sorted(n for n in linked if kind(n) == "aws_lambda_function")
-        if not functions:
-            names = _LAMBDA_ARN.findall(str(metadata.get(target, "")))
-            functions = sorted(
-                {functions_by_name[n] for n in names if n in functions_by_name}
-            )
-        for gateway in gateways:
-            helpers.safe_remove_connection(tfdata, target, gateway)
-            if target not in graph[gateway]:
-                graph[gateway].append(target)
-        for function in functions:
-            helpers.safe_remove_connection(tfdata, function, target)
-            if function not in graph[target]:
-                graph[target].append(function)
-    return tfdata
-
-
-def aws_handle_lambda_event_source_mapping(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Handle Lambda event source mappings by creating direct event source → Lambda connections.
-
-    Event source mappings (aws_lambda_event_source_mapping) are configuration resources that
-    connect event sources (SQS, Kinesis, DynamoDB Streams) to Lambda functions. This handler
-    creates direct connections and removes the intermediary mapping node.
-
-    Pattern:
-        Before: event_source_mapping → sqs_queue, event_source_mapping → lambda_function
-        After: sqs_queue → lambda_function (event_source_mapping removed)
-
-    Args:
-        tfdata: Terraform data dictionary
-
-    Returns:
-        Updated tfdata with direct event source → Lambda connections
-    """
-    # Create direct connections from SQS to Lambda
-    tfdata = transformers.link_peers_via_intermediary(
-        tfdata,
-        intermediary_pattern="aws_lambda_event_source_mapping",
-        source_pattern="aws_sqs_queue",
-        target_pattern="aws_lambda_function",
-        remove_intermediary=True,
-    )
-
-    # Create direct connections from Kinesis to Lambda
-    tfdata = transformers.link_peers_via_intermediary(
-        tfdata,
-        intermediary_pattern="aws_lambda_event_source_mapping",
-        source_pattern="aws_kinesis_stream",
-        target_pattern="aws_lambda_function",
-        remove_intermediary=True,
-    )
-
-    # Create direct connections from DynamoDB to Lambda
-    tfdata = transformers.link_peers_via_intermediary(
-        tfdata,
-        intermediary_pattern="aws_lambda_event_source_mapping",
-        source_pattern="aws_dynamodb_table",
-        target_pattern="aws_lambda_function",
-        remove_intermediary=True,
-    )
-
+        if any(kind(n) == "aws_lambda_function" for n in linked):
+            continue
+        for name in _LAMBDA_ARN.findall(str(metadata.get(target, ""))):
+            function = functions_by_name.get(name)
+            if function and target not in graph[function]:
+                graph[function].append(target)
     return tfdata
 
 
