@@ -394,10 +394,12 @@ AWS_AUTO_ANNOTATIONS = [
             "follow_forced_origin": True,
         }
     },
-    # Entry points the infrastructure implies, drawn as the people or places
-    # outside AWS that use them: a user pool's users sign in, a Lambda
-    # function URL is reachable from the internet, and IAM Roles Anywhere
-    # trusts certificates held by workstations or servers outside AWS
+    # Entry points the infrastructure implies, drawn as the people outside
+    # AWS that use them, straight to the entry point as for CloudFront and
+    # Route 53 (the Internet icon stands for the internet gateway
+    # connection): users sign in to a Cognito user pool and call a Lambda
+    # function URL, and IAM Roles Anywhere trusts certificates held by
+    # workstations or servers outside AWS
     {
         "aws_cognito_user_pool.": {
             "link": ["tv_aws_users.users"],
@@ -407,7 +409,7 @@ AWS_AUTO_ANNOTATIONS = [
     },
     {
         "aws_lambda_function_url.": {
-            "link": ["tv_aws_internet.internet"],
+            "link": ["tv_aws_users.users"],
             "arrow": "reverse",
             "follow_forced_origin": True,
         }
