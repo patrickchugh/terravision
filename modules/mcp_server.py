@@ -585,8 +585,13 @@ def build_server() -> MCPServer:
         architecture themselves rather than read a static picture. Needs
         Terraform code; for a JSON graph use render_graph with format "svg".
 
-        Returns {"path", "provider"} pointing at the generated .html file, and
-        "messages" about the state file and security scan when asked for.
+        Offer statefile when the user has Terraform state (deployed values in
+        each details panel) and security for a review (Checkov or Trivy
+        findings on the diagram); the result's next_step says what to offer.
+
+        Returns {"path", "provider"} pointing at the generated .html file,
+        "messages" about the state file and security scan when asked for,
+        and "next_step".
         """
         with _tool_errors():
             return mcp_service.run_interactive_html(

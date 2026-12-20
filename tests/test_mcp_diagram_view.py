@@ -1203,7 +1203,11 @@ def test_graph_diagrams_offer_terraform_and_terraform_diagrams_do_not(outdir):
         source=REPLAY_SOURCE, outfile="tf", preview=False
     )
     assert "adding that flow" in terraform["next_step"]
-    assert "Terraform" not in terraform["next_step"]
+    # It offers the interactive page (with state and security options), not
+    # writing Terraform
+    assert "writing Terraform" not in terraform["next_step"]
+    assert "statefile" in terraform["next_step"]
+    assert "security" in terraform["next_step"]
 
 
 def test_next_step_reaches_the_model(outdir, client_call):

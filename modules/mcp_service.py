@@ -623,12 +623,21 @@ _CARRY_ANNOTATIONS = (
 
 # Offered after a diagram drawn from Terraform: the plan has just worked, so
 # the interactive page, which needs one, can be made from the same source.
+_EXTRAS_OFFER = (
+    "it can also show each resource's deployed values if the user has a "
+    "Terraform state file (pass its path as statefile, for example the output "
+    "of `terraform show -json` saved to a file; never open or paste the state "
+    "yourself, as it can hold secrets, which TerraVision redacts on the page), "
+    "and mark security findings on the diagram if Checkov or Trivy is "
+    "installed (security 'auto')"
+)
+
 _INTERACTIVE_OFFER = (
     "an interactive version to open in a browser, where every resource can be "
-    "clicked to see its settings and searched (on a yes, call "
-    "generate_interactive_html with the same source, which runs terraform plan "
-    "again and takes about as long as this diagram did, then open the page "
-    "with open_diagram_file)"
+    "clicked to see its settings and searched; " + _EXTRAS_OFFER + " (on a "
+    "yes, call generate_interactive_html with the same source and the options "
+    "the user chose, which runs terraform plan again and takes about as long "
+    "as this diagram did, then open the page with open_diagram_file)"
 )
 
 
@@ -995,7 +1004,34 @@ def run_interactive_html(
         result: Dict[str, Any] = {"path": str(produced), "provider": provider}
         if messages:
             result["messages"] = messages
+        step = _interactive_next_step(bool(statefile), bool(security))
+        if step:
+            result["next_step"] = step
         return result
+
+
+def _interactive_next_step(has_state: bool, has_security: bool) -> Optional[str]:
+    """What to offer after an interactive page: the options not yet used."""
+    offers = []
+    if not has_state:
+        offers.append(
+            "deployed values from a Terraform state file, if the user has one "
+            "(statefile: its path, for example `terraform show -json` saved to a "
+            "file; never open or paste the state yourself, as it can hold "
+            "secrets, which TerraVision redacts on the page)"
+        )
+    if not has_security:
+        offers.append(
+            "security findings marked on the diagram, if Checkov or Trivy is "
+            "installed (security 'auto')"
+        )
+    if not offers:
+        return None
+    return (
+        "Open the page with open_diagram_file. Then end your reply with one line "
+        "offering to make it again with " + " or ".join(offers) + ". Do not "
+        "before the user says yes."
+    )
 
 
 def run_render_graph(
