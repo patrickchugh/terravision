@@ -172,7 +172,7 @@ def _check_instance_for_multi_refs(
         count = _count_references(attr_value, pattern["resource_pattern"], graphdict)
         if count <= 1:
             continue
-        if subnet_refs is not None and "aws_subnet" in pattern["resource_pattern"]:
+        if subnet_refs is not None and pattern.get("link_referenced_instances"):
             text = str(attr_value)
             found = set(re.findall(pattern["resource_pattern"], text))
             if pattern["resource_pattern"].startswith(r"\$\{"):

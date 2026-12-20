@@ -413,7 +413,8 @@ RESOURCE_HANDLER_CONFIGS = {
     # Keyed on any AgentCore type: handlers run for types in the plan, and
     # the AgentCore Identity node is often implied (AWS_AUTO_ANNOTATIONS)
     "aws_bedrockagentcore_": {
-        "description": "Pure Config-Driven: Link AgentCore Identity to the user pool a runtime's or gateway's JWT authorizer validates tokens against",
+        "description": "Hybrid: Link AgentCore Identity to the user pool a runtime's or gateway's JWT authorizer validates tokens against, and mark MCP and A2A parts",
+        "additional_handler_function": "aws_handle_agentcore_labels",
         "transformations": [
             {
                 # The authorizer makes the pool point at its runtime or

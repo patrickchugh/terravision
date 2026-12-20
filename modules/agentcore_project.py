@@ -28,7 +28,8 @@ linked to the Terraform resources they use:
   targets not yet on a gateway.
 
 Gateways and runtimes that speak MCP or A2A say so in their label, whether
-they come from agentcore.json or Terraform (enrich_agentcore).
+they come from agentcore.json or Terraform (enrich_agentcore, run as the
+aws_bedrockagentcore_ handler).
 
 Links are written in Terraform's direction (what is used -> its user), so
 the rest of the pipeline treats them like links from the plan: the runtime
@@ -317,14 +318,14 @@ def inject_agentcore_project(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Add the agent layer from agentcore.json, if the source has one."""
     path = find_project(tfdata.get("codepath"))
     if path is None:
-        return enrich_agentcore(tfdata)
+        return tfdata
     try:
         project = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as err:
         click.echo(click.style(f"\n  WARNING: cannot read {path}: {err}", fg="yellow"))
-        return enrich_agentcore(tfdata)
+        return tfdata
     if not isinstance(project, dict):
-        return enrich_agentcore(tfdata)
+        return tfdata
     # Schema paths in the file are relative to the project folder, the one
     # holding agentcore/
     project_dir = path.parent.parent if path.parent.name == "agentcore" else path.parent
@@ -664,7 +665,7 @@ def inject_agentcore_project(tfdata: Dict[str, Any]) -> Dict[str, Any]:
         )
         for node in added:
             click.echo(f"   {node}")
-    return enrich_agentcore(tfdata)
+    return tfdata
 
 
 def enrich_agentcore(tfdata: Dict[str, Any]) -> Dict[str, Any]:

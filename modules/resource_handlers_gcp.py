@@ -135,6 +135,11 @@ def gcp_link_igms_to_subnet_zones(tfdata: Dict[str, Any]) -> Dict[str, Any]:
 
     Returns:
         Updated tfdata with IGMs linked to subnet zones and populated with synthetic VMs
+
+    Why not config-driven: each IGM is placed in a zone box per subnet found by
+    following its instance template to the subnet, and target_size synthetic
+    instances are created under it; no transformer follows a two-step reference
+    or creates nodes from a size attribute.
     """
     # Deduplication: Mark handler as already run to prevent duplicate processing
     # Since this handler processes ALL IGMs at once, it should only run once total
