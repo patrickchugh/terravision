@@ -19,6 +19,8 @@ update:
     cidr_block: 10.40.65.0/24
   aws_bedrockagentcore_agent_runtime.supervisor:
     label: AgentCore Runtime Supervisor
+  aws_bedrockagentcore_workload_identity.supervisor:
+    label: AgentCore Identity Inbound Auth
   aws_bedrockagentcore_agent_runtime.research:
     label: Research Agent (A2A)
   aws_bedrockagentcore_code_interpreter.analysis:
@@ -44,6 +46,8 @@ update:
   tv_aws_internet.market_data:
     label: Market data API
 connect:
+  aws_bedrockagentcore_workload_identity.supervisor:
+  - aws_cognito_user_pool.workforce: Validates JWT
   aws_bedrockagentcore_agent_runtime.supervisor:
   - aws_bedrockagentcore_agent_runtime.research~1: A2A
   - aws_bedrockagentcore_gateway.enterprise: MCP
@@ -55,8 +59,12 @@ flows:
     steps:
     - resource: tv_aws_users.employees -> aws_cognito_user_pool.workforce
       detail: The employee signs in with the workforce user pool
-    - resource: tv_aws_users.employees -> aws_bedrockagentcore_agent_runtime.supervisor
-      detail: and asks the supervisor agent a question
+    - resource: tv_aws_users.employees -> aws_bedrockagentcore_workload_identity.supervisor
+      detail: and asks the supervisor agent a question, sending the token
+    - resource: aws_bedrockagentcore_workload_identity.supervisor -> aws_cognito_user_pool.workforce
+      detail: AgentCore Identity validates the token against the user pool's signing keys
+    - resource: aws_bedrockagentcore_workload_identity.supervisor -> aws_bedrockagentcore_agent_runtime.supervisor
+      detail: and passes the question to the supervisor with the employee's identity
     - resource: aws_bedrockagentcore_agent_runtime.supervisor -> aws_bedrockagentcore_memory.sessions
       detail: The supervisor loads the session from memory
     - resource: aws_bedrockagentcore_agent_runtime.supervisor -> aws_bedrockagentcore_agent_runtime.research~1

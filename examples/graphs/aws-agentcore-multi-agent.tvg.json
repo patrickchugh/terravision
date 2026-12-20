@@ -1,9 +1,10 @@
 {
   "tv_aws_users.employees": [
     "aws_cognito_user_pool.workforce",
-    "aws_bedrockagentcore_agent_runtime.supervisor"
+    "aws_bedrockagentcore_workload_identity.supervisor"
   ],
   "aws_group.bedrock_agentcore": [
+    "aws_bedrockagentcore_workload_identity.supervisor",
     "aws_bedrockagentcore_agent_runtime.supervisor",
     "aws_bedrockagentcore_memory.sessions",
     "aws_bedrockagentcore_browser.builtin",
@@ -14,8 +15,11 @@
     "tv_aws_agentcore_tool.knowledge_bases",
     "aws_bedrockagentcore_oauth2_credential_provider.docs"
   ],
-  "aws_bedrockagentcore_agent_runtime.supervisor": [
+  "aws_bedrockagentcore_workload_identity.supervisor": [
     "aws_cognito_user_pool.workforce",
+    "aws_bedrockagentcore_agent_runtime.supervisor"
+  ],
+  "aws_bedrockagentcore_agent_runtime.supervisor": [
     "tv_aws_bedrock_model.claude",
     "aws_bedrockagentcore_memory.sessions",
     "aws_bedrockagentcore_browser.builtin",
@@ -65,8 +69,12 @@
     "aws_subnet.private~2",
     "aws_subnet.data~2"
   ],
-  "aws_subnet.public~1": ["aws_nat_gateway.egress~1"],
-  "aws_subnet.public~2": ["aws_nat_gateway.egress~2"],
+  "aws_subnet.public~1": [
+    "aws_nat_gateway.egress~1"
+  ],
+  "aws_subnet.public~2": [
+    "aws_nat_gateway.egress~2"
+  ],
   "aws_subnet.private~1": [
     "aws_bedrockagentcore_agent_runtime.research~1",
     "aws_bedrockagentcore_code_interpreter.analysis~1"
@@ -75,8 +83,12 @@
     "aws_bedrockagentcore_agent_runtime.research~2",
     "aws_bedrockagentcore_code_interpreter.analysis~2"
   ],
-  "aws_subnet.data~1": ["tv_aws_rds_aurora_postgres.warehouse~1"],
-  "aws_subnet.data~2": ["tv_aws_rds_aurora_postgres.warehouse~2"],
+  "aws_subnet.data~1": [
+    "tv_aws_rds_aurora_postgres.warehouse~1"
+  ],
+  "aws_subnet.data~2": [
+    "tv_aws_rds_aurora_postgres.warehouse~2"
+  ],
   "aws_bedrockagentcore_agent_runtime.research~1": [
     "aws_bedrockagentcore_code_interpreter.analysis~1",
     "tv_aws_rds_aurora_postgres.warehouse~1",
@@ -89,9 +101,15 @@
     "aws_nat_gateway.egress~2",
     "tv_aws_bedrock_model.claude"
   ],
-  "aws_nat_gateway.egress~1": ["aws_internet_gateway.igw"],
-  "aws_nat_gateway.egress~2": ["aws_internet_gateway.igw"],
-  "aws_internet_gateway.igw": ["tv_aws_internet.market_data"],
+  "aws_nat_gateway.egress~1": [
+    "aws_internet_gateway.igw"
+  ],
+  "aws_nat_gateway.egress~2": [
+    "aws_internet_gateway.igw"
+  ],
+  "aws_internet_gateway.igw": [
+    "tv_aws_internet.market_data"
+  ],
   "aws_group.shared_services": [
     "aws_cloudwatch_log_group.agent_traces",
     "aws_secretsmanager_secret.warehouse"

@@ -147,7 +147,7 @@
     "name": "aws-agentcore-multi-agent",
     "provider": "aws",
     "title": "Amazon Bedrock AgentCore multi-agent system with VPC research agents, an MCP gateway and built-in tools",
-    "description": "Amazon Bedrock AgentCore multi-agent system: a supervisor runtime with memory and the built-in browser hands work over A2A to research agents running in a VPC across two AZs with VPC code interpreters, an Aurora PostgreSQL warehouse and NAT egress to a market data API; an MCP gateway with targets for an outside MCP server (OAuth credential), an inventory REST API with Lambda and DynamoDB, and the built-in knowledge base connector"
+    "description": "Amazon Bedrock AgentCore multi-agent system: Cognito sign-in checked by AgentCore Identity, a supervisor runtime with memory and the built-in browser hands work over A2A to research agents running in a VPC across two AZs with VPC code interpreters, an Aurora PostgreSQL warehouse and NAT egress to a market data API; an MCP gateway with targets for an outside MCP server (OAuth credential), an inventory REST API with Lambda and DynamoDB, and the built-in knowledge base connector"
   },
   {
     "name": "azure-hub-spoke",
