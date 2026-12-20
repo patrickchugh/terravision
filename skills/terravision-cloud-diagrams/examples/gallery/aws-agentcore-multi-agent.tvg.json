@@ -1,0 +1,133 @@
+{
+  "tv_aws_users.employees": [
+    "aws_cognito_user_pool.workforce",
+    "aws_bedrockagentcore_workload_identity.this"
+  ],
+  "aws_group.bedrock_agentcore": [
+    "aws_bedrockagentcore_workload_identity.this",
+    "aws_bedrockagentcore_agent_runtime.supervisor",
+    "aws_bedrockagentcore_memory.sessions",
+    "aws_bedrockagentcore_browser.builtin",
+    "aws_bedrockagentcore_gateway.enterprise",
+    "aws_bedrockagentcore_gateway_target.docs",
+    "aws_bedrockagentcore_gateway_target.inventory",
+    "aws_bedrockagentcore_gateway_target.policies",
+    "tv_aws_agentcore_tool.knowledge_bases",
+    "aws_bedrockagentcore_oauth2_credential_provider.docs"
+  ],
+  "aws_bedrockagentcore_workload_identity.this": [
+    "aws_cognito_user_pool.workforce",
+    "aws_bedrockagentcore_agent_runtime.supervisor",
+    "aws_bedrockagentcore_gateway.enterprise"
+  ],
+  "aws_bedrockagentcore_agent_runtime.supervisor": [
+    "tv_aws_bedrock_model.claude",
+    "aws_bedrockagentcore_memory.sessions",
+    "aws_bedrockagentcore_browser.builtin",
+    "aws_bedrockagentcore_gateway.enterprise",
+    "aws_bedrockagentcore_agent_runtime.research~1",
+    "aws_bedrockagentcore_agent_runtime.research~2"
+  ],
+  "aws_bedrockagentcore_gateway.enterprise": [
+    "aws_bedrockagentcore_gateway_target.docs",
+    "aws_bedrockagentcore_gateway_target.inventory",
+    "aws_bedrockagentcore_gateway_target.policies"
+  ],
+  "aws_bedrockagentcore_gateway_target.docs": [
+    "aws_bedrockagentcore_oauth2_credential_provider.docs",
+    "tv_aws_server.docs_mcp"
+  ],
+  "aws_bedrockagentcore_gateway_target.inventory": [
+    "aws_api_gateway_rest_api.inventory"
+  ],
+  "aws_api_gateway_rest_api.inventory": [
+    "aws_lambda_function.inventory"
+  ],
+  "aws_lambda_function.inventory": [
+    "aws_dynamodb_table.inventory"
+  ],
+  "aws_bedrockagentcore_gateway_target.policies": [
+    "tv_aws_agentcore_tool.knowledge_bases"
+  ],
+  "tv_aws_agentcore_tool.knowledge_bases": [
+    "aws_bedrockagent_knowledge_base.hr_policies"
+  ],
+  "aws_s3_bucket.hr_policies": [
+    "aws_bedrockagent_knowledge_base.hr_policies"
+  ],
+  "aws_vpc.agents": [
+    "tv_aws_az.us_east_1a",
+    "tv_aws_az.us_east_1b",
+    "aws_internet_gateway.igw"
+  ],
+  "tv_aws_az.us_east_1a": [
+    "aws_subnet.public~1",
+    "aws_subnet.private~1",
+    "aws_subnet.data~1"
+  ],
+  "tv_aws_az.us_east_1b": [
+    "aws_subnet.public~2",
+    "aws_subnet.private~2",
+    "aws_subnet.data~2"
+  ],
+  "aws_subnet.public~1": [
+    "aws_nat_gateway.egress~1"
+  ],
+  "aws_subnet.public~2": [
+    "aws_nat_gateway.egress~2"
+  ],
+  "aws_subnet.private~1": [
+    "aws_bedrockagentcore_agent_runtime.research~1",
+    "aws_bedrockagentcore_code_interpreter.analysis~1"
+  ],
+  "aws_subnet.private~2": [
+    "aws_bedrockagentcore_agent_runtime.research~2",
+    "aws_bedrockagentcore_code_interpreter.analysis~2"
+  ],
+  "aws_subnet.data~1": [
+    "tv_aws_rds_aurora_postgres.warehouse~1"
+  ],
+  "aws_subnet.data~2": [
+    "tv_aws_rds_aurora_postgres.warehouse~2"
+  ],
+  "aws_bedrockagentcore_agent_runtime.research~1": [
+    "aws_bedrockagentcore_code_interpreter.analysis~1",
+    "tv_aws_rds_aurora_postgres.warehouse~1",
+    "aws_nat_gateway.egress~1",
+    "tv_aws_bedrock_model.claude"
+  ],
+  "aws_bedrockagentcore_agent_runtime.research~2": [
+    "aws_bedrockagentcore_code_interpreter.analysis~2",
+    "tv_aws_rds_aurora_postgres.warehouse~2",
+    "aws_nat_gateway.egress~2",
+    "tv_aws_bedrock_model.claude"
+  ],
+  "aws_nat_gateway.egress~1": [
+    "aws_internet_gateway.igw"
+  ],
+  "aws_nat_gateway.egress~2": [
+    "aws_internet_gateway.igw"
+  ],
+  "aws_internet_gateway.igw": [
+    "tv_aws_internet.market_data"
+  ],
+  "aws_group.shared_services": [
+    "aws_cloudwatch_log_group.agent_traces",
+    "aws_secretsmanager_secret.warehouse"
+  ],
+  "aws_cognito_user_pool.workforce": [],
+  "tv_aws_bedrock_model.claude": [],
+  "aws_bedrockagentcore_memory.sessions": [],
+  "aws_bedrockagentcore_browser.builtin": [],
+  "aws_bedrockagentcore_oauth2_credential_provider.docs": [],
+  "tv_aws_server.docs_mcp": [],
+  "aws_dynamodb_table.inventory": [],
+  "aws_bedrockagent_knowledge_base.hr_policies": [],
+  "aws_bedrockagentcore_code_interpreter.analysis~1": [],
+  "aws_bedrockagentcore_code_interpreter.analysis~2": [],
+  "tv_aws_rds_aurora_postgres.warehouse~1": [],
+  "tv_aws_rds_aurora_postgres.warehouse~2": [],
+  "tv_aws_internet.market_data": [],
+  "aws_cloudwatch_log_group.agent_traces": [],
+  "aws_secretsmanager_secret.warehouse": []
+}

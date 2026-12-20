@@ -1,0 +1,74 @@
+# Title, labels and flow steps for the gallery diagram. Use with:
+#   terravision draw --source aws-agentcore-agent.tvg.json --annotate aws-agentcore-agent.annotations.yml
+format: '0.3'
+title: Amazon Bedrock AgentCore customer support agent with gateway tools, memory and a knowledge base
+update:
+  aws_bedrockagentcore_agent_runtime.assistant:
+    label: AgentCore Runtime Assistant
+  aws_bedrockagentcore_gateway.tools:
+    label: AgentCore Gateway Tools (MCP)
+  aws_bedrockagentcore_code_interpreter.builtin:
+    label: Code Interpreter (built-in)
+  tv_aws_agentcore_tool.web_search:
+    label: Web Search (built-in)
+  tv_aws_bedrock_model.claude:
+    label: Amazon Bedrock Claude
+  tv_aws_server.crm_api:
+    label: CRM API
+  aws_bedrockagentcore_gateway_target.web_search:
+    label: Gateway Target Web Search
+  aws_bedrockagentcore_gateway_target.orders:
+    label: Gateway Target Orders
+  aws_bedrockagentcore_gateway_target.crm:
+    label: Gateway Target CRM
+  aws_bedrockagentcore_evaluator.helpfulness:
+    label: Evaluator Helpfulness
+  aws_bedrockagentcore_online_evaluation_config.live:
+    label: Online Evaluation Live
+  aws_bedrockagentcore_api_key_credential_provider.crm:
+    label: API Key Credential CRM
+connect:
+  aws_bedrockagentcore_workload_identity.this:
+  - aws_cognito_user_pool.customers: Validates JWT
+  aws_bedrockagentcore_agent_runtime.assistant:
+  - tv_aws_bedrock_model.claude: InvokeModel
+  - aws_bedrockagentcore_gateway.tools: MCP
+  aws_lambda_function.orders:
+  - aws_dynamodb_table.orders: Reads orders
+flows:
+  1_conversation:
+    description: A customer asks the agent about an order
+    steps:
+    - resource: tv_aws_users.customers -> aws_cognito_user_pool.customers
+      detail: The customer signs in with Amazon Cognito and gets a token
+    - resource: tv_aws_users.customers -> aws_bedrockagentcore_workload_identity.this
+      detail: and sends a message with the token to the agent's endpoint
+    - resource: aws_bedrockagentcore_workload_identity.this -> aws_cognito_user_pool.customers
+      detail: AgentCore Identity validates the token against the user pool's signing keys
+    - resource: aws_bedrockagentcore_workload_identity.this -> aws_bedrockagentcore_agent_runtime.assistant
+      detail: and passes the request to the runtime with the customer's identity
+    - resource: aws_bedrockagentcore_agent_runtime.assistant -> aws_bedrockagentcore_memory.conversations
+      detail: The agent loads the conversation and what it remembers about the customer
+    - resource: aws_bedrockagentcore_agent_runtime.assistant -> tv_aws_bedrock_model.claude
+      detail: The model decides it needs the order status
+    - resource: aws_bedrockagentcore_agent_runtime.assistant -> aws_bedrockagentcore_gateway.tools
+      detail: The agent calls the orders tool through the MCP gateway
+    - resource: aws_bedrockagentcore_gateway.tools -> aws_bedrockagentcore_policy_engine.guardrails
+      detail: The policy engine allows the call
+    - resource: aws_bedrockagentcore_gateway_target.orders -> aws_lambda_function.orders
+      detail: and the gateway invokes the orders Lambda
+    - resource: aws_lambda_function.orders -> aws_dynamodb_table.orders
+      detail: which reads the order from DynamoDB
+  2_knowledge_and_quality:
+    description: Answers from product documents, checked for quality
+    steps:
+    - resource: aws_s3_bucket.product_docs -> aws_bedrockagent_knowledge_base.product_docs
+      detail: Product documents in S3 are indexed into the knowledge base
+    - resource: aws_bedrockagent_knowledge_base.product_docs -> aws_s3vectors_index.product_docs
+      detail: with their embeddings stored in S3 Vectors
+    - resource: aws_bedrockagentcore_agent_runtime.assistant -> aws_bedrockagent_knowledge_base.product_docs
+      detail: The agent retrieves passages to ground its answer
+    - resource: aws_bedrockagentcore_evaluator.helpfulness -> tv_aws_bedrock_model.claude
+      detail: An LLM judge on Bedrock scores answers for helpfulness
+    - resource: aws_bedrockagentcore_evaluator.helpfulness -> aws_bedrockagentcore_online_evaluation_config.live
+      detail: on a sample of live sessions, with scores kept beside the traces in CloudWatch
