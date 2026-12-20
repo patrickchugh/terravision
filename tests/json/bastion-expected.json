@@ -13,7 +13,9 @@
   ],
   "aws_eip.elastic_ip": [
     "aws_internet_gateway.igw",
-    "module.private-vpc.aws_nat_gateway.nat_gw"
+    "module.private-vpc.aws_nat_gateway.nat_gw~1",
+    "module.private-vpc.aws_nat_gateway.nat_gw~2",
+    "module.private-vpc.aws_nat_gateway.nat_gw~3"
   ],
   "aws_group.iam_roles": [
     "module.ec2-instance.aws_iam_role.ec2_iam_role"
@@ -52,7 +54,7 @@
     "module.private-vpc.aws_route.private_nat_gateway"
   ],
   "module.private-vpc.aws_route.private_nat_gateway": [
-    "module.private-vpc.aws_nat_gateway.nat_gw",
+    "module.private-vpc.aws_nat_gateway.nat_gw~1",
     "module.private-vpc.aws_route_table.vpc_private_rt"
   ],
   "module.private-vpc.aws_route.public_internet_gateway": [

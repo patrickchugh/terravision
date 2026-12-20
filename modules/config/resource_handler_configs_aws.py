@@ -158,8 +158,20 @@ RESOURCE_HANDLER_CONFIGS = {
         ],
     },
     "aws_subnet": {
-        "description": "Pure Config-Driven: Create availability zone nodes and link to subnets, reading each subnet's zone from the plan",
+        "description": "Pure Config-Driven: Give each subnet its own copy of a shared NAT gateway, then create availability zone nodes and link to subnets, reading each subnet's zone from the plan",
         "transformations": [
+            # A NAT gateway shared by several subnets gets a copy in each,
+            # since a node is drawn in one box only; every other link to it
+            # (its Elastic IP, routes) moves to the copies too. Under
+            # aws_subnet, not an aws_nat_gateway key: an exact-type key would
+            # also stop count-numbering for NAT gateways (SPECIAL_RESOURCES).
+            {
+                "operation": "expand_shared_children",
+                "params": {
+                    "parent_pattern": "aws_subnet.",
+                    "child_pattern": "aws_nat_gateway.",
+                },
+            },
             # Insert AZ nodes between VPC and subnet (VPC→subnet becomes VPC→AZ→subnet)
             # This transformer handles both unlinking and relinking in one operation
             {
@@ -277,12 +289,6 @@ RESOURCE_HANDLER_CONFIGS = {
                 },
             },
         ],
-    },
-    "aws_wafv2_web_acl": {
-        "description": "Pure Function: Link WAF Web ACLs to protected resources via association parsing",
-        # Problem: WAF association doesn't create Terraform dependencies
-        # Solution: Parse aws_wafv2_web_acl_association to create WAF → ALB/CloudFront connections
-        "additional_handler_function": "aws_handle_waf_associations",
     },
     "aws_sagemaker_endpoint": {
         "description": "Pure Config-Driven: Delete endpoint_configuration (consolidation via AWS_CONSOLIDATED_NODES)",

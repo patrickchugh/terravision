@@ -51,7 +51,8 @@
     "aws_route_table.public"
   ],
   "aws_wafv2_web_acl.waf": [
-    "aws_lb.elb"
+    "aws_alb.elb~1",
+    "aws_alb.elb~2"
   ],
   "tv_aws_internet.internet": []
 }

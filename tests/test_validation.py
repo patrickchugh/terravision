@@ -180,3 +180,28 @@ def test_validation_allows_single_parent() -> None:
 
     assert is_valid, f"Should allow single parent, but got errors: {errors}"
     assert len(errors) == 0
+
+
+def test_no_link_points_at_a_renamed_node():
+    """A node given numbered copies (nat~1, nat~2) is gone under its old
+    name: a link still naming it is silently not drawn. Found in the 0.60
+    audit, where the Elastic IP and route links to a split NAT gateway were
+    saved this way in bastion-expected.json."""
+    import glob
+    import json
+
+    stale = []
+    for path in sorted(glob.glob("tests/json/*expected*.json")):
+        with open(path) as f:
+            graph = json.load(f)
+        if not isinstance(graph, dict):
+            continue
+        renamed = {k.split("~")[0] for k in graph if "~" in k}
+        stale += [
+            (path, node, target)
+            for node, links in graph.items()
+            if isinstance(links, list)
+            for target in links
+            if target not in graph and target in renamed
+        ]
+    assert not stale, stale

@@ -1532,8 +1532,6 @@ def match_resources(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     _spread_copies_over_keyed_subnets(tfdata["graphdict"])
     # Link EC2 instances to IAM roles
     tfdata["graphdict"] = link_ec2_to_iam_roles(tfdata["graphdict"])
-    # Split NAT gateways per subnet
-    tfdata["graphdict"] = split_nat_gateways(tfdata["graphdict"])
     # Place managed resources into matching subnets via subnet_id metadata
     place_resources_in_subnets(tfdata)
     # Gateway VPC endpoints belong to a VPC, not a subnet
@@ -1664,7 +1662,7 @@ def place_regional_nat_gateways(tfdata: Dict[str, Any]) -> None:
     """Place regional (multi-AZ) NAT gateways into public subnets per AZ.
 
     Classic NAT gateways declare a single ``subnet_id`` and are handled by
-    ``split_nat_gateways``. The regional variant
+    the aws_subnet expand_shared_children config. The regional variant
     (``availability_mode = "regional"``) has ``subnet_id = null`` and lists
     per-AZ ENIs under ``regional_nat_gateway_address``. We create one
     numbered NAT instance per AZ entry and drop each into a public subnet
@@ -2063,7 +2061,9 @@ def place_databases(tfdata: Dict[str, Any]) -> Dict[str, Any]:
                 tfdata, db, remove_from_connections=False, delete_meta_data=False
             )
         else:
-            for vpc in transformers._vpcs_above_subnet(tfdata, group_subnets[0]):
+            for vpc in transformers._boxes_above(
+                tfdata, group_subnets[0], "aws_vpc", "aws_az"
+            ):
                 if db not in graphdict[vpc]:
                     graphdict[vpc].append(db)
     return tfdata
@@ -2497,59 +2497,6 @@ def link_ec2_to_iam_roles(terraform_data: Dict[str, List[str]]) -> Dict[str, Lis
     return result
 
 
-def split_nat_gateways(terraform_data: Dict[str, List[str]]) -> Dict[str, List[str]]:
-    """Split NAT gateways into numbered instances per subnet.
-
-    Args:
-        terraform_data: Resource graph dictionary
-
-    Returns:
-        Updated graph with numbered NAT gateways
-    """
-    result = dict(terraform_data)
-    suffix_pattern = r"~(\d+)$"
-
-    # Find unnumbered NAT gateways
-    nat_gateways = sorted(
-        [k for k in terraform_data.keys() if "aws_nat_gateway" in k and "~" not in k]
-    )
-
-    for nat_gw in nat_gateways:
-        # Find public subnets that reference this NAT gateway
-        subnet_suffixes = set()
-        for resource, deps in sorted(terraform_data.items()):
-            if "public_subnets" in resource and "~" in resource:
-                match = re.search(suffix_pattern, resource)
-                if match and nat_gw in deps:
-                    subnet_suffixes.add(match.group(1))
-
-        # Create numbered NAT gateways
-        for suffix in sorted(subnet_suffixes):
-            nat_gw_numbered = f"{nat_gw}~{suffix}"
-            result[nat_gw_numbered] = list(terraform_data[nat_gw])
-
-        # Remove original NAT gateway if we created numbered ones
-        if subnet_suffixes:
-            del result[nat_gw]
-
-    # Update subnet references to use numbered NAT gateways
-    for resource in sorted(result.keys()):
-        deps = result[resource]
-        if "public_subnets" in resource and "~" in resource:
-            match = re.search(suffix_pattern, resource)
-            if match:
-                suffix = match.group(1)
-                new_deps = []
-                for dep in deps:
-                    if "aws_nat_gateway" in dep and "~" not in dep:
-                        new_deps.append(f"{dep}~{suffix}")
-                    else:
-                        new_deps.append(dep)
-                result[resource] = new_deps
-
-    return result
-
-
 def link_sqs_queue_policy(terraform_data: Dict[str, List[str]]) -> Dict[str, List[str]]:
     """Link SQS queues to resources via queue policies.
 
@@ -2574,7 +2521,9 @@ def link_sqs_queue_policy(terraform_data: Dict[str, List[str]]) -> Dict[str, Lis
         for dep in deps:
             if "aws_sqs_queue_policy." in dep and dep in policy_to_queue:
                 sqs_queue = policy_to_queue[dep]
-                if sqs_queue not in result[resource]:
+                # The queue itself points at its policy: linking it to
+                # itself drew an arrow from the queue back into the queue
+                if sqs_queue != resource and sqs_queue not in result[resource]:
                     result[resource].append(sqs_queue)
     return result
 
@@ -2656,128 +2605,6 @@ def match_sg_to_subnets(terraform_data: Dict[str, List[str]]) -> Dict[str, List[
                         result[subnet].append(sg_with_suffix)
 
     return result
-
-
-def aws_handle_waf_associations(tfdata: dict) -> dict:
-    """Handle WAF WebACL associations to protected resources.
-
-    Parses aws_wafv2_web_acl_association (and aws_waf_web_acl_association for Classic WAF)
-    to create connections from WAF WebACLs to protected resources (ALB, CloudFront, API Gateway).
-
-    The association resource references:
-    - web_acl_arn: Terraform reference to WAF WebACL (e.g., "${aws_wafv2_web_acl.alb.arn}")
-    - resource_arn: Terraform reference to protected resource (e.g., "${aws_lb.main.arn}")
-
-    Note: ARNs are computed values (show as "true" in meta_data), so we parse from all_resource.
-
-    Args:
-        tfdata: TerraVision data structure containing graphdict, all_resource, meta_data
-
-    Returns:
-        Updated tfdata with WAF → protected resource connections
-
-    Constitutional Compliance:
-    - CO-005.1: Handler justified - association doesn't create Terraform dependencies
-    - Baseline validation showed WAF → ALB connection missing despite association existing
-    """
-    import re
-    from modules.helpers import append_dictlist
-
-    graphdict = tfdata.get("graphdict", {})
-    all_resource = tfdata.get("all_resource", {})
-
-    # Iterate through all Terraform files to find WAF associations
-    for _tf_file, resources in all_resource.items():
-        if not isinstance(resources, list):
-            continue
-
-        for resource_block in resources:
-            # Check if this is a WAF association resource
-            if "aws_wafv2_web_acl_association" in resource_block:
-                association_data = resource_block["aws_wafv2_web_acl_association"]
-            elif "aws_waf_web_acl_association" in resource_block:
-                association_data = resource_block["aws_waf_web_acl_association"]
-            else:
-                continue
-
-            # Process each association instance
-            for _instance_name, instance_data in association_data.items():
-                web_acl_arn_ref = instance_data.get("web_acl_arn", "")
-                resource_arn_ref = instance_data.get("resource_arn", "")
-
-                if not web_acl_arn_ref or not resource_arn_ref:
-                    continue
-
-                # Extract resource references from Terraform interpolations
-                # Format: "${aws_wafv2_web_acl.alb.arn}" or "${aws_lb.main.arn}"
-                waf_match = re.search(
-                    r"\$\{(aws_wafv2_web_acl\.\w+|aws_waf_web_acl\.\w+)",
-                    web_acl_arn_ref,
-                )
-                resource_match = re.search(
-                    r"\$\{(aws_lb\.\w+|aws_cloudfront_distribution\.\w+|aws_api_gateway_rest_api\.\w+)",
-                    resource_arn_ref,
-                )
-
-                if not waf_match or not resource_match:
-                    continue
-
-                # Note: waf_ref would be "aws_wafv2_web_acl.alb", but we search for consolidated node instead
-                protected_ref = resource_match.group(1)  # e.g., "aws_lb.main"
-
-                # Find the consolidated WAF resource in graphdict
-                # WAF consolidation creates "aws_wafv2_web_acl.waf" or "aws_waf_web_acl.waf"
-                waf_resource = None
-                for key in graphdict.keys():
-                    if "aws_wafv2_web_acl.waf" in key or "aws_waf_web_acl.waf" in key:
-                        waf_resource = key
-                        break
-
-                # Find the protected resource in graphdict
-                # Note: ALB is consolidated to "aws_lb.elb" (service node)
-                # We connect to the consolidation node, NOT numbered instances
-                protected_resource = None
-                for key in graphdict.keys():
-                    if "aws_lb" in protected_ref:
-                        # Look for LB consolidation node (aws_lb.elb) WITHOUT numbered suffix
-                        if key == "aws_lb.elb":
-                            protected_resource = key
-                            break
-                    elif "aws_cloudfront_distribution" in protected_ref:
-                        if "aws_cloudfront_distribution" in key and "~" not in key:
-                            protected_resource = key
-                            break
-                    elif "aws_api_gateway_rest_api" in protected_ref:
-                        # API Gateway consolidates to aws_api_gateway_integration.gateway
-                        if (
-                            "aws_api_gateway" in key
-                            and "gateway" in key
-                            and "~" not in key
-                        ):
-                            protected_resource = key
-                            break
-
-                # Create WAF → protected resource connection
-                if waf_resource and protected_resource:
-                    # Get existing connections for WAF
-                    waf_connections = graphdict.get(waf_resource, [])
-                    # Append protected resource if not already connected
-                    waf_connections = append_dictlist(
-                        waf_connections, protected_resource
-                    )
-                    # Update graphdict
-                    graphdict[waf_resource] = waf_connections
-
-                    # IMPORTANT: Remove any reverse connections (protected resource → WAF)
-                    # These come from Terraform dependencies but should not be in the graph
-                    # We only want WAF → protected resource (WAF protects resources)
-                    for key in list(graphdict.keys()):
-                        if waf_resource in graphdict.get(key, []):
-                            if waf_resource in graphdict[key]:
-                                graphdict[key].remove(waf_resource)
-
-    tfdata["graphdict"] = graphdict
-    return tfdata
 
 
 def _aws_provider_regions(tfdata: Dict[str, Any]) -> Tuple[Dict[str, str], str]:

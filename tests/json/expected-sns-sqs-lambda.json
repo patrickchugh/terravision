@@ -31,12 +31,10 @@
     "aws_sqs_queue_policy.order_processing_policy"
   ],
   "aws_sqs_queue.notifications": [
-    "aws_sqs_queue.notifications",
     "aws_sqs_queue_policy.notifications_policy"
   ],
   "aws_sqs_queue.order_processing": [
     "aws_lambda_function.order_processor",
-    "aws_sqs_queue.order_processing",
     "aws_sqs_queue_policy.order_processing_policy"
   ],
   "aws_sqs_queue_policy.notifications_policy": [
