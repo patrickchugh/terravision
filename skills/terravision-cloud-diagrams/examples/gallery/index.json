@@ -141,7 +141,7 @@
     "name": "aws-agentcore-agent",
     "provider": "aws",
     "title": "Amazon Bedrock AgentCore customer support agent with gateway tools, memory and a knowledge base",
-    "description": "Amazon Bedrock AgentCore customer support agent: users signed in with Cognito, an AgentCore runtime with memory, a built-in code interpreter and a model on Amazon Bedrock, an MCP gateway with a policy engine and targets for an orders Lambda (DynamoDB), the built-in web search and an outside CRM API with an API key credential; a knowledge base over S3 documents with S3 Vectors; an LLM-judge evaluator with online evaluation; CloudWatch and KMS as shared services"
+    "description": "Amazon Bedrock AgentCore customer support agent: users signed in with Cognito, AgentCore Identity validating their token, an AgentCore runtime with memory, a built-in code interpreter and a model on Amazon Bedrock, an MCP gateway with a policy engine and targets for an orders Lambda (DynamoDB), the built-in web search and an outside CRM API with an API key credential; a knowledge base over S3 documents with S3 Vectors; an LLM-judge evaluator with online evaluation; CloudWatch and KMS as shared services"
   },
   {
     "name": "aws-agentcore-multi-agent",

@@ -1,9 +1,10 @@
 {
   "tv_aws_users.customers": [
     "aws_cognito_user_pool.customers",
-    "aws_bedrockagentcore_agent_runtime.assistant"
+    "aws_bedrockagentcore_workload_identity.assistant"
   ],
   "aws_group.bedrock_agentcore": [
+    "aws_bedrockagentcore_workload_identity.assistant",
     "aws_bedrockagentcore_agent_runtime.assistant",
     "aws_bedrockagentcore_memory.conversations",
     "aws_bedrockagentcore_gateway.tools",
@@ -17,8 +18,11 @@
     "aws_bedrockagentcore_evaluator.helpfulness",
     "aws_bedrockagentcore_online_evaluation_config.live"
   ],
-  "aws_bedrockagentcore_agent_runtime.assistant": [
+  "aws_bedrockagentcore_workload_identity.assistant": [
     "aws_cognito_user_pool.customers",
+    "aws_bedrockagentcore_agent_runtime.assistant"
+  ],
+  "aws_bedrockagentcore_agent_runtime.assistant": [
     "tv_aws_bedrock_model.claude",
     "aws_bedrockagentcore_memory.conversations",
     "aws_bedrockagentcore_gateway.tools",
