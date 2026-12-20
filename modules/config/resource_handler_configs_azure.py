@@ -7,39 +7,39 @@ Patterns support wildcards via substring matching.
 RESOURCE_HANDLER_CONFIGS = {
     # Core Azure hierarchy handlers (Pure Function - complex logic)
     "azurerm_resource_group": {
-        "description": "Handle Azure Resource Group relationships - all resources belong to RG (Pure Function)",
+        "description": "Pure Function: Handle Azure Resource Group relationships - all resources belong to RG",
         "additional_handler_function": "azure_handle_resource_group",
     },
     "azurerm_virtual_network": {
-        "description": "Handle Azure Virtual Network relationships - network boundary containers (Pure Function)",
+        "description": "Pure Function: Handle Azure Virtual Network relationships - network boundary containers",
         "additional_handler_function": "azure_handle_vnet",
     },
     "azurerm_subnet": {
-        "description": "Handle Azure Subnet relationships - places VMs and NICs in correct subnet (Pure Function)",
+        "description": "Pure Function: Handle Azure Subnet relationships - places VMs and NICs in correct subnet",
         "additional_handler_function": "azure_handle_subnet",
     },
     # VMSS with zone expansion
     "azurerm_virtual_machine_scale_set": {
-        "description": "Handle Azure VMSS - expansion and zone containerization (Pure Function)",
+        "description": "Pure Function: Handle Azure VMSS - expansion and zone containerization",
         "additional_handler_function": "azure_handle_vmss",
     },
     "azurerm_linux_virtual_machine_scale_set": {
-        "description": "Handle Azure Linux VMSS - expansion and zone containerization (Pure Function)",
+        "description": "Pure Function: Handle Azure Linux VMSS - expansion and zone containerization",
         "additional_handler_function": "azure_handle_vmss",
     },
     "azurerm_windows_virtual_machine_scale_set": {
-        "description": "Handle Azure Windows VMSS - expansion and zone containerization (Pure Function)",
+        "description": "Pure Function: Handle Azure Windows VMSS - expansion and zone containerization",
         "additional_handler_function": "azure_handle_vmss",
     },
     # NSG: resolve association resources into connections, place NSG in subnet as a node
     "azurerm_network_security_group": {
-        "description": "Place NSGs inside associated subnets and clean up association resources (Pure Function)",
+        "description": "Pure Function: Place NSGs inside associated subnets and clean up association resources",
         "additional_handler_function": "azure_handle_nsg",
     },
     # Load balancers keep their own identity (external vs internal matters), so
     # instead of consolidating them we fold each LB's own sub-resources into it
     "azurerm_lb": {
-        "description": "Collapse LB backend pools and NIC associations into a direct LB to NIC link, and drop probes and rules (Pure Config-Driven)",
+        "description": "Pure Config-Driven: Collapse LB backend pools and NIC associations into a direct LB to NIC link, and drop probes and rules",
         "transformations": [
             # A backend pool is an implementation detail, so whatever it points
             # at belongs on the LB itself. Empty target_pattern matches every
@@ -91,7 +91,7 @@ RESOURCE_HANDLER_CONFIGS = {
     # remote peer, not a thing in its own right. Left as a node it draws twice
     # (once each way) and buries the gateway in lines.
     "azurerm_virtual_network_gateway": {
-        "description": "Collapse VPN connections into a direct gateway to peer link (Pure Config-Driven)",
+        "description": "Pure Config-Driven: Collapse VPN connections into a direct gateway to peer link",
         "transformations": [
             {
                 "operation": "create_transitive_links",
@@ -114,14 +114,14 @@ RESOURCE_HANDLER_CONFIGS = {
     # tunnel, not a device in the subscription, so it belongs in the
     # on-premises box rather than loose on the canvas
     "azurerm_local_network_gateway": {
-        "description": "Move VPN peers into the on-premises box and make the tunnel two-way (Pure Function)",
+        "description": "Pure Function: Move VPN peers into the on-premises box and make the tunnel two-way",
         "additional_handler_function": "azure_handle_local_network_gateway",
     },
     # Route tables: the association resource is pure plumbing, but it is the
     # only thing linking a subnet to its route table - so collapse rather than
     # hide, keeping subnet -> route table
     "azurerm_route_table": {
-        "description": "Collapse subnet to association to route table into a direct subnet to route table link (Pure Config-Driven)",
+        "description": "Pure Config-Driven: Collapse subnet to association to route table into a direct subnet to route table link",
         "transformations": [
             {
                 "operation": "create_transitive_links",
@@ -149,17 +149,17 @@ RESOURCE_HANDLER_CONFIGS = {
     # Function: the principal and scope are references to resolve from the
     # source as well as the plan, which no transformer does.
     "azurerm_role_assignment": {
-        "description": "Draw role assignments as dashed, labelled arrows from the identity to its scope (Pure Function)",
+        "description": "Pure Function: Draw role assignments as dashed, labelled arrows from the identity to its scope",
         "additional_handler_function": "azure_handle_permission_links",
     },
     "azuread_": {
-        "description": "Box Entra ID objects in a Microsoft Entra ID container, after turning their grants into arrows (Pure Function)",
+        "description": "Pure Function: Box Entra ID objects in a Microsoft Entra ID container, after turning their grants into arrows",
         "additional_handler_function": "azure_handle_entra",
     },
     # Runs last: sweeps up services that belong to no network boundary so they
     # stop floating loose around the diagram
     "azurerm_": {
-        "description": "Group shared services into a single Shared Services box (Pure Config-Driven)",
+        "description": "Pure Config-Driven: Group shared services into a single Shared Services box",
         "transformations": [
             {
                 "operation": "group_shared_services",

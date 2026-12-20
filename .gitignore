@@ -63,7 +63,11 @@ ai-backend-terraform/lambda/node_modules/*
 .specify/
 .terraform/
 .terraform.lock.hcl
-.claude/
+# Claude Code: local files stay private; the shared hook and its settings are
+# checked in so every contributor using Claude Code gets the config-first reminder
+.claude/*
+!.claude/settings.json
+!.claude/hooks/
 specs/
 compare_branches.sh
 /architecture*.dot.png
