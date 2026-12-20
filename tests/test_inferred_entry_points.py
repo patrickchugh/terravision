@@ -23,9 +23,11 @@ def test_a_user_pool_implies_users_signing_in():
     assert graph["tv_aws_users.users"] == ["aws_cognito_user_pool.main"]
 
 
-def test_a_function_url_is_reached_from_the_internet():
+def test_users_call_a_function_url_directly():
     graph = _run({"aws_lambda_function_url.web": []})
-    assert graph["tv_aws_internet.internet"] == ["aws_lambda_function_url.web"]
+    assert graph["tv_aws_users.users"] == ["aws_lambda_function_url.web"]
+    # The Internet icon stands for the internet gateway connection only
+    assert "tv_aws_internet.internet" not in graph
 
 
 def test_roles_anywhere_implies_a_workstation_outside_aws():
