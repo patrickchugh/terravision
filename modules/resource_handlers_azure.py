@@ -50,6 +50,11 @@ def azure_handle_vnet(tfdata: Dict[str, Any]) -> Dict[str, Any]:
 
     Returns:
         Updated tfdata with VNet relationships configured
+
+    Why not config-driven: subnets are linked to their VNet by
+    virtual_network_name, which may be a literal name with no graph edge, and
+    the VNet becomes the subnet's only container; no transformer matches a
+    child attribute against each parent's deployed name.
     """
     # Find all VNets
     vnets = helpers.list_of_dictkeys_containing(
@@ -745,6 +750,12 @@ def azure_handle_permission_links(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     recorded in the origin's meta_data["permission_edges"], which drawing.py
     reads to draw it dashed and to let it into the Shared Services box. The
     grant itself is then removed from the graph.
+
+    Why not config-driven: grant ends are references resolved from both the
+    plan and the HCL source (including a resource's system-assigned identity)
+    and recorded as permission_edges and edge_labels for drawing; no
+    transformer reads all_resource or writes edge metadata, so this stays a
+    function driven by the AZURE_PERMISSION_LINKS table.
     """
     graphdict = tfdata["graphdict"]
     for link in cloud_config.AZURE_PERMISSION_LINKS:

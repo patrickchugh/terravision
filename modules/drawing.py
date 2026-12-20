@@ -736,7 +736,10 @@ def _draw_group_links(tfdata: Dict[str, Any], diagram) -> None:
             )
 
 
+# Set per provider from <PROVIDER>_BOX_LINK_MINIMUM / _BOX_LINK_SKIP when a
+# diagram is drawn; these are the defaults
 BOX_LINK_MINIMUM = 3
+BOX_LINK_SKIP = ["shared_services"]
 
 
 def _plan_box_links(tfdata: Dict[str, Any]) -> None:
@@ -750,7 +753,7 @@ def _plan_box_links(tfdata: Dict[str, Any]) -> None:
     clipped at the box border. Other arrows are drawn as before, and which
     member uses which stays in the interactive HTML details (issue #314).
     """
-    shared = {g for g in tfdata["graphdict"] if g.split(".")[-1] == "shared_services"}
+    shared = {g for g in tfdata["graphdict"] if g.split(".")[-1] in BOX_LINK_SKIP}
     member_box = {}
     for box, members in tfdata["graphdict"].items():
         box_type = helpers.get_no_module_name(box).split(".")[0]
@@ -969,6 +972,10 @@ def _load_provider_constants(tfdata: Dict[str, Any]) -> Dict[str, Any]:
         "GROUP_LINKS": getattr(config, f"{provider_upper}_GROUP_LINKS", []),
         "PERMISSION_SOURCES": getattr(
             config, f"{provider_upper}_PERMISSION_SOURCES", []
+        ),
+        "BOX_LINK_MINIMUM": getattr(config, f"{provider_upper}_BOX_LINK_MINIMUM", 3),
+        "BOX_LINK_SKIP": getattr(
+            config, f"{provider_upper}_BOX_LINK_SKIP", ["shared_services"]
         ),
     }
 
@@ -1867,6 +1874,7 @@ def _build_diagram(
     global LOGICAL_GROUP_NODES
     global OUTER_NODES, AUTO_ANNOTATIONS, EDGE_NODES, SHARED_SERVICES
     global ALWAYS_DRAW_LINE, NEVER_DRAW_LINE, GROUP_LINKS, PERMISSION_SOURCES
+    global BOX_LINK_MINIMUM, BOX_LINK_SKIP
 
     provider = get_primary_provider_or_default(tfdata)
 
@@ -1887,6 +1895,8 @@ def _build_diagram(
     NEVER_DRAW_LINE = constants["NEVER_DRAW_LINE"]
     GROUP_LINKS = constants["GROUP_LINKS"]
     PERMISSION_SOURCES = constants["PERMISSION_SOURCES"]
+    BOX_LINK_MINIMUM = constants["BOX_LINK_MINIMUM"]
+    BOX_LINK_SKIP = constants["BOX_LINK_SKIP"]
 
     # Refresh the hide list from the provider config rather than trusting what
     # a replay file captured. A tfdata.json written before a hide rule existed

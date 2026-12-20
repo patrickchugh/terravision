@@ -33,6 +33,7 @@ def test_module_resources_are_found_by_their_full_address():
             "trigger_attributes": ["network_configuration"],
             "also_expand_attributes": [],
             "resource_pattern": SUBNET,
+            "link_referenced_instances": True,
         }
     ]
     all_resource = {

@@ -29,18 +29,11 @@ JUSTIFICATION = "Why not config-driven:"
 # config or justified (the 0.60.0 audit). This list may only shrink: a new
 # function must carry its justification from the start.
 NOT_YET_JUSTIFIED = {
+    # Deferred to the next release: #342 (EKS), #343 (EFS); the WAF handler
+    # and GCP template move go with the 0.60 bug fixes
     "aws:aws_handle_efs",
     "aws:aws_handle_eks",
-    "aws:aws_handle_lb",
-    "aws:aws_handle_s3_cross_region_grouping",
-    "aws:aws_handle_sg",
-    "aws:aws_handle_vpc_region_grouping",
     "aws:aws_handle_waf_associations",
-    "aws:expand_autoscaling_groups_to_subnets",
-    "aws:helm_release_handler",
-    "azure:azure_handle_permission_links",
-    "azure:azure_handle_vnet",
-    "gcp:gcp_link_igms_to_subnet_zones",
     "gcp:gcp_move_templates_to_region",
 }
 

@@ -394,7 +394,8 @@ def test_outside_mcp_servers_show_only_their_host(wider):
 
 
 def test_mcp_and_a2a_parts_say_so(wider):
-    labels = _labels(wider)
+    # Labelled by the aws_bedrockagentcore_ handler, after the file is read
+    labels = _labels(agentcore_project.enrich_agentcore(wider))
     assert labels["aws_bedrockagentcore_gateway.tools"].endswith("(MCP)")
     assert labels["aws_bedrockagentcore_agent_runtime.helper"].endswith("(A2A)")
     assert "aws_bedrockagentcore_agent_runtime.agent" not in labels

@@ -468,6 +468,12 @@ def aws_handle_sg(tfdata: Dict[str, Any]) -> Dict[str, Any]:
 
     Returns:
         Updated tfdata with all SG relationships configured
+
+    Why not config-driven: each shared security group is cloned per protected
+    resource with numbered suffixes matching its instances, rule nodes are
+    replaced by the resources they reference, and groups move from VPC to
+    subnet level; this conditional per-node cloning has no transformer
+    equivalent.
     """
     # Handle indirect association to resources via SG rule
     tfdata = handle_indirect_sg_rules(tfdata)
@@ -520,6 +526,11 @@ def aws_handle_lb(tfdata: Dict[str, Any]) -> Dict[str, Any]:
 
     Returns:
         Updated tfdata with LB variants configured
+
+    Why not config-driven: the consolidated load balancer is renamed to its
+    variant read from the plan or HCL, the ELB service node is kept pointing at
+    it, and the highest dependent count is propagated to it and its parents;
+    variant selection with count propagation cannot be expressed declaratively.
     """
     # Find all load balancers
     found_lbs = sorted(
@@ -614,6 +625,24 @@ def aws_handle_lb(tfdata: Dict[str, Any]) -> Dict[str, Any]:
 _LAMBDA_ARN = re.compile(r"arn:aws[a-z-]*:lambda:[^:]+:[^:]+:function:([A-Za-z0-9_-]+)")
 
 
+def aws_handle_agentcore_labels(tfdata: Dict[str, Any]) -> Dict[str, Any]:
+    """Mark AgentCore parts that speak MCP or A2A, and draw their MCP servers.
+
+    Runs agentcore_project.enrich_agentcore: a gateway with protocol_type
+    MCP and a runtime whose protocol is MCP or A2A get that in their label,
+    and a gateway target with an mcp_server endpoint gets the server,
+    outside AWS, by host name.
+
+    Why not config-driven: the labels depend on attribute values (a
+    protocol, an endpoint's host), and no config mechanism sets a label or
+    creates a node from an attribute value; only this one place needs it
+    (CO-010).
+    """
+    from modules import agentcore_project
+
+    return agentcore_project.enrich_agentcore(tfdata)
+
+
 def aws_handle_agentcore_gateway_targets(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Link a gateway target to the Lambda it calls when the ARN is literal.
 
@@ -663,6 +692,11 @@ def expand_autoscaling_groups_to_subnets(tfdata: Dict[str, Any]) -> Dict[str, An
 
     Returns:
         Updated tfdata with numbered autoscaling groups, launch templates, and policies
+
+    Why not config-driven: subnets are matched by the resource address named in
+    vpc_zone_identifier before falling back to IDs, and each copy of the group
+    gets its own copies of its launch templates and scaling policies;
+    expand_to_numbered_instances matches by ID only and clones no children.
     """
     autoscaling_groups = helpers.list_of_dictkeys_containing(
         tfdata["graphdict"], "aws_autoscaling_group"
@@ -1389,6 +1423,11 @@ def helm_release_handler(tfdata: Dict[str, Any]) -> Dict[str, Any]:
 
     Returns:
         Updated tfdata with helm_release connections
+
+    Why not config-driven: a Helm release reaches its cluster through the
+    helm/kubernetes provider configuration, which Terraform's graph does not
+    record as a resource edge, and the Karpenter chart is rebuilt as per-subnet
+    pseudo-nodes; neither is expressible with transformers.
     """
     helm_releases = helpers.list_of_dictkeys_containing(
         tfdata["graphdict"], "helm_release"
@@ -2785,6 +2824,10 @@ def aws_handle_vpc_region_grouping(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     node (the same nodes S3 replication uses). A VPC without a provider
     argument is in the default provider's region; one whose region cannot
     be told (a variable, or a module's VPC) is left where it is.
+
+    Why not config-driven: a resource's region comes from its provider alias
+    resolved against the provider blocks in all_provider, which no transformer
+    reads.
     """
     graphdict = tfdata.get("graphdict", {})
     aliases, default = _aws_provider_regions(tfdata)
@@ -2820,6 +2863,11 @@ def aws_handle_s3_cross_region_grouping(tfdata: Dict[str, Any]) -> Dict[str, Any
 
     Returns:
         Updated tfdata with regional grouping for S3 buckets
+
+    Why not config-driven: a bucket's region comes from its provider alias
+    resolved against the provider blocks in all_provider, which no transformer
+    reads, and replication arrows come from the nested destination block of the
+    replication rule.
     """
     graphdict = tfdata.get("graphdict", {})
     meta_data = tfdata.get("meta_data", {})

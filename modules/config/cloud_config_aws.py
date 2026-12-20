@@ -168,6 +168,12 @@ AWS_GROUP_NODES = [
 # diagram stays readable without leaving anything out (constitution QR-007)
 AWS_REPEATED_TYPE_BOX_MINIMUM = 10
 
+# This many or more arrows between a box's members and one other box or
+# resource are drawn as one box-to-box line; boxes named here keep their
+# arrows (drawing._plan_box_links)
+AWS_BOX_LINK_MINIMUM = 3
+AWS_BOX_LINK_SKIP = ["shared_services"]
+
 # Generic box a terravision.yml annotation declares a logical group with
 # (add: aws_group.<name>, connect: aws_group.<name>: [members]). Its members
 # leave any automatic group, and the box is placed inside the innermost
@@ -686,6 +692,8 @@ AWS_NAME_REPLACEMENTS = {
 # - trigger_attributes: Attributes that trigger expansion (e.g., "subnets", "zones")
 # - also_expand_attributes: Attributes containing related resources to also expand
 # - resource_pattern: Regex pattern to extract resource references from attribute values
+# - link_referenced_instances: Draw each copy in the network the attribute
+#   names (graphmaker._link_subnets_to_spanning_resources)
 AWS_MULTI_INSTANCE_PATTERNS = [
     {
         "resource_types": ["aws_lb", "aws_alb", "aws_nlb", "aws_gwlb"],
@@ -708,6 +716,7 @@ AWS_MULTI_INSTANCE_PATTERNS = [
         "trigger_attributes": ["subnet_ids"],
         "also_expand_attributes": [],
         "resource_pattern": r"\$\{(aws_subnet\.\w+)",
+        "link_referenced_instances": True,
         "description": "Transit Gateway attachment with a subnet in each zone",
     },
     {
@@ -715,6 +724,7 @@ AWS_MULTI_INSTANCE_PATTERNS = [
         "trigger_attributes": ["subnet_mapping", "dynamic"],
         "also_expand_attributes": [],
         "resource_pattern": r"\$\{(aws_subnet\.\w+)",
+        "link_referenced_instances": True,
         "description": "Network Firewall with an endpoint in each subnet",
     },
     {
@@ -722,6 +732,7 @@ AWS_MULTI_INSTANCE_PATTERNS = [
         "trigger_attributes": ["subnet_ids"],
         "also_expand_attributes": [],
         "resource_pattern": r"\$\{(aws_subnet\.\w+)",
+        "link_referenced_instances": True,
         "description": "Interface VPC endpoint with a network interface in each subnet",
     },
     {
@@ -729,6 +740,7 @@ AWS_MULTI_INSTANCE_PATTERNS = [
         "trigger_attributes": ["vpc_settings", "connect_settings"],
         "also_expand_attributes": [],
         "resource_pattern": r"\$\{(aws_subnet\.\w+)",
+        "link_referenced_instances": True,
         "description": "Directory Service with domain controllers in two subnets",
     },
     {
@@ -740,6 +752,7 @@ AWS_MULTI_INSTANCE_PATTERNS = [
         "trigger_attributes": ["network_configuration"],
         "also_expand_attributes": [],
         "resource_pattern": r"\$\{(aws_subnet\.\w+)",
+        "link_referenced_instances": True,
         "description": "AgentCore runtime, code interpreter or browser in VPC mode, with a network interface in each subnet",
     },
     # Add more AWS patterns as needed
