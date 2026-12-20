@@ -29,11 +29,8 @@ JUSTIFICATION = "Why not config-driven:"
 # config or justified (the 0.60.0 audit). This list may only shrink: a new
 # function must carry its justification from the start.
 NOT_YET_JUSTIFIED = {
-    "aws:aws_handle_agentcore_gateway_targets",
-    "aws:aws_handle_autoscaling",
     "aws:aws_handle_efs",
     "aws:aws_handle_eks",
-    "aws:aws_handle_lambda_event_source_mapping",
     "aws:aws_handle_lb",
     "aws:aws_handle_s3_cross_region_grouping",
     "aws:aws_handle_sg",

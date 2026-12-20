@@ -189,11 +189,21 @@ RESOURCE_HANDLER_CONFIGS = {
         ],
     },
     "aws_appautoscaling_target": {
-        "description": "Pure Function: Handle autoscaling target relationships and counts",
-        # Pure function handler - logic is too specific for generic transformers
-        # Handles: 1) Count propagation from subnet to ASG/services
-        #          2) Connection redirection (subnet→service becomes subnet→ASG)
+        "description": "Hybrid: Number an autoscaling target and its service per subnet, and draw the target in the subnet in place of the service",
+        # The function copies the subnet's count first; then the transformer
+        # turns subnet -> service into subnet -> target
+        "handler_execution_order": "before",
         "additional_handler_function": "aws_handle_autoscaling",
+        "transformations": [
+            {
+                "operation": "link_via_common_connection",
+                "params": {
+                    "source_pattern": "aws_subnet",
+                    "target_pattern": "aws_appautoscaling_target",
+                    "remove_shared_connection": True,
+                },
+            },
+        ],
     },
     "aws_efs_file_system": {
         "description": "Hybrid: Handle EFS mount targets and file system relationships",
@@ -394,10 +404,7 @@ RESOURCE_HANDLER_CONFIGS = {
         ],
     },
     "aws_bedrockagentcore_gateway_target": {
-        "description": "Pure Function: Draw each gateway target as gateway -> target -> Lambda function, finding the function by name when the ARN is literal",
-        # Custom function: the target is linked from both ends in Terraform,
-        # and a literal lambda_arn needs matching by function name, which no
-        # transformer does
+        "description": "Pure Function: Link a gateway target to the Lambda it calls when its ARN is written out literally (AWS_FORCED_ORIGIN sets the arrow directions)",
         "additional_handler_function": "aws_handle_agentcore_gateway_targets",
     },
     # Keyed on any AgentCore type: handlers run for types in the plan, and
@@ -421,10 +428,36 @@ RESOURCE_HANDLER_CONFIGS = {
         ],
     },
     "aws_lambda_event_source_mapping": {
-        "description": "Pure Function: Create direct connections from event sources (SQS, Kinesis, DynamoDB) to Lambda functions",
-        # Creates transitive links and removes intermediary mapping node
-        # Handles multiple event source types (SQS, Kinesis, DynamoDB Streams)
-        "additional_handler_function": "aws_handle_lambda_event_source_mapping",
+        "description": "Pure Config-Driven: Draw each event source (SQS, Kinesis, DynamoDB Streams) straight to the Lambda function it triggers, without the mapping node",
+        "transformations": [
+            {
+                "operation": "link_peers_via_intermediary",
+                "params": {
+                    "intermediary_pattern": "aws_lambda_event_source_mapping",
+                    "source_pattern": "aws_sqs_queue",
+                    "target_pattern": "aws_lambda_function",
+                    "remove_intermediary": True,
+                },
+            },
+            {
+                "operation": "link_peers_via_intermediary",
+                "params": {
+                    "intermediary_pattern": "aws_lambda_event_source_mapping",
+                    "source_pattern": "aws_kinesis_stream",
+                    "target_pattern": "aws_lambda_function",
+                    "remove_intermediary": True,
+                },
+            },
+            {
+                "operation": "link_peers_via_intermediary",
+                "params": {
+                    "intermediary_pattern": "aws_lambda_event_source_mapping",
+                    "source_pattern": "aws_dynamodb_table",
+                    "target_pattern": "aws_lambda_function",
+                    "remove_intermediary": True,
+                },
+            },
+        ],
     },
     "aws_": {
         "description": "Pure Config-Driven: Group shared services and auto-group duplicated resource types (runs last)",

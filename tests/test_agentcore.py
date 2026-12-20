@@ -24,6 +24,14 @@ def _tfdata(graph, metadata=None):
     }
 
 
+def _draw_targets(tfdata):
+    """The handler, then the arrow directions AWS_FORCED_ORIGIN sets."""
+    from modules import graphmaker
+
+    tfdata = resource_handlers_aws.aws_handle_agentcore_gateway_targets(tfdata)
+    return graphmaker.reverse_relations(tfdata)["graphdict"]
+
+
 def test_lambda_target_is_drawn_between_gateway_and_function():
     """The target stays in the full diagram (constitution IV)."""
     tfdata = _tfdata(
@@ -37,9 +45,7 @@ def test_lambda_target_is_drawn_between_gateway_and_function():
             "aws_bedrockagentcore_gateway_target.search": [],
         }
     )
-    graph = resource_handlers_aws.aws_handle_agentcore_gateway_targets(tfdata)[
-        "graphdict"
-    ]
+    graph = _draw_targets(tfdata)
     assert graph["aws_bedrockagentcore_gateway.tools"] == [
         "aws_bedrockagentcore_gateway_target.search"
     ]
@@ -64,9 +70,7 @@ def test_literal_lambda_arn_is_matched_by_function_name():
             "aws_lambda_function.orders": {"function_name": "agent-tool-orders"},
         },
     )
-    graph = resource_handlers_aws.aws_handle_agentcore_gateway_targets(tfdata)[
-        "graphdict"
-    ]
+    graph = _draw_targets(tfdata)
     assert graph["aws_bedrockagentcore_gateway_target.orders"] == [
         "aws_lambda_function.orders"
     ]
@@ -81,9 +85,7 @@ def test_other_targets_stay_as_nodes_from_their_gateway():
             "aws_bedrockagentcore_gateway.tools": [],
         }
     )
-    graph = resource_handlers_aws.aws_handle_agentcore_gateway_targets(tfdata)[
-        "graphdict"
-    ]
+    graph = _draw_targets(tfdata)
     assert graph["aws_bedrockagentcore_gateway.tools"] == [
         "aws_bedrockagentcore_gateway_target.web_search"
     ]
