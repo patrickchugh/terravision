@@ -302,10 +302,10 @@ TerraVision uses a **config-driven resource handler architecture** per constitut
 - **CO-007**: Handlers SHOULD use Hybrid approach when combining generic operations with unique logic
 - **CO-008**: Handlers MAY use Pure Function ONLY when logic is too complex for declarative expression
 - **CO-009**: Custom functions MUST document why config-driven was insufficient
-- **CO-010**: New transformers added when a pattern is reused across 2+ handlers (CO-013 asks for 4+ handlers across 2+ providers before the library grows; prefer a new parameter on an existing transformer)
+- **CO-010**: A new transformer is justified when 2+ handlers do a similar operation that existing transformers (or a new parameter on one) do not cover; it replaces the code in those handlers
 - **CO-011**: Configurations MUST include descriptive `description` field
 - **CO-012**: Parameters ending in `_function` or `_generator` auto-resolve to function references
-- **CO-013**: Transformer library SHOULD remain stable at ~30 operations (currently 17)
+- **CO-013**: Transformer library SHOULD stay small (~30 operations, currently 17) and not grow per provider
 
 #### Handler Types
 

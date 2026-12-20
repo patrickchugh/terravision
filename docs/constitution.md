@@ -1,6 +1,9 @@
 <!--
 Sync Impact Report:
-- Version change: 1.8.0 → 1.9.0 (the full diagram is a complete record of
+- Version change: 1.9.0 → 1.10.0 (a new transformer is justified by 2+
+  handlers doing a similar operation; CO-013 no longer asks for 4+ across
+  2+ providers)
+- Earlier: 1.8.0 → 1.9.0 (the full diagram is a complete record of
   what is deployed)
 - Modified principles:
   - IV. Dynamic Parsing & Accuracy — the full diagram MUST show every
@@ -186,10 +189,10 @@ All resource handlers MUST follow a **config-first approach**, preferring declar
 - **CO-007**: Resource handlers SHOULD use **Hybrid approach** (config transformations + custom Python function) when combining generic operations with unique logic
 - **CO-008**: Resource handlers MAY use **Pure Function** (custom Python only) ONLY when logic is too complex to express declaratively (conditional logic with multiple branches, domain-specific parsing, selective filtering with complex rules)
 - **CO-009**: Custom Python handler functions MUST include clear documentation explaining why config-driven approach was insufficient
-- **CO-010**: New transformers SHOULD be added to `resource_transformers.py` when a pattern is reused across 2+ handlers
+- **CO-010**: New transformers SHOULD be added to `resource_transformers.py` when 2+ handlers do a similar operation that existing transformers do not cover, replacing the code in those handlers
 - **CO-011**: Handler configurations MUST include descriptive `description` field explaining purpose and handler type rationale
 - **CO-012**: Parameters ending in `_function` or `_generator` in transformation configs are automatically resolved to function references - use this convention for all callable parameters
-- **CO-013**: The transformer library SHOULD remain stable at ~30 operations and reach a saturation point that won't increase no matter how many cloud providers are supported. New transformers require justification that the pattern: (a) appears in 4+ handlers across 2+ cloud providers, (b) cannot be expressed by composing existing transformers, and (c) represents a fundamental graph operation not yet covered
+- **CO-013**: The transformer library SHOULD stay small (about 30 operations) and SHOULD NOT grow with each cloud provider. A new transformer requires justification that the pattern: (a) appears in 2+ handlers (CO-010), in one provider or across providers, (b) cannot be expressed by composing existing transformers or by a new parameter on one, and (c) represents a general graph operation rather than one resource type's quirk
 
 **Decision Hierarchy** (attempt in order):
 1. **Pure Config-Driven** - Use only existing transformers (70% code reduction, easiest to maintain)
@@ -276,4 +279,4 @@ This constitution supersedes all other development practices and documentation. 
 - **MINOR**: New cloud provider support, new output formats, new AI backends, new agent-facing interfaces, new principles, new technical standards
 - **PATCH**: Bug fixes, documentation updates, icon additions, clarifications
 
-**Version**: 1.9.0 | **Ratified**: 2025-12-07 | **Last Amended**: 2026-12-16
+**Version**: 1.10.0 | **Ratified**: 2025-12-07 | **Last Amended**: 2026-12-20
