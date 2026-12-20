@@ -412,6 +412,26 @@ RESOURCE_HANDLER_CONFIGS = {
         # transformer does
         "additional_handler_function": "aws_handle_agentcore_gateway_targets",
     },
+    # Keyed on any AgentCore type: handlers run for types in the plan, and
+    # the AgentCore Identity node is often implied (AWS_AUTO_ANNOTATIONS)
+    "aws_bedrockagentcore_": {
+        "description": "Pure Config-Driven: Link AgentCore Identity to the user pool a runtime's or gateway's JWT authorizer validates tokens against",
+        "transformations": [
+            {
+                # The authorizer makes the pool point at its runtime or
+                # gateway, which AgentCore Identity also points at: that
+                # arrow becomes pool -> Identity, and FORCED_ORIGIN turns
+                # it into Identity -> pool. Runtimes using IAM share no
+                # link with a pool, so get none.
+                "operation": "link_via_common_connection",
+                "params": {
+                    "source_pattern": "aws_cognito_user_pool.",
+                    "target_pattern": "aws_bedrockagentcore_workload_identity.",
+                    "remove_shared_connection": True,
+                },
+            },
+        ],
+    },
     "aws_lambda_event_source_mapping": {
         "description": "Pure Function: Create direct connections from event sources (SQS, Kinesis, DynamoDB) to Lambda functions",
         # Creates transitive links and removes intermediary mapping node

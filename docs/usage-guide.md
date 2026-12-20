@@ -576,7 +576,7 @@ Many projects deploy the agent itself (runtimes, gateway, memory) with the Agent
 | Runtime → gateway, memory, other runtime | a gateway URL or memory ID in an environment variable, or the runtime's `connections` |
 | Runtime → built-in browser or code interpreter | `connections` without an ARN, or `aws.browser.v1` / `aws.codeinterpreter.v1` in an environment variable |
 | Runtime → model | `modelProvider` ("Amazon Bedrock", or an outside provider's API), with the model ID when an environment variable holds a Bedrock model ID |
-| Runtime → Cognito user pool | a Cognito JWT authorizer, when the plan has one user pool |
+| AgentCore Identity → Cognito user pool | a Cognito JWT authorizer, when the plan has one user pool |
 | Gateway → target → Lambda tool | the target's `lambdaArn`; a `lambda` target's function, which the CLI deploys, is added |
 | Gateway target → built-in tool | a `connector` target: "Web Search (built-in)", "Knowledge Bases (built-in)" |
 | Gateway target → outside server | an `mcpServer` or `passthrough` endpoint, or an OpenAPI schema's server, drawn outside AWS by host name |
@@ -584,6 +584,8 @@ Many projects deploy the agent itself (runtimes, gateway, memory) with the Agent
 | Memory, policy engine, configuration bundle → KMS key | `encryptionKeyArn` / `kmsKeyArn` |
 | Knowledge base → bucket, gateway | an S3 data source's bucket, and its `gateway` |
 | Evaluator → model, online evaluation → runtime | `llmAsAJudge` model, and the configuration's `agent` and `evaluators` |
+
+Every diagram with an AgentCore runtime or gateway also shows AgentCore Identity, linked to each of them: AWS gives every runtime and gateway a workload identity there, and AgentCore Identity checks callers' tokens when a runtime or gateway uses a JWT authorizer, so it is then linked to the user pool too. It is the plan's `aws_bedrockagentcore_workload_identity` when there is one, otherwise an implied node, the way TerraVision adds the IAM and CloudWatch nodes (`AWS_AUTO_ANNOTATIONS`).
 
 Gateways and runtimes that speak MCP or A2A say so in their label ("AgentCore Gateway Tools (MCP)"), whether they come from `agentcore.json` or Terraform, and a Terraform gateway target with an `mcp_server` endpoint gets its outside server too. Tools that exist only in code (a Lambda's functions, the tool list in a schema file) are not drawn; their names are in the target's details in the interactive HTML, with the runtime's model provider, protocol, network mode and session timeouts.
 

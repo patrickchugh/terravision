@@ -447,7 +447,16 @@ def reverse_relations(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     constants = _load_config_constants(tfdata)
     FORCED_DEST = constants["FORCED_DEST"]
     FORCED_ORIGIN = constants["FORCED_ORIGIN"]
-    AUTO_ANNOTATIONS = constants["AUTO_ANNOTATIONS"]
+    # Types named in an auto annotation keep the arrows it drew, unless the
+    # entry asks to follow FORCED_ORIGIN like any other resource
+    AUTO_ANNOTATIONS = [
+        entry
+        for entry in constants["AUTO_ANNOTATIONS"]
+        if not any(
+            isinstance(rule, dict) and rule.get("follow_forced_origin")
+            for rule in entry.values()
+        )
+    ]
     GROUP_NODES = constants.get("GROUP_NODES", [])
 
     for n, connections in dict(tfdata["graphdict"]).items():
