@@ -14,16 +14,9 @@ from pathlib import Path
 from typing import Dict, Any, Callable
 from modules.resource_handlers_azure import (
     handle_special_cases,
-    azure_handle_resource_group,
     azure_handle_vnet,
-    azure_handle_subnet,
     azure_handle_nsg,
-    azure_handle_vmss,
-    azure_handle_appgw,
     match_resources,
-    match_nsg_to_subnets,
-    match_nic_to_vm,
-    remove_empty_groups,
     create_vm_zone_containers,
     _eval_zone_arithmetic,
 )
@@ -251,33 +244,6 @@ class TestAzureProviderDetection:
 class TestAzureResourceGrouping:
     """Tests for Azure resource grouping (T049)."""
 
-    def test_azure_resource_grouping_basic(self):
-        """Test basic resource grouping under resource groups."""
-        tfdata = {
-            "graphdict": {
-                "azurerm_resource_group.main": [],
-                "azurerm_virtual_network.vnet": [],
-                "azurerm_storage_account.storage": [],
-            },
-            "meta_data": {
-                "azurerm_resource_group.main": {},
-                "azurerm_virtual_network.vnet": {
-                    "resource_group_name": "azurerm_resource_group.main"
-                },
-                "azurerm_storage_account.storage": {
-                    "resource_group_name": "azurerm_resource_group.main"
-                },
-            },
-        }
-
-        result = azure_handle_resource_group(tfdata)
-
-        # VNet should be under resource group
-        assert (
-            "azurerm_virtual_network.vnet"
-            in result["graphdict"]["azurerm_resource_group.main"]
-        )
-
     def test_vnet_subnet_hierarchy(self):
         """Test VNet-Subnet hierarchy."""
         tfdata = {
@@ -359,126 +325,13 @@ class TestAzureResourceHandlers:
         # Role assignment should have empty connections
         assert result["graphdict"]["azurerm_role_assignment.reader"] == []
 
-    def test_azure_handle_vmss(self):
-        """Test VMSS handler links to subnet."""
-        tfdata = {
-            "graphdict": {
-                "azurerm_subnet.app_subnet": [],
-                "azurerm_virtual_machine_scale_set.vmss": [],
-            },
-            "meta_data": {
-                "azurerm_subnet.app_subnet": {},
-                "azurerm_virtual_machine_scale_set.vmss": {
-                    "network_profile": "subnet_id = azurerm_subnet.app_subnet.id"
-                },
-            },
-        }
-
-        result = azure_handle_vmss(tfdata)
-
-        assert (
-            "azurerm_virtual_machine_scale_set.vmss"
-            in result["graphdict"]["azurerm_subnet.app_subnet"]
-        )
-
-    def test_azure_handle_appgw(self):
-        """Test Application Gateway handler links to subnet."""
-        tfdata = {
-            "graphdict": {
-                "azurerm_subnet.appgw_subnet": [],
-                "azurerm_application_gateway.appgw": [],
-            },
-            "meta_data": {
-                "azurerm_subnet.appgw_subnet": {},
-                "azurerm_application_gateway.appgw": {
-                    "gateway_ip_configuration": "subnet_id = azurerm_subnet.appgw_subnet.id"
-                },
-            },
-        }
-
-        result = azure_handle_appgw(tfdata)
-
-        assert (
-            "azurerm_application_gateway.appgw"
-            in result["graphdict"]["azurerm_subnet.appgw_subnet"]
-        )
-
 
 class TestMatchResources:
     """Tests for match_resources helper functions."""
 
-    def test_match_nsg_to_subnets_by_suffix(self):
-        """Test NSG-Subnet matching by suffix pattern."""
-        graphdict = {
-            "azurerm_subnet.app~1": ["azurerm_network_security_group.nsg~1"],
-            "azurerm_subnet.app~2": [],
-            "azurerm_network_security_group.nsg~1": [],
-            "azurerm_network_security_group.nsg~2": [],
-        }
-
-        result = match_nsg_to_subnets(graphdict)
-
-        # NSG~2 should be matched to subnet~2
-        assert "azurerm_network_security_group.nsg~2" in result["azurerm_subnet.app~2"]
-
-    def test_match_nic_to_vm(self):
-        """Test NIC-VM matching."""
-        graphdict = {
-            "azurerm_network_interface.nic": [],
-            "azurerm_virtual_machine.vm": [],
-        }
-        meta_data = {
-            "azurerm_virtual_machine.vm": {
-                "network_interface_ids": "azurerm_network_interface.nic.id"
-            }
-        }
-
-        result = match_nic_to_vm(graphdict, meta_data)
-
-        assert "azurerm_virtual_machine.vm" in result["azurerm_network_interface.nic"]
-
-    def test_remove_empty_groups(self):
-        """Test removal of empty group nodes."""
-        graphdict = {
-            "azurerm_resource_group.empty": [],
-            "azurerm_virtual_network.empty": [],
-            "azurerm_storage_account.storage": [],
-        }
-
-        result = remove_empty_groups(graphdict)
-
-        # Empty resource group should be removed
-        assert "azurerm_resource_group.empty" not in result
-        # Empty VNet should be removed
-        assert "azurerm_virtual_network.empty" not in result
-        # Non-group resource should remain
-        assert "azurerm_storage_account.storage" in result
-
 
 class TestAzureSubnetHandling:
     """Tests for Azure subnet resource handling."""
-
-    def test_subnet_nic_linking(self):
-        """Test NIC linking to subnets."""
-        tfdata = {
-            "graphdict": {
-                "azurerm_subnet.web": [],
-                "azurerm_network_interface.web_nic": [],
-            },
-            "meta_data": {
-                "azurerm_subnet.web": {},
-                "azurerm_network_interface.web_nic": {
-                    "ip_configuration": "subnet_id = azurerm_subnet.web.id"
-                },
-            },
-        }
-
-        result = azure_handle_subnet(tfdata)
-
-        assert (
-            "azurerm_network_interface.web_nic"
-            in result["graphdict"]["azurerm_subnet.web"]
-        )
 
     def test_vm_linking_through_nic(self):
         """Test VM linking to subnet through NIC."""
@@ -501,13 +354,11 @@ class TestAzureSubnetHandling:
             },
         }
 
-        # First link NICs to subnet
-        result = azure_handle_subnet(tfdata)
-
-        # Then place VMs into subnets (happens after numbering in real pipeline)
+        # The subnet already holds the NIC (add_relations does that); place
+        # VMs into subnets (happens after numbering in the real pipeline)
         from modules.resource_handlers_azure import place_vms_in_subnets
 
-        result = place_vms_in_subnets(result)
+        result = place_vms_in_subnets(tfdata)
 
         # VM should be linked to subnet (through NIC relationship)
         assert "azurerm_virtual_machine.vm" in result["graphdict"]["azurerm_subnet.web"]
