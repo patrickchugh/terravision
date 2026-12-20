@@ -474,3 +474,51 @@ def test_terraform_mcp_parts_are_marked():
     assert tfdata["graphdict"]["aws_bedrockagentcore_gateway_target.t"] == [
         "tv_aws_server.mcp_server_tools_example_org"
     ]
+
+
+# AgentCore Identity: implied for every runtime and gateway, by config
+
+
+def _identity_pipeline(graph, metadata=None):
+    from modules import annotations, graphmaker
+    from modules.config.resource_handler_configs_aws import RESOURCE_HANDLER_CONFIGS
+
+    tfdata = _tfdata(graph, metadata)
+    tfdata["annotations"] = {}
+    tfdata = annotations.add_annotations(tfdata)
+    steps = RESOURCE_HANDLER_CONFIGS["aws_bedrockagentcore_"]
+    tfdata = resource_transformers.apply_transformation_pipeline(
+        tfdata, steps["transformations"]
+    )
+    return graphmaker.reverse_relations(tfdata)["graphdict"]
+
+
+def test_every_runtime_and_gateway_gets_agentcore_identity():
+    runtime = "aws_bedrockagentcore_agent_runtime.agent"
+    gateway = "aws_bedrockagentcore_gateway.tools"
+    graph = _identity_pipeline({runtime: [gateway], gateway: []})
+    identity = "aws_bedrockagentcore_workload_identity.this"
+    assert sorted(graph[identity]) == sorted([gateway, runtime])
+    # The runtime still calls the gateway, not the other way round
+    assert graph[runtime] == [gateway] and runtime not in graph[gateway]
+
+
+def test_a_declared_workload_identity_is_used():
+    runtime = "aws_bedrockagentcore_agent_runtime.agent"
+    declared = "aws_bedrockagentcore_workload_identity.agent"
+    graph = _identity_pipeline({runtime: [], declared: []})
+    assert graph[declared] == [runtime]
+    assert "aws_bedrockagentcore_workload_identity.this" not in graph
+
+
+def test_a_jwt_authorizer_links_agentcore_identity_to_the_user_pool():
+    runtime = "aws_bedrockagentcore_agent_runtime.agent"
+    batch = "aws_bedrockagentcore_agent_runtime.batch"
+    pool = "aws_cognito_user_pool.users"
+    # The authorizer's discovery URL makes the pool point at the runtime;
+    # the IAM-authorised batch runtime has no link to the pool
+    graph = _identity_pipeline({pool: [runtime], runtime: [], batch: []})
+    identity = "aws_bedrockagentcore_workload_identity.this"
+    assert pool in graph[identity]
+    assert runtime not in graph[pool] and pool not in graph[runtime]
+    assert sorted(n for n in graph[identity] if n != pool) == sorted([batch, runtime])

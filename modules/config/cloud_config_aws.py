@@ -353,6 +353,28 @@ AWS_AUTO_ANNOTATIONS = [
             "arrow": "forward",
         }
     },
+    # AWS gives every AgentCore runtime and gateway a workload identity in
+    # AgentCore Identity, which also checks callers' tokens for a JWT
+    # authorizer: drawn as the plan's aws_bedrockagentcore_workload_identity
+    # when it has one, otherwise as an implied one. The
+    # aws_bedrockagentcore_workload_identity handler links it to the user
+    # pool a JWT authorizer names. follow_forced_origin: the runtime, the
+    # gateway and the identity keep their FORCED_ORIGIN arrow rules, which
+    # other auto-annotated types are exempt from.
+    {
+        "aws_bedrockagentcore_agent_runtime.": {
+            "link": ["aws_bedrockagentcore_workload_identity.*"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+        }
+    },
+    {
+        "aws_bedrockagentcore_gateway.": {
+            "link": ["aws_bedrockagentcore_workload_identity.*"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+        }
+    },
 ]
 
 # Variant icons for the same service - matches keyword in meta data and changes resource type
@@ -424,6 +446,10 @@ AWS_FORCED_ORIGIN = [
     # when both are origins, the later one is reversed to point away.
     "aws_bedrockagentcore_gateway.",
     "aws_bedrockagentcore_agent_runtime.",
+    # After the gateway and runtime, so its arrows to them keep their
+    # direction (between two origins the arrow is turned only towards the
+    # earlier entry), while a user pool's arrow to it is turned round
+    "aws_bedrockagentcore_workload_identity.",
 ]
 
 
@@ -602,6 +628,7 @@ AWS_NAME_REPLACEMENTS = {
     # API namespaces that read as one word: bedrockagentcore_gateway
     "bedrockagentcore": "AgentCore",
     "bedrockagentcore_agent_runtime": "AgentCore Runtime",
+    "bedrockagentcore_workload_identity": "AgentCore Identity",
     "bedrockagent": "Bedrock Agent",
     "bedrockagent_knowledge_base": "Knowledge Base",
     "s3tables": "S3 Tables",

@@ -307,6 +307,12 @@ def _builtin(tfdata: Dict[str, Any], kind: str, name: str) -> str:
     return node
 
 
+def _cognito_authorizer(part: Dict[str, Any]) -> bool:
+    """Whether a runtime or gateway checks Cognito tokens (a JWT authorizer)."""
+    jwt = (part.get("authorizerConfiguration") or {}).get("customJwtAuthorizer") or {}
+    return "cognito-idp" in str(jwt.get("discoveryUrl", ""))
+
+
 def inject_agentcore_project(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Add the agent layer from agentcore.json, if the source has one."""
     path = find_project(tfdata.get("codepath"))
@@ -467,6 +473,7 @@ def inject_agentcore_project(tfdata: Dict[str, Any]) -> Dict[str, Any]:
         if credential in credentials:
             _link(graph, tnode, credentials[credential])
 
+    pools = [n for n in graph if _kind(n) == "aws_cognito_user_pool"]
     gateways = {}
     for gateway in project.get("agentCoreGateways") or []:
         name = gateway.get("name")
@@ -483,6 +490,8 @@ def inject_agentcore_project(tfdata: Dict[str, Any]) -> Dict[str, Any]:
         gateways[name] = node
         for role in plan_nodes(gateway.get("executionRoleArn")):
             _link(graph, role, node)
+        if _cognito_authorizer(gateway) and len(pools) == 1:
+            _link(graph, pools[0], node)
         engine = (gateway.get("policyEngineConfiguration") or {}).get(
             "policyEngineName"
         )
@@ -494,7 +503,6 @@ def inject_agentcore_project(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     for target in project.get("unassignedTargets") or []:
         add_target(target, "unassigned", None)
 
-    pools = [n for n in graph if _kind(n) == "aws_cognito_user_pool"]
     runtimes: Dict[str, str] = {}
     for runtime in project.get("runtimes") or []:
         name = runtime.get("name")
@@ -542,15 +550,7 @@ def inject_agentcore_project(tfdata: Dict[str, Any]) -> Dict[str, Any]:
             for mname, mnode in memories.items():
                 if _names(mname, value):
                     _link(graph, mnode, node)
-        discovery = str(
-            (
-                (runtime.get("authorizerConfiguration") or {}).get(
-                    "customJwtAuthorizer"
-                )
-                or {}
-            ).get("discoveryUrl", "")
-        )
-        if "cognito-idp" in discovery and len(pools) == 1:
+        if _cognito_authorizer(runtime) and len(pools) == 1:
             _link(graph, pools[0], node)
         provider = runtime.get("modelProvider") or ("Bedrock" if model_id else None)
         model = _model_node(tfdata, provider, model_id)
