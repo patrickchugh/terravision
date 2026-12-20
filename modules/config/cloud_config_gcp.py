@@ -43,22 +43,6 @@ GCP_CONSOLIDATED_NODES = [
     },
 ]
 
-# Resources that should be grouped together into a "Load Balancer" zone
-# These form a logical load balancer unit
-GCP_LOAD_BALANCER_COMPONENTS = [
-    # Global HTTP(S) LB components
-    "google_compute_global_forwarding_rule",
-    "google_compute_target_http_proxy",
-    "google_compute_target_https_proxy",
-    "google_compute_url_map",
-    "google_compute_backend_service",
-    "google_compute_health_check",
-    "google_compute_global_address",
-    # Regional/Network LB components
-    "google_compute_region_backend_service",
-    "google_compute_target_pool",
-    "google_compute_http_health_check",
-]
 
 # List of Group type nodes and order to draw them in
 # TerraVision GCP hierarchy: Account > Project > VPC > Region > Subnet > Zone > InstanceGroup > Resources
@@ -266,7 +250,10 @@ GCP_IMPLIED_CONNECTIONS = {
 
 # Special resources that need custom handling
 # Config-driven approach using resource_handler_configs_gcp.py
-from modules.config.resource_handler_configs_gcp import RESOURCE_HANDLER_CONFIGS
+from modules.config.resource_handler_configs_gcp import (  # noqa: E402
+    GCP_LOAD_BALANCER_COMPONENTS,
+    RESOURCE_HANDLER_CONFIGS,
+)
 
 # Every handled pattern, from the handler configs
 GCP_SPECIAL_RESOURCES = {

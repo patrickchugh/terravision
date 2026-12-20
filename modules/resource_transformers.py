@@ -280,8 +280,10 @@ def move_to_parent(
 
 def move_into_group(
     tfdata: Dict[str, Any],
-    resource_pattern: str,
+    resource_pattern: Any,
     group_name: str,
+    detach_incoming: bool = False,
+    skip_hidden: bool = False,
 ) -> Dict[str, Any]:
     """Draw every resource matching a pattern inside one named box.
 
@@ -291,27 +293,43 @@ def move_into_group(
 
     Args:
         tfdata: Terraform data dictionary
-        resource_pattern: Pattern to match resources to move
+        resource_pattern: Type prefix of the resources to move, or a list
+            of prefixes
         group_name: The box to draw them in, such as
             ``tv_aws_onprem.corporate_datacenter``
+        detach_incoming: Also drop arrows into the moved resources from
+            outside the box, keeping those between moved resources and
+            those from TerraVision's own nodes (``tv_``), so the box is
+            reached through one arrow
+        skip_hidden: Leave out resources of hidden types
 
     Returns:
         Updated tfdata with the resources inside the box
     """
+    patterns = (
+        [resource_pattern] if isinstance(resource_pattern, str) else resource_pattern
+    )
+    hidden = set(tfdata.get("hidden") or []) if skip_hidden else set()
     resources = [
         r
-        for r in helpers.list_of_dictkeys_containing(
-            tfdata["graphdict"], resource_pattern
-        )
-        if helpers.get_no_module_name(r).startswith(resource_pattern)
+        for r in tfdata["graphdict"]
+        if any(helpers.get_no_module_name(r).startswith(p) for p in patterns)
+        and helpers.get_no_module_name(r).split(".")[0] not in hidden
     ]
     if not resources:
         return tfdata
+    members = set(resources)
     containers = _group_node_types(tfdata)
     for parent, children in tfdata["graphdict"].items():
         if parent == group_name:
             continue
-        if helpers.get_no_module_name(parent).split(".")[0] not in containers:
+        is_container = helpers.get_no_module_name(parent).split(".")[0] in containers
+        detach = (
+            detach_incoming
+            and parent not in members
+            and not helpers.get_no_module_name(parent).startswith("tv_")
+        )
+        if not (is_container or detach):
             continue
         for resource in resources:
             if resource in children:
@@ -945,6 +963,7 @@ def insert_intermediate_node(
     intermediate_node_generator: Callable[[str, Dict[str, Any]], str],
     create_if_missing: bool = True,
     one_per_parent: bool = False,
+    plan_metadata_keys: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """Insert intermediate nodes between parents and children.
 
@@ -960,6 +979,10 @@ def insert_intermediate_node(
         one_per_parent: Give each parent its own numbered copy of an
             intermediate node another parent already has (see
             _copy_for_parents), instead of sharing one
+        plan_metadata_keys: Attributes to copy from each child's plan
+            metadata (original_metadata) into meta_data first, so the
+            generator can read values the HCL view lacks, such as a
+            subnet's resolved availability zone or region
 
     Returns:
         Updated tfdata with intermediate nodes inserted
@@ -969,6 +992,13 @@ def insert_intermediate_node(
 
     for child in children:
         child_parents = [p for p in parents if child in tfdata["graphdict"].get(p, [])]
+
+        if plan_metadata_keys:
+            plan = (tfdata.get("original_metadata") or {}).get(child) or {}
+            target = tfdata["meta_data"].setdefault(child, {})
+            for key in plan_metadata_keys:
+                if key in plan:
+                    target[key] = plan[key]
 
         # Generate intermediate node name
         child_metadata = tfdata["meta_data"].get(child, {})

@@ -276,35 +276,36 @@ class TestAzureResourceGrouping:
         )
 
     def test_nsg_subnet_association(self):
-        """Test NSG-Subnet association handling."""
-        tfdata = {
-            "graphdict": {
-                "azurerm_subnet.test": [],
-                "azurerm_network_security_group.nsg": [],
-                "azurerm_subnet_network_security_group_association.assoc": [],
-            },
-            "meta_data": {
-                "azurerm_subnet.test": {},
-                "azurerm_network_security_group.nsg": {},
-                "azurerm_subnet_network_security_group_association.assoc": {
-                    "subnet_id": "azurerm_subnet.test",
-                    "network_security_group_id": "azurerm_network_security_group.nsg",
-                },
-            },
-        }
+        """The association becomes subnet -> NSG and an NSG badge."""
+        from modules import resource_transformers
+        from modules.config.resource_handler_configs_azure import (
+            RESOURCE_HANDLER_CONFIGS,
+        )
 
+        assoc = "azurerm_subnet_network_security_group_association.assoc"
+        tfdata = {
+            # add_relations links both the subnet and the NSG to the
+            # association that names them
+            "graphdict": {
+                "azurerm_subnet.test": [assoc],
+                "azurerm_network_security_group.nsg": [assoc],
+                assoc: [],
+            },
+            "meta_data": {},
+        }
+        config = RESOURCE_HANDLER_CONFIGS["azurerm_network_security_group"]
+        tfdata = resource_transformers.apply_transformation_pipeline(
+            tfdata, config["transformations"]
+        )
         result = azure_handle_nsg(tfdata)
 
-        # NSG should be under subnet
-        assert (
+        assert result["graphdict"]["azurerm_subnet.test"] == [
             "azurerm_network_security_group.nsg"
-            in result["graphdict"]["azurerm_subnet.test"]
-        )
-        # Association should be removed
-        assert (
-            "azurerm_subnet_network_security_group_association.assoc"
-            not in result["graphdict"]
-        )
+        ]
+        assert assoc not in result["graphdict"]
+        assert result["badges"] == {
+            "azurerm_subnet.test": "azurerm_network_security_group.nsg"
+        }
 
 
 class TestAzureResourceHandlers:

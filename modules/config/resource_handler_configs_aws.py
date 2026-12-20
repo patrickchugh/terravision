@@ -158,9 +158,7 @@ RESOURCE_HANDLER_CONFIGS = {
         ],
     },
     "aws_subnet": {
-        "description": "Hybrid: Create availability zone nodes and link to subnets",
-        "handler_execution_order": "before",  # Run custom function FIRST to prepare metadata
-        "additional_handler_function": "aws_prepare_subnet_az_metadata",
+        "description": "Pure Config-Driven: Create availability zone nodes and link to subnets, reading each subnet's zone from the plan",
         "transformations": [
             # Insert AZ nodes between VPC and subnet (VPC→subnet becomes VPC→AZ→subnet)
             # This transformer handles both unlinking and relinking in one operation
@@ -170,6 +168,11 @@ RESOURCE_HANDLER_CONFIGS = {
                     "parent_pattern": "aws_vpc",
                     "child_pattern": "aws_subnet",
                     "intermediate_node_generator": "generate_az_node_name",
+                    "plan_metadata_keys": [
+                        "availability_zone",
+                        "availability_zone_id",
+                        "region",
+                    ],
                     "create_if_missing": True,
                     # Two VPCs in the same zone each get their own zone box
                     "one_per_parent": True,

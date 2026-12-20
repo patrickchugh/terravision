@@ -36,19 +36,12 @@ NOT_YET_JUSTIFIED = {
     "aws:aws_handle_sg",
     "aws:aws_handle_vpc_region_grouping",
     "aws:aws_handle_waf_associations",
-    "aws:aws_prepare_subnet_az_metadata",
     "aws:expand_autoscaling_groups_to_subnets",
     "aws:helm_release_handler",
-    "azure:azure_handle_entra",
-    "azure:azure_handle_local_network_gateway",
-    "azure:azure_handle_nsg",
     "azure:azure_handle_permission_links",
     "azure:azure_handle_vnet",
-    "gcp:gcp_group_load_balancer_components",
     "gcp:gcp_link_igms_to_subnet_zones",
     "gcp:gcp_move_templates_to_region",
-    "gcp:gcp_prepare_subnet_region_metadata",
-    "gcp:gcp_prepare_zone_metadata",
 }
 
 # CO-013: about 30 operations. Raise only with a reused pattern (CO-010).

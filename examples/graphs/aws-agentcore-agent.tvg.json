@@ -11,7 +11,6 @@
     "aws_bedrockagentcore_gateway_target.orders",
     "aws_bedrockagentcore_gateway_target.web_search",
     "aws_bedrockagentcore_gateway_target.crm",
-    "tv_aws_agentcore_tool.web_search",
     "aws_bedrockagentcore_code_interpreter.builtin",
     "aws_bedrockagentcore_api_key_credential_provider.crm",
     "aws_bedrockagentcore_policy_engine.guardrails",
@@ -42,9 +41,7 @@
   "aws_lambda_function.orders": [
     "aws_dynamodb_table.orders"
   ],
-  "aws_bedrockagentcore_gateway_target.web_search": [
-    "tv_aws_agentcore_tool.web_search"
-  ],
+  "aws_bedrockagentcore_gateway_target.web_search": [],
   "aws_bedrockagentcore_gateway_target.crm": [
     "aws_bedrockagentcore_api_key_credential_provider.crm",
     "tv_aws_server.crm_api"
@@ -78,7 +75,6 @@
   "aws_bedrockagentcore_code_interpreter.builtin": [],
   "aws_bedrockagentcore_policy_engine.guardrails": [],
   "aws_bedrockagentcore_api_key_credential_provider.crm": [],
-  "tv_aws_agentcore_tool.web_search": [],
   "tv_aws_server.crm_api": [],
   "aws_dynamodb_table.orders": [],
   "aws_s3vectors_index.product_docs": [],

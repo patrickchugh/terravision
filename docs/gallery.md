@@ -121,7 +121,7 @@ Download: [PNG](https://raw.githubusercontent.com/patrickchugh/terravision/main/
 
 A customer support agent on Amazon Bedrock AgentCore. Customers sign in with Amazon Cognito, and AgentCore Identity checks their token against the user pool before passing each message to an AgentCore runtime, which keeps the conversation in AgentCore Memory, runs code in the built-in code interpreter and calls a Claude model on Amazon Bedrock. Its tools sit behind an AgentCore Gateway speaking MCP, with a policy engine deciding which calls are allowed: an orders Lambda that reads DynamoDB, the built-in web search, and an outside CRM API reached with an API key held by AgentCore Identity. Answers are grounded in a Bedrock knowledge base over product documents in S3, with embeddings in S3 Vectors, and an LLM-judge evaluator scores a sample of live sessions.
 
-[![Amazon Bedrock AgentCore AI agent architecture diagram](assets/gallery/aws-agentcore-agent.webp){ width=1400 height=2271 loading=lazy .no-lightbox }](https://raw.githubusercontent.com/patrickchugh/terravision/main/examples/graphs/aws-agentcore-agent.png)
+[![Amazon Bedrock AgentCore AI agent architecture diagram](assets/gallery/aws-agentcore-agent.webp){ width=1400 height=2101 loading=lazy .no-lightbox }](https://raw.githubusercontent.com/patrickchugh/terravision/main/examples/graphs/aws-agentcore-agent.png)
 
 **Ask your AI assistant:**
 
@@ -140,7 +140,7 @@ Download: [PNG](https://raw.githubusercontent.com/patrickchugh/terravision/main/
 
 A multi-agent system on Amazon Bedrock AgentCore. Employees sign in with Cognito, and AgentCore Identity checks their token before passing each question to a supervisor agent, which keeps sessions in AgentCore Memory, reads web pages with the built-in browser and hands analysis over A2A to research agents. The research agents run in VPC mode in private subnets across two availability zones, next to VPC code interpreters and an Aurora PostgreSQL warehouse, and reach a market data API through NAT gateways. Company tools sit behind an MCP gateway: an outside documentation MCP server signed in with OAuth, an inventory REST API with Lambda and DynamoDB, and the built-in knowledge base connector over HR policies.
 
-[![Amazon Bedrock AgentCore multi-agent architecture diagram](assets/gallery/aws-agentcore-multi-agent.webp){ width=1400 height=1276 loading=lazy .no-lightbox }](https://raw.githubusercontent.com/patrickchugh/terravision/main/examples/graphs/aws-agentcore-multi-agent.png)
+[![Amazon Bedrock AgentCore multi-agent architecture diagram](assets/gallery/aws-agentcore-multi-agent.webp){ width=1400 height=1394 loading=lazy .no-lightbox }](https://raw.githubusercontent.com/patrickchugh/terravision/main/examples/graphs/aws-agentcore-multi-agent.png)
 
 **Ask your AI assistant:**
 

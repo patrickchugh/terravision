@@ -27,14 +27,12 @@ update:
     label: AgentCore Gateway Enterprise (MCP)
   aws_bedrockagentcore_browser.builtin:
     label: Browser (built-in)
-  tv_aws_agentcore_tool.knowledge_bases:
-    label: Knowledge Bases (built-in)
   aws_bedrockagentcore_gateway_target.docs:
     label: Gateway Target Docs
   aws_bedrockagentcore_gateway_target.inventory:
     label: Gateway Target Inventory
   aws_bedrockagentcore_gateway_target.policies:
-    label: Gateway Target Policies
+    label: Knowledge Bases (built-in)
   aws_bedrockagentcore_oauth2_credential_provider.docs:
     label: OAuth Credential Docs
   tv_aws_bedrock_model.claude:
@@ -86,7 +84,7 @@ flows:
       detail: Stock levels come from the inventory REST API
     - resource: aws_lambda_function.inventory -> aws_dynamodb_table.inventory
       detail: whose Lambda reads DynamoDB
-    - resource: tv_aws_agentcore_tool.knowledge_bases -> aws_bedrockagent_knowledge_base.hr_policies
+    - resource: aws_bedrockagentcore_gateway_target.policies -> aws_bedrockagent_knowledge_base.hr_policies
       detail: HR policy questions use the built-in knowledge base connector
     - resource: aws_bedrockagentcore_agent_runtime.supervisor -> aws_bedrockagentcore_browser.builtin
       detail: and the built-in browser reads public web pages when needed

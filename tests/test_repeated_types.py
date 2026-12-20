@@ -81,19 +81,19 @@ def test_simplified_mode_counts_iam_in_its_own_box():
     )
     graph = tfdata["graphdict"]
     assert sorted(graph["aws_group.iam"]) == [
+        "aws_iam_policy.summary",
         "aws_iam_role.summary",
-        "tv_aws_iam_policy.summary",
     ]
     updates = tfdata["annotations"]["update"]
     assert updates["aws_iam_role.summary"]["label"] == "IAM roles ×2"
-    assert updates["tv_aws_iam_policy.summary"]["label"] == "IAM policies ×3"
+    assert updates["aws_iam_policy.summary"]["label"] == "IAM policies ×3"
     # Roles link to their policies and to the resources that use them
     assert sorted(graph["aws_iam_role.summary"]) == [
+        "aws_iam_policy.summary",
         "aws_lambda_function.a",
         "aws_lambda_function.b",
-        "tv_aws_iam_policy.summary",
     ]
-    assert graph["tv_aws_iam_policy.summary"] == []
+    assert graph["aws_iam_policy.summary"] == []
 
 
 def test_simplified_mode_collapses_shared_services_of_one_type():

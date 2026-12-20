@@ -12,7 +12,6 @@
     "aws_bedrockagentcore_gateway_target.docs",
     "aws_bedrockagentcore_gateway_target.inventory",
     "aws_bedrockagentcore_gateway_target.policies",
-    "tv_aws_agentcore_tool.knowledge_bases",
     "aws_bedrockagentcore_oauth2_credential_provider.docs"
   ],
   "aws_bedrockagentcore_workload_identity.this": [
@@ -47,9 +46,6 @@
     "aws_dynamodb_table.inventory"
   ],
   "aws_bedrockagentcore_gateway_target.policies": [
-    "tv_aws_agentcore_tool.knowledge_bases"
-  ],
-  "tv_aws_agentcore_tool.knowledge_bases": [
     "aws_bedrockagent_knowledge_base.hr_policies"
   ],
   "aws_s3_bucket.hr_policies": [

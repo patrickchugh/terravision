@@ -9,14 +9,12 @@ update:
     label: AgentCore Gateway Tools (MCP)
   aws_bedrockagentcore_code_interpreter.builtin:
     label: Code Interpreter (built-in)
-  tv_aws_agentcore_tool.web_search:
-    label: Web Search (built-in)
   tv_aws_bedrock_model.claude:
     label: Amazon Bedrock Claude
   tv_aws_server.crm_api:
     label: CRM API
   aws_bedrockagentcore_gateway_target.web_search:
-    label: Gateway Target Web Search
+    label: Web Search (built-in)
   aws_bedrockagentcore_gateway_target.orders:
     label: Gateway Target Orders
   aws_bedrockagentcore_gateway_target.crm:

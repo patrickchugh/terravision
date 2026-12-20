@@ -12,6 +12,23 @@ Handler Types:
 See AGENTS.md for detailed documentation on the handler architecture.
 """
 
+# Resources that should be grouped together into a "Load Balancer" zone
+# These form a logical load balancer unit
+GCP_LOAD_BALANCER_COMPONENTS = [
+    # Global HTTP(S) LB components
+    "google_compute_global_forwarding_rule",
+    "google_compute_target_http_proxy",
+    "google_compute_target_https_proxy",
+    "google_compute_url_map",
+    "google_compute_backend_service",
+    "google_compute_health_check",
+    "google_compute_global_address",
+    # Regional/Network LB components
+    "google_compute_region_backend_service",
+    "google_compute_target_pool",
+    "google_compute_http_health_check",
+]
+
 # Resource handler configurations for GCP resources
 # Maps Terraform resource types to their handler configurations
 RESOURCE_HANDLER_CONFIGS = {
@@ -28,9 +45,7 @@ RESOURCE_HANDLER_CONFIGS = {
         ],
     },
     "google_compute_subnetwork": {
-        "description": "Hybrid: Create region nodes and link to subnets (VPC→Subnet becomes VPC→Region→Subnet)",
-        "handler_execution_order": "before",  # Run custom function FIRST to prepare metadata
-        "additional_handler_function": "gcp_prepare_subnet_region_metadata",
+        "description": "Pure Config-Driven: Create region nodes and link to subnets (VPC→Subnet becomes VPC→Region→Subnet)",
         "transformations": [
             # Insert Region nodes between VPC and subnet
             # This transformer handles both unlinking and relinking in one operation
@@ -42,15 +57,14 @@ RESOURCE_HANDLER_CONFIGS = {
                     "parent_pattern": "google_compute_network",
                     "child_pattern": "google_compute_subnetwork",
                     "intermediate_node_generator": "generate_region_node_name",
+                    "plan_metadata_keys": ["region", "location"],
                     "create_if_missing": True,
                 },
             },
         ],
     },
     "google_compute_instance": {
-        "description": "Hybrid: Create zone nodes and link to instances (Subnet→Instance becomes Subnet→Zone→Instance)",
-        "handler_execution_order": "before",  # Run custom function FIRST to prepare metadata
-        "additional_handler_function": "gcp_prepare_zone_metadata",
+        "description": "Pure Config-Driven: Create zone nodes and link to instances (Subnet→Instance becomes Subnet→Zone→Instance)",
         "transformations": [
             # Insert Zone nodes between subnet/region and instance
             # This handles the case where instances point directly to subnets
@@ -62,15 +76,14 @@ RESOURCE_HANDLER_CONFIGS = {
                     "parent_pattern": "google_compute_subnetwork",
                     "child_pattern": "google_compute_instance",
                     "intermediate_node_generator": "generate_zone_node_name",
+                    "plan_metadata_keys": ["zone"],
                     "create_if_missing": True,
                 },
             },
         ],
     },
     "google_container_cluster": {
-        "description": "Hybrid: Create region nodes and link to GKE clusters (GKE is regional)",
-        "handler_execution_order": "before",  # Run custom function FIRST to prepare metadata
-        "additional_handler_function": "gcp_prepare_subnet_region_metadata",
+        "description": "Pure Config-Driven: Create region nodes and link to GKE clusters (GKE is regional)",
         "transformations": [
             # Insert Region nodes between VPC and GKE cluster
             # GKE clusters are regional resources
@@ -82,6 +95,7 @@ RESOURCE_HANDLER_CONFIGS = {
                     "parent_pattern": "google_compute_network",
                     "child_pattern": "google_container_cluster",
                     "intermediate_node_generator": "generate_region_node_name",
+                    "plan_metadata_keys": ["region", "location"],
                     "create_if_missing": True,
                 },
             },
@@ -94,9 +108,7 @@ RESOURCE_HANDLER_CONFIGS = {
         "transformations": [],
     },
     "google_compute_region_instance_group_manager": {
-        "description": "Hybrid: Create region nodes and link to regional instance group managers",
-        "handler_execution_order": "before",
-        "additional_handler_function": "gcp_prepare_subnet_region_metadata",
+        "description": "Pure Config-Driven: Create region nodes and link to regional instance group managers",
         "transformations": [
             # Insert Region nodes between VPC and regional instance group manager
             {
@@ -107,6 +119,7 @@ RESOURCE_HANDLER_CONFIGS = {
                     "parent_pattern": "google_compute_network",
                     "child_pattern": "google_compute_region_instance_group_manager",
                     "intermediate_node_generator": "generate_region_node_name",
+                    "plan_metadata_keys": ["region", "location"],
                     "create_if_missing": True,
                 },
             },
@@ -124,9 +137,19 @@ RESOURCE_HANDLER_CONFIGS = {
     #
     # Load Balancer grouping - groups all LB components into a tv_gcp_load_balancer zone
     "google_compute_global_forwarding_rule": {
-        "description": "Pure Function: Group load balancer components into tv_gcp_load_balancer zone",
-        "handler_execution_order": "after",  # Run after other handlers
-        "additional_handler_function": "gcp_group_load_balancer_components",
-        "transformations": [],
+        "description": "Pure Config-Driven: Box a load balancer's parts (forwarding rule, proxies, URL map, backend service, health check, address) together",
+        "transformations": [
+            {
+                # Arrows into the parts from outside the box are dropped, so
+                # the load balancer is entered through its forwarding rule;
+                # arrows from the parts to their backends stay
+                "operation": "move_into_group",
+                "params": {
+                    "resource_pattern": GCP_LOAD_BALANCER_COMPONENTS,
+                    "group_name": "tv_gcp_load_balancer.http_load_balancer",
+                    "detach_incoming": True,
+                },
+            },
+        ],
     },
 }
