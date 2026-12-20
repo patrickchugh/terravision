@@ -1,10 +1,10 @@
 {
   "tv_aws_users.employees": [
     "aws_cognito_user_pool.workforce",
-    "aws_bedrockagentcore_workload_identity.supervisor"
+    "aws_bedrockagentcore_workload_identity.this"
   ],
   "aws_group.bedrock_agentcore": [
-    "aws_bedrockagentcore_workload_identity.supervisor",
+    "aws_bedrockagentcore_workload_identity.this",
     "aws_bedrockagentcore_agent_runtime.supervisor",
     "aws_bedrockagentcore_memory.sessions",
     "aws_bedrockagentcore_browser.builtin",
@@ -15,9 +15,10 @@
     "tv_aws_agentcore_tool.knowledge_bases",
     "aws_bedrockagentcore_oauth2_credential_provider.docs"
   ],
-  "aws_bedrockagentcore_workload_identity.supervisor": [
+  "aws_bedrockagentcore_workload_identity.this": [
     "aws_cognito_user_pool.workforce",
-    "aws_bedrockagentcore_agent_runtime.supervisor"
+    "aws_bedrockagentcore_agent_runtime.supervisor",
+    "aws_bedrockagentcore_gateway.enterprise"
   ],
   "aws_bedrockagentcore_agent_runtime.supervisor": [
     "tv_aws_bedrock_model.claude",

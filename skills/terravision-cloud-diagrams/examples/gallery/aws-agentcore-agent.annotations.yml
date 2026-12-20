@@ -5,8 +5,6 @@ title: Amazon Bedrock AgentCore customer support agent with gateway tools, memor
 update:
   aws_bedrockagentcore_agent_runtime.assistant:
     label: AgentCore Runtime Assistant
-  aws_bedrockagentcore_workload_identity.assistant:
-    label: AgentCore Identity Inbound Auth
   aws_bedrockagentcore_gateway.tools:
     label: AgentCore Gateway Tools (MCP)
   aws_bedrockagentcore_code_interpreter.builtin:
@@ -30,7 +28,7 @@ update:
   aws_bedrockagentcore_api_key_credential_provider.crm:
     label: API Key Credential CRM
 connect:
-  aws_bedrockagentcore_workload_identity.assistant:
+  aws_bedrockagentcore_workload_identity.this:
   - aws_cognito_user_pool.customers: Validates JWT
   aws_bedrockagentcore_agent_runtime.assistant:
   - tv_aws_bedrock_model.claude: InvokeModel
@@ -43,11 +41,11 @@ flows:
     steps:
     - resource: tv_aws_users.customers -> aws_cognito_user_pool.customers
       detail: The customer signs in with Amazon Cognito and gets a token
-    - resource: tv_aws_users.customers -> aws_bedrockagentcore_workload_identity.assistant
+    - resource: tv_aws_users.customers -> aws_bedrockagentcore_workload_identity.this
       detail: and sends a message with the token to the agent's endpoint
-    - resource: aws_bedrockagentcore_workload_identity.assistant -> aws_cognito_user_pool.customers
+    - resource: aws_bedrockagentcore_workload_identity.this -> aws_cognito_user_pool.customers
       detail: AgentCore Identity validates the token against the user pool's signing keys
-    - resource: aws_bedrockagentcore_workload_identity.assistant -> aws_bedrockagentcore_agent_runtime.assistant
+    - resource: aws_bedrockagentcore_workload_identity.this -> aws_bedrockagentcore_agent_runtime.assistant
       detail: and passes the request to the runtime with the customer's identity
     - resource: aws_bedrockagentcore_agent_runtime.assistant -> aws_bedrockagentcore_memory.conversations
       detail: The agent loads the conversation and what it remembers about the customer
