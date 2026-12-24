@@ -5,6 +5,7 @@ import sys
 import traceback
 import click
 
+import modules.agentcore_project as agentcore_project
 import modules.annotations as annotations
 import modules.drawing as drawing
 import modules.graphmaker as graphmaker
@@ -15,6 +16,8 @@ import modules.tfwrapper as tfwrapper
 import modules.tgwrapper as tgwrapper
 import modules.resource_handlers as resource_handlers
 import modules.llm as llm
+import modules.security_scan as security_scan
+import modules.state_reader as state_reader
 import modules.validators as validators
 import modules.fileparser as fileparser
 from modules.config_loader import load_config
@@ -93,6 +96,7 @@ def _safe_compile_tfdata(
     graphfile: str = "",
     upgrade: bool = False,
     aibackend: str = "",
+    mockcreds: bool = False,
 ) -> Dict[str, Any]:
     """Run compile_tfdata with TerravisionError handling.
 
@@ -111,6 +115,7 @@ def _safe_compile_tfdata(
             graphfile,
             upgrade,
             aibackend=aibackend,
+            mockcreds=mockcreds,
         )
     except helpers.TerravisionError as e:
         if debug:
@@ -163,6 +168,7 @@ def _enrich_graph_data(
         resource_handlers.handle_special_cases,
         graphmaker.inject_data_source_nodes,
         graphmaker.add_relations,
+        agentcore_project.inject_agentcore_project,
         graphmaker.consolidate_nodes,
         annotations.add_annotations,
         graphmaker.detect_and_set_counts,
@@ -173,6 +179,7 @@ def _enrich_graph_data(
         graphmaker.reverse_relations,
         helpers.find_bidirectional_links,
         resource_handlers.match_resources,
+        graphmaker.group_repeated_types,
         graphmaker.place_annotation_groups,
     ]
     # A run that has gone wrong stops with an error naming the step, instead
@@ -209,6 +216,7 @@ def compile_tfdata(
     graphfile: str = "",
     upgrade: bool = False,
     aibackend: str = "",
+    mockcreds: bool = False,
 ) -> Dict[str, Any]:
     """Compile Terraform data from source files into enriched graph dictionary.
 
@@ -295,7 +303,7 @@ def compile_tfdata(
                 helpers.export_tfdata(tfdata)
         else:
             tfdata = tfwrapper.process_terraform_source(
-                source, varfile, workspace, annotate, debug, upgrade
+                source, varfile, workspace, annotate, debug, upgrade, mockcreds
             )
 
     # Detect cloud provider and store in tfdata (multi-cloud support)
@@ -480,6 +488,12 @@ def cli(ctx) -> None:
     help="Run terraform init with -upgrade to update modules/providers",
 )
 @click.option(
+    "--mockcreds",
+    is_flag=True,
+    default=False,
+    help="Plan AWS or Google Cloud code with placeholder credentials, for no cloud access at all (also tried automatically when credentials are missing). Data sources that look up existing resources still need real credentials; Azure always does",
+)
+@click.option(
     "--engine",
     default="auto",
     envvar="TERRAVISION_ENGINE",
@@ -530,6 +544,7 @@ def draw(
     planfile: str,
     graphfile: str,
     upgrade: bool,
+    mockcreds: bool,
     engine: str,
     use_tf_names: bool,
     use_resource_names: bool,
@@ -563,6 +578,7 @@ def draw(
         graphfile,
         upgrade,
         aibackend=ai_annotate,
+        mockcreds=mockcreds,
     )
 
     # Strip networking groups for simplified diagrams, bridging connections
@@ -588,6 +604,9 @@ def draw(
             final_outfile = f"{outfile}-{provider}"
 
     drawing.render_diagram(tfdata, show, final_outfile, format, source)
+    tip = "" if simplified else helpers.simplify_tip(tfdata)
+    if tip:
+        click.echo(click.style(f"\nTip: {tip}", fg="cyan"))
 
 
 @cli.command(cls=ColorCommand)
@@ -658,6 +677,12 @@ def draw(
     help="Run terraform init with -upgrade to update modules/providers",
 )
 @click.option(
+    "--mockcreds",
+    is_flag=True,
+    default=False,
+    help="Plan AWS or Google Cloud code with placeholder credentials, for no cloud access at all (also tried automatically when credentials are missing). Data sources that look up existing resources still need real credentials; Azure always does",
+)
+@click.option(
     "--engine",
     default="auto",
     envvar="TERRAVISION_ENGINE",
@@ -678,6 +703,7 @@ def graphdata(
     planfile: str = "",
     graphfile: str = "",
     upgrade: bool = False,
+    mockcreds: bool = False,
     engine: str = "auto",
 ) -> None:
     """List cloud resources and relations as drawable JSON."""
@@ -706,6 +732,7 @@ def graphdata(
         graphfile,
         upgrade,
         aibackend=ai_annotate if not show_services else "",
+        mockcreds=mockcreds,
     )
     if simplified:
         graphmaker.simplify_graphdict(tfdata)
@@ -792,6 +819,12 @@ def graphdata(
     help="Run terraform init with -upgrade to update modules/providers",
 )
 @click.option(
+    "--mockcreds",
+    is_flag=True,
+    default=False,
+    help="Plan AWS or Google Cloud code with placeholder credentials, for no cloud access at all (also tried automatically when credentials are missing). Data sources that look up existing resources still need real credentials; Azure always does",
+)
+@click.option(
     "--engine",
     default="auto",
     envvar="TERRAVISION_ENGINE",
@@ -839,6 +872,19 @@ def graphdata(
     default="",
     help="Diagram title (overrides any title in annotation files)",
 )
+@click.option(
+    "--state",
+    "statefile",
+    default="",
+    type=click.Path(),
+    help="Terraform state (terraform show -json, or terraform state pull) to show deployed values in the details panel; secrets are redacted",
+)
+@click.option(
+    "--security",
+    default="",
+    type=click.Choice(["", "auto", "checkov", "trivy"], case_sensitive=False),
+    help="Run a security scanner on the plan and show its findings on the diagram: auto (Checkov, else Trivy), checkov or trivy",
+)
 def visualise(
     debug: bool,
     source: str,
@@ -851,6 +897,7 @@ def visualise(
     planfile: str,
     graphfile: str,
     upgrade: bool,
+    mockcreds: bool,
     engine: str,
     format: str,
     ai_annotate: str,
@@ -860,6 +907,8 @@ def visualise(
     fontsize: int,
     iconsize: int,
     title: str,
+    statefile: str,
+    security: str,
 ) -> None:
     """Generate interactive HTML architecture diagram"""
     if helpers.is_graph_file_source(source):
@@ -903,6 +952,7 @@ def visualise(
         graphfile,
         upgrade,
         aibackend=ai_annotate,
+        mockcreds=mockcreds,
     )
 
     # Strip networking groups for simplified diagrams
@@ -925,6 +975,25 @@ def visualise(
         provider = tfdata["provider_detection"].get("primary_provider", "aws")
         if not outfile.endswith(f"-{provider}"):
             final_outfile = f"{outfile}-{provider}"
+
+    if statefile:
+        try:
+            for message in state_reader.attach_state(tfdata, statefile):
+                # Information, not a warning: cyan like the tips, not yellow
+                click.echo(click.style(f"\n{message}", fg="cyan"))
+        except state_reader.StateError as err:
+            click.echo(click.style(f"\nERROR: {err}", fg="red", bold=True))
+            sys.exit(1)
+
+    if security:
+        click.echo(click.style("\nRunning security scan...", fg="white", bold=True))
+        try:
+            for message in security_scan.attach_findings(tfdata, security):
+                # Information, not a warning: cyan like the tips, not yellow
+                click.echo(click.style(f"\n{message}", fg="cyan"))
+        except security_scan.ScanError as err:
+            click.echo(click.style(f"\nERROR: {err}", fg="red", bold=True))
+            sys.exit(1)
 
     html_renderer.render_html(tfdata, show, final_outfile, source)
 

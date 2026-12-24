@@ -65,13 +65,13 @@
     "aws_vpc_endpoint.ecr_ec2_sqs~3"
   ],
   "aws_subnet.data~1": [
-    "aws_rds_aurora_postgres.orders~1"
+    "tv_aws_rds_aurora_postgres.orders~1"
   ],
   "aws_subnet.data~2": [
-    "aws_rds_aurora_postgres.orders~2"
+    "tv_aws_rds_aurora_postgres.orders~2"
   ],
   "aws_subnet.data~3": [
-    "aws_rds_aurora_postgres.orders~3"
+    "tv_aws_rds_aurora_postgres.orders~3"
   ],
   "aws_alb.ingress~1": [
     "aws_instance.on_demand_node~1",
@@ -85,7 +85,7 @@
     "aws_instance.on_demand_node~3",
     "aws_spot_instance_request.spot_node~3"
   ],
-  "aws_rds_aurora_postgres.orders~1": [],
+  "tv_aws_rds_aurora_postgres.orders~1": [],
   "aws_cloudwatch_event_rule.spot_interruption": [
     "aws_sqs_queue.karpenter_interruption"
   ],
@@ -117,7 +117,7 @@
     "aws_spot_instance_request.spot_node~1"
   ],
   "aws_instance.on_demand_node~1": [
-    "aws_rds_aurora_postgres.orders~1",
+    "tv_aws_rds_aurora_postgres.orders~1",
     "aws_vpc_endpoint.s3_gateway"
   ],
   "aws_spot_instance_request.spot_node~1": [],
@@ -126,7 +126,7 @@
     "aws_spot_instance_request.spot_node~2"
   ],
   "aws_instance.on_demand_node~2": [
-    "aws_rds_aurora_postgres.orders~2",
+    "tv_aws_rds_aurora_postgres.orders~2",
     "aws_vpc_endpoint.s3_gateway"
   ],
   "aws_spot_instance_request.spot_node~2": [],
@@ -135,7 +135,7 @@
     "aws_spot_instance_request.spot_node~3"
   ],
   "aws_instance.on_demand_node~3": [
-    "aws_rds_aurora_postgres.orders~3",
+    "tv_aws_rds_aurora_postgres.orders~3",
     "aws_vpc_endpoint.s3_gateway"
   ],
   "aws_spot_instance_request.spot_node~3": [],

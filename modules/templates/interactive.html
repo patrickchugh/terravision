@@ -70,6 +70,16 @@
             line-height: 1;
         }
         .ctrl-btn:hover { background: #e8e8e8; }
+        #btn-security { width: auto; padding: 0 10px; color: #c0392b; font-weight: 600; }
+        .finding { border-left: 3px solid #7f8c8d; padding: 6px 10px; margin: 0 0 8px; background: #0f1f38; }
+        .finding .sev { font-size: 11px; font-weight: 700; margin-right: 6px; }
+        .sev-CRITICAL { color: #ff4d4f; } .sev-HIGH { color: #ff7a45; }
+        .sev-MEDIUM { color: #ffc53d; } .sev-LOW { color: #73d13d; }
+        .sev-UNRATED, .sev-UNKNOWN { color: #8fa3bf; }
+        .finding-CRITICAL { border-left-color: #ff4d4f; } .finding-HIGH { border-left-color: #ff7a45; }
+        .finding-MEDIUM { border-left-color: #ffc53d; } .finding-LOW { border-left-color: #73d13d; }
+        .finding a { color: #00d4ff; }
+        .finding .where { color: #8fa3bf; font-size: 12px; cursor: pointer; text-decoration: underline; }
         .ctrl-btn.active { background: #e8f4fd; border-color: #3498db; color: #3498db; }
 
         /* Search */
@@ -244,7 +254,7 @@
             font-weight: 500;
             color: #5a7a9a;
             vertical-align: top;
-            width: 40%;
+            width: 32%;
             overflow: hidden;
             text-overflow: ellipsis;
         }
@@ -255,7 +265,7 @@
             word-break: break-word;
             overflow-wrap: break-word;
             vertical-align: top;
-            width: 60%;
+            width: 68%;
         }
         .attr-val.computed { color: #3a5a7a; font-style: italic; }
         .attr-val-box {
@@ -272,6 +282,42 @@
             overflow-y: auto;
         }
         .attr-val-box.computed { color: #3a5a7a; font-style: italic; }
+        /* Where a value comes from, and how the code computes it */
+        .attr-source {
+            display: inline-block;
+            font-size: 9px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            padding: 1px 5px;
+            margin-bottom: 3px;
+            border-radius: 3px;
+            border: 1px solid #1a2a4a;
+            color: #5a7a9a;
+        }
+        .attr-source-deployed { color: #4ade80; border-color: #1f5136; }
+        .attr-note { margin-top: 4px; }
+        .attr-note-label {
+            display: block;
+            font-size: 9px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: #5a7a9a;
+            margin-bottom: 2px;
+        }
+        .attr-plan-differs .attr-note-label { color: #fbbf24; }
+        .attr-plan-differs .attr-val-box { border-color: #6b5314; }
+        .attr-val-box.code { color: #9ab8d8; background: #0d1729; border-style: dashed; }
+        /* JSON keeps its lines and scrolls sideways instead of wrapping */
+        .attr-val-box.json, .modal-content.json {
+            white-space: pre;
+            word-break: normal;
+            overflow-x: auto;
+        }
+        .attr-val-box.json { max-height: 320px; }
+        .attr-val-box::-webkit-scrollbar, .modal-content::-webkit-scrollbar { width: 6px; height: 6px; }
+        .attr-val-box::-webkit-scrollbar-track, .modal-content::-webkit-scrollbar-track { background: #0d1f3c; }
+        .attr-val-box::-webkit-scrollbar-thumb, .modal-content::-webkit-scrollbar-thumb { background: #2a4a6a; border-radius: 3px; }
+        .attr-val-box, .modal-content { scrollbar-color: #2a4a6a #0d1f3c; scrollbar-width: thin; }
         .no-metadata {
             padding: 30px 20px;
             text-align: center;
@@ -459,14 +505,20 @@
             filter: drop-shadow(0 0 3px rgba(0,212,255,1)) drop-shadow(0 0 8px rgba(0,212,255,0.6));
             animation: flow-trail-pulse 0.7s ease-in-out infinite;
         }
-        /* Bold underlay for the actual edge path when connected to selected node */
+        /* The selected resource's connections, drawn bold navy over the
+           original line so they stand out from the rest */
         .edge-bold-underlay {
             fill: none;
-            stroke: #1a3a8a;
-            stroke-width: 2.5;
+            stroke: #001f7a;
             stroke-linecap: round;
-            opacity: 0.95;
             pointer-events: none;
+        }
+        /* the original line too, so it is navy however far you zoom in */
+        .edge-selected path:not(.flow-trail) { stroke: #001f7a; }
+        .edge-selected polygon {
+            fill: #001f7a;
+            stroke: #001f7a;
+            stroke-width: 2;
         }
     </style>
 </head>
@@ -487,6 +539,7 @@
         <button class="ctrl-btn" id="btn-zoom-out" title="Zoom out">&minus;</button>
         <button class="ctrl-btn" id="btn-fit" title="Fit diagram to screen">Fit</button>
         <button class="ctrl-btn" id="btn-anim" title="Animate all edges">&#x25B6;</button>
+        <button class="ctrl-btn" id="btn-security" title="Security findings" style="display:none"></button>
     </div>
 
     <!-- Detail Panel -->
@@ -503,12 +556,12 @@
             </div>
         </div>
         <div class="panel-tabs">
-            <div class="panel-tab active" data-tab="processed">Plan Attributes</div>
-            <div class="panel-tab" data-tab="raw">Enriched</div>
+            <div class="panel-tab active" data-tab="processed">Attributes</div>
+            <div class="panel-tab" data-tab="findings" id="tab-findings" style="display:none">Findings</div>
         </div>
         <div class="panel-body">
             <div class="panel-section active" id="section-processed"></div>
-            <div class="panel-section" id="section-raw"></div>
+            <div class="panel-section" id="section-findings"></div>
         </div>
         <div class="related-section" id="related-section" style="display:none">
             <div id="related-links"></div>
@@ -631,6 +684,10 @@
                 if (f.underlay && f.underlay.parentNode) {
                     f.underlay.parentNode.removeChild(f.underlay);
                 }
+                if (f.edge) {
+                    f.edge.classList.remove('edge-selected');
+                    restoreArrowheads(f.edge);
+                }
             });
             activeFlows = [];
         }
@@ -703,7 +760,7 @@
                 // If selected node is the destination, flow points TOWARD it (forward direction is fine)
                 // The actual SVG path goes from src to dst, so reverse=false means dot moves src->dst
 
-                addFlowTrail(this, pathEl, totalLength, false);
+                addFlowTrail(this, pathEl, totalLength, false, true);
 
                 // Bidirectional: also add reverse flow
                 var srcTf2 = nmap[srcGv] || cmap[srcGv];
@@ -713,7 +770,7 @@
                     (srcTf2 && dstTf2 && bidirectional.has(dstTf2))
                 );
                 if (isBidir) {
-                    addFlowTrail(this, pathEl, totalLength, true);
+                    addFlowTrail(this, pathEl, totalLength, true, true);
                 }
             });
 
@@ -723,16 +780,56 @@
             }
         }
 
-        function addFlowTrail(edgeEl, pathEl, totalLength, reversed) {
-            // Bold underlay - render the full edge in thick black so it stands out
-            // Only add one underlay per edge (not duplicated for bidirectional)
+        // A selected connection: its line drawn this many times wider, its
+        // arrowheads this many times bigger, both in proportion to the diagram
+        var SELECTED_LINE_SCALE = 2.5;
+        var ARROWHEAD_SCALE = 2;
+
+        // Arrowheads are scaled around their tip, so the tip stays on the
+        // resource it points at
+        function enlargeArrowheads(edgeEl, pathEl, totalLength) {
+            var ends = [pathEl.getPointAtLength(0), pathEl.getPointAtLength(totalLength)];
+            var dist = function(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); };
+            edgeEl.querySelectorAll('polygon').forEach(function(poly) {
+                var pts = Array.prototype.map.call(poly.points, function(p) { return {x: p.x, y: p.y}; });
+                if (pts.length < 3) return;
+                // The line end the arrowhead sits on, then the corner furthest from it
+                var end = ends.reduce(function(best, e) {
+                    return dist(pts[0], e) < dist(pts[0], best) ? e : best;
+                });
+                var tip = pts.reduce(function(best, p) { return dist(p, end) > dist(best, end) ? p : best; });
+                poly.setAttribute('data-tv-transform', poly.getAttribute('transform') || '');
+                poly.setAttribute('transform',
+                    'translate(' + tip.x + ' ' + tip.y + ') scale(' + ARROWHEAD_SCALE + ') translate(' + (-tip.x) + ' ' + (-tip.y) + ')');
+            });
+        }
+
+        function restoreArrowheads(edgeEl) {
+            edgeEl.querySelectorAll('polygon[data-tv-transform]').forEach(function(poly) {
+                var original = poly.getAttribute('data-tv-transform');
+                if (original) poly.setAttribute('transform', original);
+                else poly.removeAttribute('transform');
+                poly.removeAttribute('data-tv-transform');
+            });
+        }
+
+        function addFlowTrail(edgeEl, pathEl, totalLength, reversed, highlight) {
+            // A selected resource's connections are redrawn whole in bold
+            // navy, arrowheads too, on top of the original line (once per
+            // edge, not again for the reverse flow of a two-way link). The
+            // animate-all mode leaves lines as they are.
             var underlay = null;
-            if (!edgeEl.querySelector('.edge-bold-underlay')) {
+            if (highlight && !edgeEl.querySelector('.edge-bold-underlay')) {
                 underlay = document.createElementNS('http://www.w3.org/2000/svg', 'path');
                 underlay.setAttribute('d', pathEl.getAttribute('d'));
                 underlay.setAttribute('class', 'edge-bold-underlay');
-                // Insert before the original path so it renders behind
-                edgeEl.insertBefore(underlay, pathEl);
+                // Wider than the line it covers, in diagram units, so it
+                // shrinks and grows with the diagram like everything else
+                var lineWidth = parseFloat(pathEl.getAttribute('stroke-width')) || 1;
+                underlay.setAttribute('stroke-width', lineWidth * SELECTED_LINE_SCALE);
+                pathEl.parentNode.insertBefore(underlay, pathEl.nextSibling);
+                edgeEl.classList.add('edge-selected');
+                enlargeArrowheads(edgeEl, pathEl, totalLength);
             }
 
             var trail = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -749,6 +846,7 @@
             activeFlows.push({
                 trail: trail,
                 underlay: underlay,
+                edge: edgeEl,
                 totalLength: totalLength,
                 trailLength: trailLength,
                 reversed: reversed,
@@ -817,7 +915,6 @@
         var panelSubtitle = document.getElementById('panel-subtitle');
         var panelInstanceBadge = document.getElementById('panel-instance-badge');
         var sectionProcessed = document.getElementById('section-processed');
-        var sectionRaw = document.getElementById('section-raw');
         var relatedSection = document.getElementById('related-section');
         var relatedLinks = document.getElementById('related-links');
         var highlightedNode = null;
@@ -859,6 +956,7 @@
                 var textEls = clickedEl.querySelectorAll('text');
                 var labels = [];
                 for (var i = 0; i < textEls.length; i++) {
+                    if (textEls[i].closest('.finding-mark')) continue;
                     var t = textEls[i].textContent.trim();
                     if (t) labels.push(t);
                 }
@@ -882,8 +980,9 @@
 
             // Populate tabs
             var planAttrs = (origMeta && Object.keys(origMeta).length > 0) ? origMeta : meta;
-            sectionProcessed.innerHTML = buildAttrTable(planAttrs);
-            sectionRaw.innerHTML = buildAttrTable(meta);
+            sectionProcessed.innerHTML = buildAttributes(
+                planAttrs, deployedFor(tfName, origKey), codeFor(tfName, origKey));
+            showFindings(findingsFor(tfName, origKey));
 
             // Activate first tab
             document.querySelectorAll('.panel-tab').forEach(function(t) { t.classList.remove('active'); });
@@ -1020,8 +1119,9 @@
             panelInstanceBadge.style.display = 'none';
 
             var planAttrs = (origMeta && Object.keys(origMeta).length > 0) ? origMeta : meta;
-            sectionProcessed.innerHTML = buildAttrTable(planAttrs);
-            sectionRaw.innerHTML = buildAttrTable(meta);
+            sectionProcessed.innerHTML = buildAttributes(
+                planAttrs, deployedFor(tfName, tfName), codeFor(tfName, tfName));
+            showFindings(findingsFor(tfName, tfName));
 
             document.querySelectorAll('.panel-tab').forEach(function(t) { t.classList.remove('active'); });
             document.querySelectorAll('.panel-section').forEach(function(s) { s.classList.remove('active'); });
@@ -1034,70 +1134,211 @@
             removeHighlight();
         }
 
+        // Deployed values from a state file (visualise --state). A numbered
+        // copy aws_x.y~2 is the state's aws_x.y[1] when Terraform counted it.
+        function deployedFor(tfName, origKey) {
+            var deployed = TERRAVISION_DATA.deployed || {};
+            var base = tfName.split('~')[0];
+            var copy = tfName.indexOf('~') > -1 ? parseInt(tfName.split('~')[1], 10) : 0;
+            var names = [origKey, tfName, base];
+            if (copy) names.push(base + '[' + (copy - 1) + ']');
+            for (var i = 0; i < names.length; i++) {
+                if (names[i] && deployed[names[i]]) return deployed[names[i]];
+            }
+            return null;
+        }
+
+        // Security findings (visualise --security), by plan address
+        var SECURITY = TERRAVISION_DATA.security || {};
+        var FINDINGS = SECURITY.by_address || {};
+
+        function lookupCandidates(tfName, origKey) {
+            var base = tfName.split('~')[0];
+            var copy = tfName.indexOf('~') > -1 ? parseInt(tfName.split('~')[1], 10) : 0;
+            var names = [origKey, tfName, base];
+            if (copy) names.push(base + '[' + (copy - 1) + ']');
+            return names;
+        }
+
+        var FINDINGS_BY_NODE = SECURITY.by_node || {};
+
+        function findingsFor(tfName, origKey) {
+            if (FINDINGS_BY_NODE[tfName]) return FINDINGS_BY_NODE[tfName];
+            var names = lookupCandidates(tfName, origKey);
+            for (var i = 0; i < names.length; i++) {
+                if (names[i] && FINDINGS[names[i]]) return FINDINGS[names[i]];
+            }
+            return null;
+        }
+
+        function findingHtml(f, address) {
+            var html = '<div class="finding finding-' + escapeHtml(f.severity) + '">' +
+                '<span class="sev sev-' + escapeHtml(f.severity) + '">' + escapeHtml(f.severity) + '</span>' +
+                escapeHtml(f.id) + ' ' + escapeHtml(f.title);
+            if (f.link && /^https:\/\//.test(f.link)) {
+                html += ' <a href="' + escapeHtml(f.link) + '" target="_blank" rel="noopener noreferrer">details</a>';
+            }
+            if (address) {
+                html += '<div class="where" data-address="' + escapeHtml(address) + '">' + escapeHtml(address) + '</div>';
+            }
+            return html + '</div>';
+        }
+
+        function showFindings(list) {
+            var tab = document.getElementById('tab-findings');
+            var section = document.getElementById('section-findings');
+            tab.style.display = list ? '' : 'none';
+            tab.textContent = list ? 'Findings (' + list.length + ')' : 'Findings';
+            section.innerHTML = list ? list.map(function(f) { return findingHtml(f); }).join('') : '';
+        }
+
         function closePanel() {
             panel.classList.remove('open');
             removeHighlight();
         }
 
-        function buildAttrTable(attrs) {
-            if (!attrs || Object.keys(attrs).length === 0) {
+        var UNKNOWN = 'Computed (known after apply)';
+        var INTERNAL_KEYS = {_instance_info: 1, _synthetic: 1, _data_source: 1};
+
+        // How the code computes each attribute (the .tf source, unresolved)
+        function codeFor(tfName, origKey) {
+            var code = TERRAVISION_DATA.code || {};
+            var names = lookupCandidates(tfName, origKey);
+            for (var i = 0; i < names.length; i++) {
+                if (names[i] && code[names[i]]) return code[names[i]];
+            }
+            return {};
+        }
+
+        function hasValue(val) {
+            return !(val === UNKNOWN || val === null || val === undefined || val === '' ||
+                (Array.isArray(val) && val.length === 0) ||
+                (typeof val === 'object' && val !== null && Object.keys(val).length === 0));
+        }
+
+        // Does the deployed value contradict what the plan states? Parts the
+        // plan leaves open (known after apply, unset) and fields the provider
+        // adds never count as a difference.
+        function contradicts(plan, deployed) {
+            plan = decodeJsonText(plan);
+            deployed = decodeJsonText(deployed);
+            if (plan === UNKNOWN || plan === true || plan === null || plan === undefined) return false;
+            if (Array.isArray(plan)) {
+                if (!Array.isArray(deployed) || deployed.length !== plan.length) return plan.length > 0;
+                for (var i = 0; i < plan.length; i++) {
+                    if (contradicts(plan[i], deployed[i])) return true;
+                }
+                return false;
+            }
+            if (typeof plan === 'object') {
+                if (!deployed || typeof deployed !== 'object') return Object.keys(plan).length > 0;
+                for (var k in plan) {
+                    if (contradicts(plan[k], deployed[k])) return true;
+                }
+                return false;
+            }
+            return String(plan) !== String(deployed);
+        }
+
+        // One list of attributes from every source: the deployed value
+        // (visualise --state) where the state has one, else the plan's,
+        // with how the code computes it underneath.
+        function buildAttributes(plan, deployed, code) {
+            plan = plan || {};
+            code = code || {};
+            var keys = {};
+            [plan, deployed || {}, code].forEach(function(src) {
+                Object.keys(src).forEach(function(k) { if (!INTERNAL_KEYS[k]) keys[k] = 1; });
+            });
+            keys = Object.keys(keys).sort();
+            if (keys.length === 0) {
                 return '<div class="no-metadata">No additional metadata available</div>';
             }
 
-            var realRows = '';
-            var computedRows = '';
-            var realCount = 0;
-            var computedCount = 0;
-            var keys = Object.keys(attrs).sort();
-
+            var rows = '';
+            var emptyRows = '';
+            var emptyCount = 0;
             for (var i = 0; i < keys.length; i++) {
                 var key = keys[i];
-                if (key === '_instance_info' || key === '_synthetic' || key === '_data_source') continue;
-
-                var val = attrs[key];
-                // Hide both "Computed (known after apply)" and null/empty values
-                var isEmpty = (
-                    val === 'Computed (known after apply)' ||
-                    val === null ||
-                    val === undefined ||
-                    val === '' ||
-                    (Array.isArray(val) && val.length === 0) ||
-                    (typeof val === 'object' && val !== null && Object.keys(val).length === 0)
-                );
-                var formattedVal;
-                try {
-                    formattedVal = formatValue(val, key);
-                } catch(e) {
-                    formattedVal = '<span class="computed">Error rendering value</span>';
-                }
-                var rowHtml = '<tr><td class="attr-key">' + escapeHtml(key) + '</td><td class="attr-val">' + formattedVal + '</td></tr>';
-
-                if (isEmpty) {
-                    computedRows += rowHtml.replace('<tr>', '<tr class="computed-row" style="display:none">');
-                    computedCount++;
+                var p = plan[key];
+                var d = deployed ? deployed[key] : undefined;
+                var hasCode = code[key] !== undefined;
+                var value, source = '';
+                if (deployed && hasValue(d)) {
+                    value = d;
+                    source = 'deployed';
+                } else if (hasValue(p)) {
+                    value = p;
+                    source = deployed ? 'plan' : '';
                 } else {
-                    realRows += rowHtml;
-                    realCount++;
+                    value = p;
+                }
+
+                // An attribute only the code names (count, depends_on) has
+                // no value to show, just its code
+                var cell = '';
+                if (value !== undefined && !(value === null && hasCode)) {
+                    try {
+                        cell = formatValue(value, key);
+                    } catch (e) {
+                        cell = '<span class="computed">Error rendering value</span>';
+                    }
+                }
+                if (source) {
+                    cell = '<span class="attr-source attr-source-' + source + '">' + source + '</span>' + cell;
+                }
+                if (source === 'deployed' && hasValue(p) && contradicts(p, d)) {
+                    cell += '<div class="attr-note attr-plan-differs"><span class="attr-note-label">plan differs</span>' +
+                        formatValue(p, key + ' (plan)') + '</div>';
+                }
+                if (hasCode) {
+                    cell += '<div class="attr-note attr-code"><span class="attr-note-label">code</span>' +
+                        formatValue(code[key], key + ' (code)', 'code') + '</div>';
+                }
+                var row = '<td class="attr-key">' + escapeHtml(key) + '</td><td class="attr-val">' + cell + '</td></tr>';
+
+                if (!hasValue(value) && !hasCode) {
+                    emptyRows += '<tr class="computed-row" style="display:none">' + row;
+                    emptyCount++;
+                } else {
+                    rows += '<tr>' + row;
                 }
             }
 
-            if (!realRows && !computedRows) {
-                return '<div class="no-metadata">No additional metadata available</div>';
-            }
-
-            var html = '<table class="attr-table">' + realRows + computedRows + '</table>';
-            if (computedCount > 0) {
+            var html = '<table class="attr-table">' + rows + emptyRows + '</table>';
+            if (emptyCount > 0) {
                 html += '<div class="computed-toggle" data-shown="false">'
-                    + '<span class="computed-toggle-link">Show ' + computedCount + ' empty/computed field' + (computedCount > 1 ? 's' : '') + '</span>'
+                    + '<span class="computed-toggle-link">Show ' + emptyCount + ' empty/computed field' + (emptyCount > 1 ? 's' : '') + '</span>'
                     + '</div>';
             }
             return html;
         }
 
+        // A value with any JSON text in it decoded, at any depth: the state
+        // keeps policies as strings, so inline_policy is a list of objects
+        // whose "policy" is JSON text.
+        function decodeJsonText(val) {
+            if (typeof val === 'string') {
+                var t = val.trim();
+                if ((t.charAt(0) === '{' && t.charAt(t.length - 1) === '}') ||
+                    (t.charAt(0) === '[' && t.charAt(t.length - 1) === ']')) {
+                    try { return decodeJsonText(JSON.parse(t)); } catch (e) { return val; }
+                }
+                return val;
+            }
+            if (Array.isArray(val)) return val.map(decodeJsonText);
+            if (val && typeof val === 'object') {
+                var out = {};
+                Object.keys(val).forEach(function(k) { out[k] = decodeJsonText(val[k]); });
+                return out;
+            }
+            return val;
+        }
+
         // Store raw values for copy/expand - keyed by unique id
         var rawValues = {};
 
-        function formatValue(val, key) {
+        function formatValue(val, key, kind) {
             if (val === null || val === undefined) {
                 return '<div class="attr-val-box computed">null</div>';
             }
@@ -1105,18 +1346,18 @@
                 return '<div class="attr-val-box computed">' + escapeHtml(val) + '</div>';
             }
 
-            var rawStr;
-            if (typeof val === 'object') {
-                rawStr = JSON.stringify(val, null, 2);
-            } else {
-                rawStr = String(val);
-            }
+            // JSON written as text (IAM policies, often inside a list such
+            // as inline_policy) is shown indented, not as one long line
+            var decoded = decodeJsonText(val);
+            var isJson = typeof decoded === 'object' && decoded !== null;
+            var rawStr = isJson ? JSON.stringify(decoded, null, 2) : String(val);
 
             // Generate a unique id for this value
             var uid = 'v' + Math.random().toString(36).substr(2, 8);
             rawValues[uid] = { key: key, value: rawStr };
 
-            var displayHtml = '<div class="attr-val-box">' + escapeHtml(rawStr) + '</div>';
+            rawValues[uid].json = isJson;
+            var displayHtml = '<div class="attr-val-box' + (isJson ? ' json' : '') + (kind ? ' ' + kind : '') + '">' + escapeHtml(rawStr) + '</div>';
 
             // Add action buttons
             displayHtml += '<div class="attr-actions">';
@@ -1161,7 +1402,9 @@
             var item = rawValues[uid];
             if (!item) return;
             document.getElementById('modal-field-name').textContent = item.key;
-            document.getElementById('modal-content').textContent = item.value;
+            var modalContent = document.getElementById('modal-content');
+            modalContent.textContent = item.value;
+            modalContent.classList.toggle('json', !!item.json);
             document.getElementById('expand-modal').style.display = 'flex';
         };
 
@@ -1228,6 +1471,103 @@
         document.getElementById('panel-close').addEventListener('click', closePanel);
 
         // Click on SVG nodes
+        // Mark resources with security findings, and list them all
+        (function() {
+            var total = 0;
+            for (var a in FINDINGS) total += FINDINGS[a].length;
+            if (!total) return;
+            var button = document.getElementById('btn-security');
+            button.style.display = '';
+            button.textContent = 'Security (' + total + ')';
+            var reverseOrig = {};
+            var origMap = TERRAVISION_DATA.original_name_map || {};
+            var nodeElements = {};
+            var allMap = Object.assign({}, nodeMap, TERRAVISION_DATA.cluster_id_map || {});
+            svg.selectAll('.node, .cluster').each(function() {
+                var titleEl = this.querySelector('title');
+                var gvId = titleEl ? titleEl.textContent.trim() : '';
+                nodeElements[gvId] = this;
+                var tfName = allMap[gvId];
+                if (!tfName) return;
+                var list = findingsFor(tfName, origMap[tfName] || tfName);
+                if (!list) return;
+                var box = this.getBBox();
+                var worst = list[0].severity;
+                var colour = {CRITICAL: '#ff4d4f', HIGH: '#ff7a45', MEDIUM: '#faad14', LOW: '#52c41a'}[worst] || '#8fa3bf';
+                // A warning sign (triangle with "!"), coloured by the worst
+                // severity, with the count on a tag beside it: unlike the
+                // round flow step numbers
+                // Unrated findings (Checkov without a Prisma Cloud key) get
+                // the classic road sign: white, red border, black "!"
+                var rated = colour !== '#8fa3bf';
+                var fill = rated ? colour : '#fff';
+                var edge = rated ? '#fff' : '#e02424';
+                var ink = (!rated || worst === 'MEDIUM' || worst === 'LOW') ? '#1a1a1a' : '#fff';
+                var tipX = box.x + box.width - 40, top = box.y - 30, side = 72;
+                var h = side * Math.sqrt(3) / 2;
+                var mark = d3.select(this).append('g').attr('class', 'finding-mark');
+                mark.append('path')
+                    .attr('d', 'M' + tipX + ',' + top + ' L' + (tipX + side / 2) + ',' + (top + h) +
+                        ' L' + (tipX - side / 2) + ',' + (top + h) + ' Z')
+                    .attr('fill', fill).attr('stroke', edge).attr('stroke-width', rated ? 5 : 8)
+                    .attr('stroke-linejoin', 'round');
+                mark.append('text').attr('x', tipX).attr('y', top + h - 10)
+                    .attr('text-anchor', 'middle').attr('font-size', 44).attr('font-weight', 800)
+                    .attr('font-family', 'Arial, sans-serif').attr('fill', ink).text('!');
+                var label = String(list.length);
+                var tagW = 22 + 20 * label.length, tagX = tipX + side / 2 + 4, tagY = top + h - 40;
+                mark.append('rect').attr('x', tagX).attr('y', tagY).attr('width', tagW).attr('height', 40)
+                    .attr('rx', 6).attr('fill', fill).attr('stroke', edge).attr('stroke-width', 4);
+                mark.append('text').attr('x', tagX + tagW / 2).attr('y', tagY + 30)
+                    .attr('text-anchor', 'middle').attr('font-size', 30).attr('font-weight', 700)
+                    .attr('font-family', 'Arial, sans-serif').attr('fill', ink).text(label);
+                mark.append('title').text(list.length + ' security finding(s), worst ' + worst);
+            });
+            button.addEventListener('click', function() {
+                panelTitle.textContent = 'Security findings';
+                panelSubtitle.textContent = total + ' from ' + (SECURITY.scanner || 'scanner');
+                panelInstanceBadge.style.display = 'none';
+                var rows = [];
+                Object.keys(FINDINGS).sort().forEach(function(address) {
+                    FINDINGS[address].forEach(function(f) { rows.push([f, address]); });
+                });
+                var order = {CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3};
+                rows.sort(function(x, y) {
+                    return ((order[x[0].severity] !== undefined ? order[x[0].severity] : 4) -
+                            (order[y[0].severity] !== undefined ? order[y[0].severity] : 4));
+                });
+                sectionProcessed.innerHTML = rows.map(function(r) { return findingHtml(r[0], r[1]); }).join('');
+                showFindings(null);
+                document.querySelectorAll('.panel-tab').forEach(function(t) { t.classList.remove('active'); });
+                document.querySelectorAll('.panel-section').forEach(function(sec) { sec.classList.remove('active'); });
+                document.querySelector('.panel-tab[data-tab="processed"]').classList.add('active');
+                sectionProcessed.classList.add('active');
+                sectionProcessed.querySelectorAll('.where').forEach(function(el) {
+                    el.addEventListener('click', function() {
+                        var address = el.getAttribute('data-address');
+                        var gvId = null;
+                        for (var id in allMap) {
+                            var listed = FINDINGS_BY_NODE[allMap[id]] || [];
+                            if (allMap[id] === address || origMap[allMap[id]] === address ||
+                                listed === FINDINGS[address] ||
+                                (FINDINGS[address] || []).some(function(f) { return listed.indexOf(f) > -1; })) {
+                                gvId = id; break;
+                            }
+                        }
+                        if (gvId && nodeElements[gvId]) {
+                            var nodeEl = nodeElements[gvId];
+                            openPanel(gvId, nodeEl);
+                            addHighlight(nodeEl);
+                        } else {
+                            showNonDrawnResource(address);
+                        }
+                    });
+                });
+                relatedSection && (relatedSection.style.display = 'none');
+                panel.classList.add('open');
+            });
+        })();
+
         svg.selectAll('.node').on('click', function(event) {
             event.stopPropagation();
 

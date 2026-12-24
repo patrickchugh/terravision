@@ -6,7 +6,7 @@ Patterns support wildcards via substring matching.
 
 RESOURCE_HANDLER_CONFIGS = {
     "aws_eks_node_group": {
-        "description": "Expand EKS node groups to numbered instances per subnet",
+        "description": "Pure Config-Driven: Expand EKS node groups to numbered instances per subnet",
         "transformations": [
             {
                 "operation": "expand_to_numbered_instances",
@@ -19,7 +19,7 @@ RESOURCE_HANDLER_CONFIGS = {
         ],
     },
     "aws_eks_fargate_profile": {
-        "description": "Expand Fargate profiles to numbered instances per subnet",
+        "description": "Pure Config-Driven: Expand Fargate profiles to numbered instances per subnet",
         "transformations": [
             {
                 "operation": "expand_to_numbered_instances",
@@ -32,7 +32,7 @@ RESOURCE_HANDLER_CONFIGS = {
         ],
     },
     "aws_iam_instance_profile": {
-        "description": "Config-Only: Bridge IAM role connections through instance profiles to target resources (launch templates, EC2, etc.)",
+        "description": "Pure Config-Driven: Bridge IAM role connections through instance profiles to target resources (launch templates, EC2, etc.)",
         "transformations": [
             {
                 "operation": "create_transitive_links",
@@ -46,7 +46,7 @@ RESOURCE_HANDLER_CONFIGS = {
         ],
     },
     "aws_iam_role_policy_attachment": {
-        "description": "Config-Only: Bridge IAM role connections through policy attachments to target policy",
+        "description": "Pure Config-Driven: Bridge IAM role connections through policy attachments to target policy",
         "transformations": [
             {
                 "operation": "link_via_common_connection",
@@ -66,11 +66,11 @@ RESOURCE_HANDLER_CONFIGS = {
         ],
     },
     "aws_autoscaling_group": {
-        "description": "Expand autoscaling groups, launch templates and policies to numbered instances per subnet",
+        "description": "Pure Function: Expand autoscaling groups, launch templates and policies to numbered instances per subnet",
         "additional_handler_function": "expand_autoscaling_groups_to_subnets",
     },
     "random_string": {
-        "description": "Remove random string resources",
+        "description": "Pure Config-Driven: Remove random string resources",
         "transformations": [
             {
                 "operation": "delete_nodes",
@@ -82,9 +82,7 @@ RESOURCE_HANDLER_CONFIGS = {
         ],
     },
     "aws_customer_gateway": {
-        "description": "Pure config-driven: draw customer gateways, the AWS record "
-        "of a router on the customer's premises, inside a corporate data centre "
-        "box outside the AWS Cloud",
+        "description": "Pure Config-Driven: Draw customer gateways, the AWS record of a router on the customer's premises, inside a corporate data centre box outside the AWS Cloud",
         "transformations": [
             {
                 "operation": "move_into_group",
@@ -96,7 +94,7 @@ RESOURCE_HANDLER_CONFIGS = {
         ],
     },
     "aws_db_subnet_group": {
-        "description": "Move DB subnet groups from subnets to VPC, redirect to security groups",
+        "description": "Pure Config-Driven: Move DB subnet groups from subnets to VPC, redirect to security groups",
         "transformations": [
             {
                 "operation": "move_to_vpc_parent",
@@ -113,7 +111,7 @@ RESOURCE_HANDLER_CONFIGS = {
         ],
     },
     "aws_cloudfront_distribution": {
-        "description": "Connect CloudFront to load balancers and handle origins",
+        "description": "Pure Config-Driven: Connect CloudFront to the load balancers and other origins it serves",
         "transformations": [
             {
                 "operation": "link_via_shared_child",
@@ -133,10 +131,9 @@ RESOURCE_HANDLER_CONFIGS = {
                 },
             },
         ],
-        "additional_handler_function": "handle_cf_origins",
     },
     "aws_api_gateway_rest_api": {
-        "description": "Config-Only: Link consolidated API Gateway to Lambda via shared lambda_permission connection",
+        "description": "Pure Config-Driven: Link consolidated API Gateway to Lambda via shared lambda_permission connection",
         "transformations": [
             {
                 "operation": "link_via_common_connection",
@@ -149,7 +146,7 @@ RESOURCE_HANDLER_CONFIGS = {
         ],
     },
     "aws_route_table": {
-        "description": "Give each subnet its own copy of a route table shared with its siblings - a node can only be drawn in one cluster, so sharing leaves the other subnets empty and they drift out of their parent (Pure Config-Driven)",
+        "description": "Pure Config-Driven: Give each subnet its own copy of a route table shared with its siblings - a node can only be drawn in one cluster, so sharing leaves the other subnets empty and they drift out of their parent",
         "transformations": [
             {
                 "operation": "expand_shared_children",
@@ -161,10 +158,20 @@ RESOURCE_HANDLER_CONFIGS = {
         ],
     },
     "aws_subnet": {
-        "description": "Create availability zone nodes and link to subnets",
-        "handler_execution_order": "before",  # Run custom function FIRST to prepare metadata
-        "additional_handler_function": "aws_prepare_subnet_az_metadata",
+        "description": "Pure Config-Driven: Give each subnet its own copy of a shared NAT gateway, then create availability zone nodes and link to subnets, reading each subnet's zone from the plan",
         "transformations": [
+            # A NAT gateway shared by several subnets gets a copy in each,
+            # since a node is drawn in one box only; every other link to it
+            # (its Elastic IP, routes) moves to the copies too. Under
+            # aws_subnet, not an aws_nat_gateway key: an exact-type key would
+            # also stop count-numbering for NAT gateways (SPECIAL_RESOURCES).
+            {
+                "operation": "expand_shared_children",
+                "params": {
+                    "parent_pattern": "aws_subnet.",
+                    "child_pattern": "aws_nat_gateway.",
+                },
+            },
             # Insert AZ nodes between VPC and subnet (VPC→subnet becomes VPC→AZ→subnet)
             # This transformer handles both unlinking and relinking in one operation
             {
@@ -173,6 +180,11 @@ RESOURCE_HANDLER_CONFIGS = {
                     "parent_pattern": "aws_vpc",
                     "child_pattern": "aws_subnet",
                     "intermediate_node_generator": "generate_az_node_name",
+                    "plan_metadata_keys": [
+                        "availability_zone",
+                        "availability_zone_id",
+                        "region",
+                    ],
                     "create_if_missing": True,
                     # Two VPCs in the same zone each get their own zone box
                     "one_per_parent": True,
@@ -181,7 +193,7 @@ RESOURCE_HANDLER_CONFIGS = {
         ],
     },
     "aws_lambda_function": {
-        "description": "Move Lambda functions from subnets to VPC level to avoid duplication",
+        "description": "Pure Config-Driven: Move Lambda functions from subnets to VPC level to avoid duplication",
         "transformations": [
             {
                 "operation": "move_to_vpc_parent",
@@ -192,14 +204,24 @@ RESOURCE_HANDLER_CONFIGS = {
         ],
     },
     "aws_appautoscaling_target": {
-        "description": "Handle autoscaling target relationships and counts",
-        # Pure function handler - logic is too specific for generic transformers
-        # Handles: 1) Count propagation from subnet to ASG/services
-        #          2) Connection redirection (subnet→service becomes subnet→ASG)
+        "description": "Hybrid: Number an autoscaling target and its service per subnet, and draw the target in the subnet in place of the service",
+        # The function copies the subnet's count first; then the transformer
+        # turns subnet -> service into subnet -> target
+        "handler_execution_order": "before",
         "additional_handler_function": "aws_handle_autoscaling",
+        "transformations": [
+            {
+                "operation": "link_via_common_connection",
+                "params": {
+                    "source_pattern": "aws_subnet",
+                    "target_pattern": "aws_appautoscaling_target",
+                    "remove_shared_connection": True,
+                },
+            },
+        ],
     },
     "aws_efs_file_system": {
-        "description": "Handle EFS mount targets and file system relationships",
+        "description": "Hybrid: Handle EFS mount targets and file system relationships",
         "transformations": [
             {
                 "operation": "bidirectional_link",
@@ -213,23 +235,19 @@ RESOURCE_HANDLER_CONFIGS = {
         "additional_handler_function": "aws_handle_efs",
     },
     "aws_security_group": {
-        "description": "Process security group relationships and reverse connections",
+        "description": "Pure Function: Process security group relationships and reverse connections",
         "additional_handler_function": "aws_handle_sg",
     },
     "aws_lb": {
-        "description": "Handle load balancer type variants and connections",
+        "description": "Pure Function: Handle load balancer type variants and connections",
         "additional_handler_function": "aws_handle_lb",
     },
-    "aws_ecs": {
-        "description": "Handle ECS service configurations",
-        "additional_handler_function": "aws_handle_ecs",
-    },
     "aws_eks": {
-        "description": "Handle EKS cluster and node group configurations",
+        "description": "Pure Function: Handle EKS cluster and node group configurations",
         "additional_handler_function": "aws_handle_eks",
     },
     "helm_release": {
-        "description": "Handle helm release resources",
+        "description": "Pure Function: Handle helm release resources",
         "additional_handler_function": "helm_release_handler",
     },
     "aws_elasticache_replication_group": {
@@ -272,14 +290,8 @@ RESOURCE_HANDLER_CONFIGS = {
             },
         ],
     },
-    "aws_wafv2_web_acl": {
-        "description": "Hybrid: Link WAF Web ACLs to protected resources via association parsing",
-        # Problem: WAF association doesn't create Terraform dependencies
-        # Solution: Parse aws_wafv2_web_acl_association to create WAF → ALB/CloudFront connections
-        "additional_handler_function": "aws_handle_waf_associations",
-    },
     "aws_sagemaker_endpoint": {
-        "description": "Config-Only: Delete endpoint_configuration (consolidation via AWS_CONSOLIDATED_NODES)",
+        "description": "Pure Config-Driven: Delete endpoint_configuration (consolidation via AWS_CONSOLIDATED_NODES)",
         "transformations": [
             {
                 "operation": "delete_nodes",
@@ -299,7 +311,7 @@ RESOURCE_HANDLER_CONFIGS = {
         "additional_handler_function": "aws_handle_s3_cross_region_grouping",
     },
     "aws_s3_bucket_notification": {
-        "description": "Config-Only: Link S3 notifications to targets + create transitive S3 bucket → target links",
+        "description": "Pure Config-Driven: Link S3 notifications to targets + create transitive S3 bucket → target links",
         "transformations": [
             {
                 "operation": "link_by_metadata_pattern",
@@ -361,7 +373,7 @@ RESOURCE_HANDLER_CONFIGS = {
         ],
     },
     "aws_secretsmanager_secret": {
-        "description": "Hybrid: Link Secrets Manager to rotation Lambda functions",
+        "description": "Pure Config-Driven: Link Secrets Manager to rotation Lambda functions",
         "transformations": [
             {
                 "operation": "link_by_metadata_pattern",
@@ -375,7 +387,7 @@ RESOURCE_HANDLER_CONFIGS = {
         ],
     },
     "aws_glue_catalog_table": {
-        "description": "Config-Only: Link Glue Catalog tables to the S3 buckets they read (tables reach their databases through the Terraform graph)",
+        "description": "Pure Config-Driven: Link Glue Catalog tables to the S3 buckets they read (tables reach their databases through the Terraform graph)",
         "transformations": [
             {
                 "operation": "link_by_metadata_pattern",
@@ -389,7 +401,7 @@ RESOURCE_HANDLER_CONFIGS = {
         ],
     },
     "aws_appsync_graphql_api": {
-        "description": "Config-Only: Consolidate AppSync resources + delete resolver nodes (consolidation via AWS_CONSOLIDATED_NODES)",
+        "description": "Pure Config-Driven: Consolidate AppSync resources + delete resolver nodes (consolidation via AWS_CONSOLIDATED_NODES)",
         "transformations": [
             {
                 "operation": "delete_nodes",
@@ -400,19 +412,65 @@ RESOURCE_HANDLER_CONFIGS = {
             },
         ],
     },
-    "aws_kinesis_firehose_delivery_stream": {
-        "description": "Pure Function: Parse Firehose configuration for S3/Redshift/Elasticsearch destinations",
-        # TEMPORARILY COMMENTED OUT FOR FUTURE IMPLEMENTATION
-        # "additional_handler_function": "aws_handle_firehose",
+    "aws_bedrockagentcore_gateway_target": {
+        "description": "Pure Function: Link a gateway target to the Lambda it calls when its ARN is written out literally (AWS_FORCED_ORIGIN sets the arrow directions)",
+        "additional_handler_function": "aws_handle_agentcore_gateway_targets",
+    },
+    # Keyed on any AgentCore type: handlers run for types in the plan, and
+    # the AgentCore Identity node is often implied (AWS_AUTO_ANNOTATIONS)
+    "aws_bedrockagentcore_": {
+        "description": "Hybrid: Link AgentCore Identity to the user pool a runtime's or gateway's JWT authorizer validates tokens against, and mark MCP and A2A parts",
+        "additional_handler_function": "aws_handle_agentcore_labels",
+        "transformations": [
+            {
+                # The authorizer makes the pool point at its runtime or
+                # gateway, which AgentCore Identity also points at: that
+                # arrow becomes pool -> Identity, and FORCED_ORIGIN turns
+                # it into Identity -> pool. Runtimes using IAM share no
+                # link with a pool, so get none.
+                "operation": "link_via_common_connection",
+                "params": {
+                    "source_pattern": "aws_cognito_user_pool.",
+                    "target_pattern": "aws_bedrockagentcore_workload_identity.",
+                    "remove_shared_connection": True,
+                },
+            },
+        ],
     },
     "aws_lambda_event_source_mapping": {
-        "description": "Pure Function: Create direct connections from event sources (SQS, Kinesis, DynamoDB) to Lambda functions",
-        # Creates transitive links and removes intermediary mapping node
-        # Handles multiple event source types (SQS, Kinesis, DynamoDB Streams)
-        "additional_handler_function": "aws_handle_lambda_event_source_mapping",
+        "description": "Pure Config-Driven: Draw each event source (SQS, Kinesis, DynamoDB Streams) straight to the Lambda function it triggers, without the mapping node",
+        "transformations": [
+            {
+                "operation": "link_peers_via_intermediary",
+                "params": {
+                    "intermediary_pattern": "aws_lambda_event_source_mapping",
+                    "source_pattern": "aws_sqs_queue",
+                    "target_pattern": "aws_lambda_function",
+                    "remove_intermediary": True,
+                },
+            },
+            {
+                "operation": "link_peers_via_intermediary",
+                "params": {
+                    "intermediary_pattern": "aws_lambda_event_source_mapping",
+                    "source_pattern": "aws_kinesis_stream",
+                    "target_pattern": "aws_lambda_function",
+                    "remove_intermediary": True,
+                },
+            },
+            {
+                "operation": "link_peers_via_intermediary",
+                "params": {
+                    "intermediary_pattern": "aws_lambda_event_source_mapping",
+                    "source_pattern": "aws_dynamodb_table",
+                    "target_pattern": "aws_lambda_function",
+                    "remove_intermediary": True,
+                },
+            },
+        ],
     },
     "aws_": {
-        "description": "Group shared services and auto-group duplicated resource types (runs last)",
+        "description": "Pure Config-Driven: Group shared services and auto-group duplicated resource types (runs last)",
         "transformations": [
             {
                 "operation": "group_shared_services",
@@ -431,13 +489,55 @@ RESOURCE_HANDLER_CONFIGS = {
                 },
             },
             {
+                # The agent's AgentCore parts in one box, so they read as one
+                # system. Parts already in a network box (a VPC-mode code
+                # interpreter in its subnet) stay there.
+                "operation": "group_shared_services",
+                "params": {
+                    "service_patterns": ["aws_bedrockagentcore_", "tv_aws_agentcore_"],
+                    "group_name": "aws_group.bedrock_agentcore",
+                    "always_include": "",
+                    "skip_contained": True,
+                    "minimum": 2,
+                },
+            },
+            {
+                # IAM roles in a box of their own, always, so IAM reads the
+                # same in every diagram (issue #314)
+                "operation": "group_shared_services",
+                "params": {
+                    "service_patterns": ["aws_iam_role."],
+                    "group_name": "aws_group.iam_roles",
+                    "always_include": "",
+                },
+            },
+            {
+                # IAM policies and their attachments in a second box: every
+                # one is drawn (constitution IV), and the box keeps them from
+                # burying the architecture
+                "operation": "group_shared_services",
+                "params": {
+                    "service_patterns": [
+                        "aws_iam_policy.",
+                        "aws_iam_role_policy.",
+                        "aws_iam_role_policy_attachment.",
+                        "aws_iam_policy_attachment.",
+                    ],
+                    "group_name": "aws_group.iam_policies",
+                    "always_include": "",
+                    "skip_contained": True,
+                },
+            },
+            {
+                # A box for these types from 3 icons. Any other type gets
+                # one from AWS_REPEATED_TYPE_BOX_MINIMUM, once every resource
+                # is in its network (graphmaker.group_repeated_types).
                 "operation": "auto_group_by_type",
                 "params": {
                     "resource_types": [
                         "aws_dynamodb_table",
                         "aws_lambda_function",
                         "aws_cloudwatch_metric_alarm",
-                        "aws_iam_role_policy",
                     ],
                     "threshold": 3,
                 },

@@ -95,30 +95,35 @@ GROUP_LINKS = {
 # route tables, IAM grants, bucket settings and the like. Arrows to and from
 # them are not drawn either.
 HIDDEN_TYPES = {
-    "aws_appautoscaling_policy", "aws_db_subnet_group", "aws_default_network_acl",
-    "aws_default_route_table", "aws_default_security_group",
-    "aws_ec2_transit_gateway_route", "aws_ec2_transit_gateway_route_table",
+    "aws_appautoscaling_policy", "aws_db_subnet_group",
+    "aws_default_network_acl", "aws_default_route_table",
+    "aws_default_security_group", "aws_ec2_transit_gateway_route",
+    "aws_ec2_transit_gateway_route_table",
     "aws_ec2_transit_gateway_route_table_association",
-    "aws_ec2_transit_gateway_route_table_propagation", "aws_ecr_lifecycle_policy",
-    "aws_elasticache_subnet_group", "aws_iam_access_key", "aws_iam_account_alias",
+    "aws_ec2_transit_gateway_route_table_propagation",
+    "aws_ecr_lifecycle_policy", "aws_elasticache_subnet_group",
+    "aws_iam_access_key", "aws_iam_account_alias",
     "aws_iam_account_password_policy", "aws_iam_group_policy_attachment",
-    "aws_iam_instance_profile", "aws_iam_user_login_profile", "aws_lambda_permission",
-    "aws_networkfirewall_firewall_policy", "aws_networkfirewall_rule_group",
-    "aws_route", "aws_route_table", "aws_s3_bucket_acl",
-    "aws_s3_bucket_lifecycle_configuration", "aws_s3_bucket_logging",
-    "aws_s3_bucket_notification", "aws_s3_bucket_policy",
-    "aws_s3_bucket_public_access_block", "aws_s3_bucket_replication_configuration",
-    "aws_s3_bucket_server_side_encryption_configuration", "aws_s3_bucket_versioning",
-    "aws_s3_bucket_website_configuration", "aws_security_group_rule",
-    "aws_sqs_queue_policy", "aws_vpc_dhcp_options", "aws_vpc_dhcp_options_association",
-    "aws_vpc_security_group_egress_rule", "aws_vpc_security_group_ingress_rule",
+    "aws_iam_instance_profile", "aws_iam_user_login_profile",
+    "aws_lambda_permission", "aws_networkfirewall_firewall_policy",
+    "aws_networkfirewall_rule_group", "aws_route", "aws_route_table",
+    "aws_s3_bucket_acl", "aws_s3_bucket_lifecycle_configuration",
+    "aws_s3_bucket_logging", "aws_s3_bucket_notification",
+    "aws_s3_bucket_policy", "aws_s3_bucket_public_access_block",
+    "aws_s3_bucket_replication_configuration",
+    "aws_s3_bucket_server_side_encryption_configuration",
+    "aws_s3_bucket_versioning", "aws_s3_bucket_website_configuration",
+    "aws_security_group_rule", "aws_sqs_queue_policy", "aws_vpc_dhcp_options",
+    "aws_vpc_dhcp_options_association", "aws_vpc_security_group_egress_rule",
+    "aws_vpc_security_group_ingress_rule",
     "azuread_access_package_assignment_policy",
     "azuread_access_package_catalog_role_assignment",
     "azuread_access_package_resource_catalog_association",
     "azuread_access_package_resource_package_association",
-    "azuread_administrative_unit_member", "azuread_administrative_unit_role_member",
-    "azuread_app_role_assignment", "azuread_application_api_access",
-    "azuread_application_app_role", "azuread_application_certificate",
+    "azuread_administrative_unit_member",
+    "azuread_administrative_unit_role_member", "azuread_app_role_assignment",
+    "azuread_application_api_access", "azuread_application_app_role",
+    "azuread_application_certificate",
     "azuread_application_fallback_public_client",
     "azuread_application_federated_identity_credential",
     "azuread_application_flexible_federated_identity_credential",
@@ -130,8 +135,9 @@ HIDDEN_TYPES = {
     "azuread_authentication_strength_policy_x509_combination_configuration",
     "azuread_claims_mapping_policy", "azuread_directory_role_assignment",
     "azuread_directory_role_eligibility_schedule_request",
-    "azuread_directory_role_member", "azuread_group_license", "azuread_group_member",
-    "azuread_group_role_management_policy", "azuread_named_location",
+    "azuread_directory_role_member", "azuread_group_license",
+    "azuread_group_member", "azuread_group_role_management_policy",
+    "azuread_named_location",
     "azuread_privileged_access_group_assignment_schedule",
     "azuread_privileged_access_group_eligibility_schedule",
     "azuread_service_principal_certificate",
@@ -141,7 +147,8 @@ HIDDEN_TYPES = {
     "azuread_service_principal_token_signing_certificate",
     "azuread_synchronization_job_provision_on_demand",
     "azuread_synchronization_secret", "azuread_user_flow_attribute",
-    "azuread_user_license", "azurerm_network_interface_security_group_association",
+    "azuread_user_license",
+    "azurerm_network_interface_security_group_association",
     "azurerm_network_security_rule", "azurerm_role_assignment",
     "azurerm_role_definition", "azurerm_route",
     "azurerm_subnet_network_security_group_association",
@@ -153,12 +160,44 @@ SHARED_GROUP = {
     "aws": "aws_group.shared_services",
     "azure": "azurerm_group.shared_services",
 }
+# Invented types renamed with tv_ (modules/config/renamed_types.py, issue
+# #255). Old names still draw; rules below are keyed by the short name.
+RENAMED_TYPES = {
+    "aws_ec2ecs": "tv_aws_ec2ecs",
+    "aws_eks_cluster_auto": "tv_aws_eks_cluster_auto",
+    "aws_fargate": "tv_aws_fargate",
+    "aws_gwlb": "tv_aws_gwlb",
+    "aws_nlb": "tv_aws_nlb",
+    "aws_rds_aurora": "tv_aws_rds_aurora",
+    "aws_rds_aurora_mysql": "tv_aws_rds_aurora_mysql",
+    "aws_rds_aurora_postgres": "tv_aws_rds_aurora_postgres",
+    "aws_rds_mariadb": "tv_aws_rds_mariadb",
+    "aws_rds_mysql": "tv_aws_rds_mysql",
+    "aws_rds_oracle": "tv_aws_rds_oracle",
+    "aws_rds_postgres": "tv_aws_rds_postgres",
+    "aws_rds_sqlserver": "tv_aws_rds_sqlserver",
+    "azurerm_sql_database_basic": "tv_azurerm_sql_database_basic",
+    "azurerm_sql_database_standard": "tv_azurerm_sql_database_standard",
+    "azurerm_virtual_machine_appliance": "tv_azurerm_virtual_machine_appliance",
+    "google_compute_disk_hyperdisk": "tv_google_compute_disk_hyperdisk",
+    "google_compute_instance_n1": "tv_google_compute_instance_n1",
+    "google_compute_instance_n2": "tv_google_compute_instance_n2",
+    "google_sql_mysql": "tv_google_sql_mysql",
+    "google_sql_postgres": "tv_google_sql_postgres",
+}
+SHORT_NAMES = {new: old for old, new in RENAMED_TYPES.items()}
 NODE_TYPES_FILE = (
     Path(__file__).resolve().parent.parent / "references" / "node-types.md"
 )
 
 
 def type_of(node):
+    """The type the drawing rules know a node by (old short names)."""
+    written = MODULE_PATH.sub("", node).split(".")[0]
+    return SHORT_NAMES.get(written, written)
+
+
+def written_type(node):
     return MODULE_PATH.sub("", node).split(".")[0]
 
 
@@ -260,13 +299,23 @@ def warnings(graph):
             if provider:
                 close = suggestions(
                     resource_type,
-                    [t for t in known if provider_of(t + ".x") == provider],
+                    [
+                        t
+                        for t in known
+                        if provider_of(t + ".x") == provider and t not in RENAMED_TYPES
+                    ],
                 )
                 hint = f" Did you mean {' or '.join(close)}?" if close else ""
                 found.append(
                     f"Unknown type {resource_type!r} draws a blank icon.{hint} "
                     "Use a type from the supported node types list."
                 )
+
+    for old_name in sorted({written_type(n) for n in nodes} & set(RENAMED_TYPES)):
+        found.append(
+            f"{old_name} is an old name: use {RENAMED_TYPES[old_name]}, which "
+            "draws the same."
+        )
 
     for src, dst in edges:
         if GROUP_LINKS.get(type_of(src)) == type_of(dst):

@@ -280,8 +280,10 @@ def move_to_parent(
 
 def move_into_group(
     tfdata: Dict[str, Any],
-    resource_pattern: str,
+    resource_pattern: Any,
     group_name: str,
+    detach_incoming: bool = False,
+    skip_hidden: bool = False,
 ) -> Dict[str, Any]:
     """Draw every resource matching a pattern inside one named box.
 
@@ -291,27 +293,43 @@ def move_into_group(
 
     Args:
         tfdata: Terraform data dictionary
-        resource_pattern: Pattern to match resources to move
+        resource_pattern: Type prefix of the resources to move, or a list
+            of prefixes
         group_name: The box to draw them in, such as
             ``tv_aws_onprem.corporate_datacenter``
+        detach_incoming: Also drop arrows into the moved resources from
+            outside the box, keeping those between moved resources and
+            those from TerraVision's own nodes (``tv_``), so the box is
+            reached through one arrow
+        skip_hidden: Leave out resources of hidden types
 
     Returns:
         Updated tfdata with the resources inside the box
     """
+    patterns = (
+        [resource_pattern] if isinstance(resource_pattern, str) else resource_pattern
+    )
+    hidden = set(tfdata.get("hidden") or []) if skip_hidden else set()
     resources = [
         r
-        for r in helpers.list_of_dictkeys_containing(
-            tfdata["graphdict"], resource_pattern
-        )
-        if helpers.get_no_module_name(r).startswith(resource_pattern)
+        for r in tfdata["graphdict"]
+        if any(helpers.get_no_module_name(r).startswith(p) for p in patterns)
+        and helpers.get_no_module_name(r).split(".")[0] not in hidden
     ]
     if not resources:
         return tfdata
+    members = set(resources)
     containers = _group_node_types(tfdata)
     for parent, children in tfdata["graphdict"].items():
         if parent == group_name:
             continue
-        if helpers.get_no_module_name(parent).split(".")[0] not in containers:
+        is_container = helpers.get_no_module_name(parent).split(".")[0] in containers
+        detach = (
+            detach_incoming
+            and parent not in members
+            and not helpers.get_no_module_name(parent).startswith("tv_")
+        )
+        if not (is_container or detach):
             continue
         for resource in resources:
             if resource in children:
@@ -364,15 +382,25 @@ def delete_nodes(
 def move_to_vpc_parent(
     tfdata: Dict[str, Any],
     resource_pattern: str,
+    container_pattern: str = "aws_subnet",
+    parent_pattern: str = "aws_vpc",
+    through_pattern: str = "aws_az",
 ) -> Dict[str, Any]:
-    """Move resources from subnets to VPC parent.
+    """Move resources from subnets up to the network above them.
+
+    For resources that belong to a whole network rather than one subnet,
+    such as a Lambda's VPC config or a GCP instance template (regional).
+    The defaults are AWS's; other providers name their own boxes.
 
     Args:
         tfdata: Terraform data dictionary
         resource_pattern: Pattern to match resources to move
+        container_pattern: The boxes to move them out of (subnets)
+        parent_pattern: The box above to move them into (VPC, GCP region)
+        through_pattern: A box that may sit between the two (an AZ box)
 
     Returns:
-        Updated tfdata with resources moved to VPC
+        Updated tfdata with resources moved up
     """
     resources = helpers.list_of_dictkeys_containing(
         tfdata["graphdict"], resource_pattern
@@ -380,20 +408,25 @@ def move_to_vpc_parent(
 
     for resource in resources:
         parents = helpers.list_of_parents(tfdata["graphdict"], resource)
-        subnets = [p for p in parents if "aws_subnet" in p]
+        containers = [p for p in parents if container_pattern in p]
 
-        for subnet in subnets:
-            if resource in tfdata["graphdict"].get(subnet, []):
-                helpers.safe_remove_connection(tfdata, subnet, resource)
-                for vpc in _vpcs_above_subnet(tfdata, subnet):
-                    if resource not in tfdata["graphdict"][vpc]:
-                        tfdata["graphdict"][vpc].append(resource)
+        for container in containers:
+            if resource in tfdata["graphdict"].get(container, []):
+                helpers.safe_remove_connection(tfdata, container, resource)
+                for above in _boxes_above(
+                    tfdata, container, parent_pattern, through_pattern
+                ):
+                    if resource not in tfdata["graphdict"][above]:
+                        tfdata["graphdict"][above].append(resource)
 
     return tfdata
 
 
-def _vpcs_above_subnet(tfdata: Dict[str, Any], subnet: str) -> List[str]:
-    """VPCs that contain a subnet, whether or not an AZ box sits between them.
+def _boxes_above(
+    tfdata: Dict[str, Any], container: str, parent_pattern: str, through_pattern: str
+) -> List[str]:
+    """The boxes of parent_pattern holding a container, directly or through
+    one box of through_pattern.
 
     Availability zone nodes are inserted by the aws_subnet handler, which runs
     after handlers such as aws_db_subnet_group and aws_lambda_function. At that
@@ -401,16 +434,16 @@ def _vpcs_above_subnet(tfdata: Dict[str, Any], subnet: str) -> List[str]:
     found nothing, so the resource had been unlinked from its subnet and was
     never attached to the VPC: RDS instances were drawn outside the VPC.
     """
-    vpcs: List[str] = []
-    for parent in helpers.list_of_parents(tfdata["graphdict"], subnet):
-        if "aws_vpc" in parent:
+    found: List[str] = []
+    for parent in helpers.list_of_parents(tfdata["graphdict"], container):
+        if parent_pattern in parent:
             candidates = [parent]
-        elif "aws_az" in parent:
+        elif through_pattern and through_pattern in parent:
             candidates = helpers.list_of_parents(tfdata["graphdict"], parent)
         else:
             continue
-        vpcs.extend(c for c in candidates if "aws_vpc" in c and c not in vpcs)
-    return vpcs
+        found.extend(c for c in candidates if parent_pattern in c and c not in found)
+    return found
 
 
 def redirect_to_security_group(
@@ -472,6 +505,8 @@ def group_shared_services(
     service_patterns: List[str],
     group_name: str = "aws_group.shared_services",
     always_include: str = "aws_iam_group.of_services",
+    skip_contained: bool = False,
+    minimum: int = 1,
 ) -> Dict[str, Any]:
     """Group shared services into a shared services group.
 
@@ -482,6 +517,9 @@ def group_shared_services(
         always_include: Node added to the group whether or not it exists in the
             plan. Defaults to the AWS IAM node the AWS handlers expect; other
             providers pass "" so an AWS node does not appear on their diagrams.
+        skip_contained: Leave out resources already drawn inside another box
+            (a subnet, security group or VPC), so no node sits in two boxes.
+        minimum: Fewest matches worth a box; below it nothing is grouped.
 
     Returns:
         Updated tfdata with shared services grouped
@@ -489,6 +527,15 @@ def group_shared_services(
     # A resource the user already put in a group of this kind (a logical
     # group from terravision.yml) stays there: user groups take precedence
     grouped = _in_other_groups_of_type(tfdata, group_name)
+    if skip_contained:
+        box_types = set(_group_node_types(tfdata))
+        grouped |= {
+            child
+            for parent, children in tfdata["graphdict"].items()
+            if parent != group_name
+            and helpers.get_no_module_name(parent).split(".")[0] in box_types
+            for child in children
+        }
     matches = [
         node
         for node in sorted(tfdata["graphdict"].keys())
@@ -496,6 +543,8 @@ def group_shared_services(
     ]
     # An empty box is worse than no box, and creating one unconditionally puts
     # a stray node in every diagram whether or not it has shared services
+    if len(matches) < minimum and not always_include:
+        return tfdata
     if not matches and not always_include:
         return tfdata
 
@@ -526,60 +575,110 @@ def group_shared_services(
     return tfdata
 
 
+def _in_any_box(tfdata: Dict[str, Any], box_types: set, skip: str = "") -> set:
+    """Resources drawn inside a box, or that will be.
+
+    Handlers run before reverse_relations, so a resource in a subnet may
+    still point at the subnet (from its subnet_id) rather than be listed by
+    it: both directions count. Grouping such a resource as well drew it in
+    two boxes.
+    """
+
+    def is_box(node: str) -> bool:
+        return (
+            node != skip and helpers.get_no_module_name(node).split(".")[0] in box_types
+        )
+
+    inside = set()
+    for node, links in tfdata["graphdict"].items():
+        if is_box(node):
+            inside.update(links)
+        elif any(is_box(link) for link in links):
+            inside.add(node)
+    return inside
+
+
+def _types_with_many(
+    tfdata: Dict[str, Any], group_prefix: str, minimum: int
+) -> List[str]:
+    """Resource types with at least `minimum` drawn icons outside any box.
+
+    Resources inside a box (a subnet, a VPC, a logical group) stay where
+    they are: one node cannot be drawn in two boxes. Hidden types, boxes and
+    TerraVision's own pseudo-nodes are not counted.
+    """
+    box_types = set(_group_node_types(tfdata)) | {group_prefix}
+    hidden = set(tfdata.get("hidden") or [])
+    contained = _in_any_box(tfdata, box_types)
+    counts: Dict[str, int] = {}
+    for node in tfdata["graphdict"]:
+        node_type = helpers.get_no_module_name(node).split(".")[0]
+        if (
+            node in contained
+            or node_type in box_types
+            or node_type in hidden
+            or node_type.startswith("tv_")
+        ):
+            continue
+        counts[node_type] = counts.get(node_type, 0) + 1
+    return sorted(t for t, n in counts.items() if n >= minimum)
+
+
 def auto_group_by_type(
     tfdata: Dict[str, Any],
     resource_types: List[str],
     threshold: int = 3,
+    any_type_minimum: int = 0,
+    group_prefix: str = "aws_group",
 ) -> Dict[str, Any]:
-    """Group resources of the same type into a visual cluster when count exceeds threshold.
+    """Group resources of the same type into a box when there are many of them.
 
-    Only groups resource types listed in `resource_types`. Resources are moved
-    from their current parents into an aws_group.* container that renders as a
-    dashed cluster.
+    The full diagram never hides a resource because there are many of its
+    kind (constitution IV, QR-007): a box per repeated type keeps it
+    readable, and drawing.py joins boxes with one line instead of a line per
+    resource. Types in `resource_types` are boxed from `threshold` icons;
+    with `any_type_minimum`, any other type with that many icons outside a
+    box is boxed too. Only resources outside any box are grouped, into a
+    ``<group_prefix>.<type>`` container that renders as a dashed cluster.
 
     Args:
         tfdata: Terraform data dictionary
         resource_types: Resource type prefixes to consider for grouping
-        threshold: Minimum count of a type to trigger grouping
+        threshold: Minimum count of a listed type to trigger grouping
+        any_type_minimum: Minimum count for any other type (0: off)
+        group_prefix: The provider's logical group type
 
     Returns:
         Updated tfdata with auto-generated group nodes
     """
-    for resource_type in resource_types:
-        resources = helpers.list_of_dictkeys_containing(
-            tfdata["graphdict"], resource_type
-        )
-        group_name = f"aws_group.{resource_type}"
-        # Resources already in a group of this kind (a logical group from
-        # terravision.yml) stay there and do not count towards the threshold
-        grouped = _in_other_groups_of_type(tfdata, group_name)
+    rules = [(t, threshold) for t in resource_types]
+    if any_type_minimum:
+        rules += [
+            (t, any_type_minimum)
+            for t in _types_with_many(tfdata, group_prefix, any_type_minimum)
+            if t not in resource_types
+        ]
+    box_types = set(_group_node_types(tfdata)) | {group_prefix}
+    for resource_type, minimum in rules:
+        group_name = f"{group_prefix}.{resource_type}"
+        # Resources already in a box stay there: a subnet or VPC says where
+        # they run, and a logical group from terravision.yml is the user's
+        # choice. Moving them, or moving the whole box into the network one
+        # member sits in, drew every member inside that network.
+        contained = _in_any_box(tfdata, box_types, skip=group_name)
         resources = [
             r
-            for r in resources
+            for r in helpers.list_of_dictkeys_containing(
+                tfdata["graphdict"], resource_type
+            )
             if helpers.get_no_module_name(r).split(".")[0] == resource_type
-            and r not in grouped
+            and r not in contained
         ]
-        if len(resources) < threshold:
+        if len(resources) < minimum:
             continue
 
         tfdata = create_group_node(tfdata, group_name, resources)
         tfdata.setdefault("auto_grouped_resources", set()).update(resources)
-
-        from modules.config.cloud_config_aws import AWS_GROUP_NODES as group_nodes
-
-        for parent in list(tfdata["graphdict"].keys()):
-            if parent == group_name:
-                continue
-            parent_type = helpers.get_no_module_name(parent).split(".")[0]
-            if parent_type not in group_nodes:
-                continue
-            children = tfdata["graphdict"][parent]
-            matched = [r for r in resources if r in children]
-            if matched:
-                for r in matched:
-                    children.remove(r)
-                if group_name not in children:
-                    children.append(group_name)
 
     return tfdata
 
@@ -879,6 +978,7 @@ def insert_intermediate_node(
     intermediate_node_generator: Callable[[str, Dict[str, Any]], str],
     create_if_missing: bool = True,
     one_per_parent: bool = False,
+    plan_metadata_keys: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """Insert intermediate nodes between parents and children.
 
@@ -894,6 +994,10 @@ def insert_intermediate_node(
         one_per_parent: Give each parent its own numbered copy of an
             intermediate node another parent already has (see
             _copy_for_parents), instead of sharing one
+        plan_metadata_keys: Attributes to copy from each child's plan
+            metadata (original_metadata) into meta_data first, so the
+            generator can read values the HCL view lacks, such as a
+            subnet's resolved availability zone or region
 
     Returns:
         Updated tfdata with intermediate nodes inserted
@@ -903,6 +1007,13 @@ def insert_intermediate_node(
 
     for child in children:
         child_parents = [p for p in parents if child in tfdata["graphdict"].get(p, [])]
+
+        if plan_metadata_keys:
+            plan = (tfdata.get("original_metadata") or {}).get(child) or {}
+            target = tfdata["meta_data"].setdefault(child, {})
+            for key in plan_metadata_keys:
+                if key in plan:
+                    target[key] = plan[key]
 
         # Generate intermediate node name
         child_metadata = tfdata["meta_data"].get(child, {})

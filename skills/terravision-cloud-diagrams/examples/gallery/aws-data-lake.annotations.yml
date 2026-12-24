@@ -20,9 +20,9 @@ update:
 connect:
   tv_aws_users.partner_systems:
   - aws_transfer_server.partner_sftp: SFTP 22
-  aws_rds_aurora_mysql.orders_db~1:
+  tv_aws_rds_aurora_mysql.orders_db~1:
   - aws_dms_replication_instance.orders_cdc~1: MySQL binlog 3306
-  aws_rds_aurora_mysql.orders_db~2:
+  tv_aws_rds_aurora_mysql.orders_db~2:
   - aws_dms_replication_instance.orders_cdc~2: MySQL binlog 3306
   aws_vpc_endpoint.secrets_manager~1:
   - aws_secretsmanager_secret.source_credentials: Retrieves credentials
@@ -51,7 +51,7 @@ flows:
     - resource: tv_aws_users.partner_systems -> aws_transfer_server.partner_sftp
       xlabel: SFTP
       detail: Partners upload files over SFTP to Transfer Family, which lands them in the raw zone
-    - resource: aws_rds_aurora_mysql.orders_db~1 -> aws_dms_replication_instance.orders_cdc~1
+    - resource: tv_aws_rds_aurora_mysql.orders_db~1 -> aws_dms_replication_instance.orders_cdc~1
       xlabel: CDC
       detail: DMS captures order changes from Aurora MySQL and writes them to the raw zone through the S3 gateway endpoint
   Process and serve:

@@ -29,11 +29,11 @@ update:
     cidr_block: 10.80.56.128/26
   aws_subnet.endpoints~3:
     cidr_block: 10.80.242.0/24
-  aws_rds_aurora_postgres.ledger~1:
+  tv_aws_rds_aurora_postgres.ledger~1:
     label: Aurora PostgreSQL Ledger (writer)
-  aws_rds_aurora_postgres.ledger~2:
+  tv_aws_rds_aurora_postgres.ledger~2:
     label: Aurora PostgreSQL Ledger (reader)
-  aws_rds_aurora_postgres.ledger~3:
+  tv_aws_rds_aurora_postgres.ledger~3:
     label: Aurora PostgreSQL Ledger (reader)
   aws_vpc_endpoint_service.card_network:
     label: PrivateLink Authorisation Service
@@ -45,9 +45,9 @@ connect:
   aws_wafv2_web_acl.payments:
   - aws_api_gateway_rest_api.payments: Managed rules, rate limit
   aws_api_gateway_rest_api.payments:
-  - aws_nlb.payments~1: VPC link
-  - aws_nlb.payments~2: VPC link
-  - aws_nlb.payments~3: VPC link
+  - tv_aws_nlb.payments~1: VPC link
+  - tv_aws_nlb.payments~2: VPC link
+  - tv_aws_nlb.payments~3: VPC link
   aws_ecs_fargate.authorisation~1:
   - aws_cloudhsm_v2_hsm.card_keys~1: PIN and card keys
   aws_vpc_endpoint.card_network~1:
@@ -71,10 +71,10 @@ flows:
     - resource: tv_aws_users.merchants -> aws_api_gateway_rest_api.payments
       xlabel: Request
       detail: The merchant posts the payment over mutual TLS; AWS WAF filters it
-    - resource: aws_api_gateway_rest_api.payments -> aws_nlb.payments~1
+    - resource: aws_api_gateway_rest_api.payments -> tv_aws_nlb.payments~1
       xlabel: Link
       detail: API Gateway passes it over a VPC link to the Network Load Balancer
-    - resource: aws_nlb.payments~1 -> aws_ecs_fargate.authorisation~1
+    - resource: tv_aws_nlb.payments~1 -> aws_ecs_fargate.authorisation~1
       xlabel: Forward
       detail: which sends it to an authorisation task in one of three zones
     - resource: aws_ecs_fargate.authorisation~1 -> aws_vpc_endpoint.dynamodb_gateway
@@ -86,7 +86,7 @@ flows:
     - resource: aws_ecs_fargate.authorisation~1 -> aws_vpc_endpoint.card_network~1
       xlabel: Authorise
       detail: asks the card network for authorisation over PrivateLink
-    - resource: aws_ecs_fargate.authorisation~1 -> aws_rds_aurora_postgres.ledger~1
+    - resource: aws_ecs_fargate.authorisation~1 -> tv_aws_rds_aurora_postgres.ledger~1
       xlabel: Record
       detail: and writes the result to the ledger on the Aurora writer
   Settlement:
@@ -98,6 +98,6 @@ flows:
     - resource: aws_sqs_queue.settlement -> aws_ecs_fargate.settlement~2
       xlabel: Settle
       detail: Settlement tasks take each merchant's payments in order; failures move to the dead-letter queue
-    - resource: aws_ecs_fargate.settlement~2 -> aws_rds_aurora_postgres.ledger~1
+    - resource: aws_ecs_fargate.settlement~2 -> tv_aws_rds_aurora_postgres.ledger~1
       xlabel: Post
       detail: and post them to the ledger

@@ -1,0 +1,255 @@
+{
+ "Results": [
+  {
+   "Target": ".",
+   "Class": "config",
+   "Misconfigurations": []
+  },
+  {
+   "Target": "main.tf",
+   "Class": "config",
+   "Misconfigurations": [
+    {
+     "ID": "AWS-0010",
+     "Title": "Cloudfront distribution should have Access Logging configured",
+     "Severity": "MEDIUM",
+     "Status": "FAIL",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/aws-0010",
+     "CauseMetadata": {
+      "Resource": "aws_cloudfront_distribution.this"
+     }
+    },
+    {
+     "ID": "AWS-0011",
+     "Title": "CloudFront distribution does not have a WAF in front.",
+     "Severity": "HIGH",
+     "Status": "FAIL",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/aws-0011",
+     "CauseMetadata": {
+      "Resource": "aws_cloudfront_distribution.this"
+     }
+    },
+    {
+     "ID": "AWS-0013",
+     "Title": "CloudFront distribution uses outdated SSL/TLS protocols.",
+     "Severity": "HIGH",
+     "Status": "FAIL",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/aws-0013",
+     "CauseMetadata": {
+      "Resource": "aws_cloudfront_distribution.this"
+     }
+    },
+    {
+     "ID": "AWS-0017",
+     "Title": "CloudWatch log groups should be encrypted using CMK",
+     "Severity": "LOW",
+     "Status": "FAIL",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/aws-0017",
+     "CauseMetadata": {
+      "Resource": "aws_cloudwatch_log_group.wordpress"
+     }
+    },
+    {
+     "ID": "AWS-0034",
+     "Title": "ECS clusters should have container insights enabled",
+     "Severity": "LOW",
+     "Status": "FAIL",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/aws-0034",
+     "CauseMetadata": {
+      "Resource": "aws_ecs_cluster.this"
+     }
+    },
+    {
+     "ID": "AWS-0035",
+     "Title": "ECS Task Definitions with EFS volumes should use in-transit encryption",
+     "Severity": "HIGH",
+     "Status": "FAIL",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/aws-0035",
+     "CauseMetadata": {
+      "Resource": "aws_ecs_task_definition.this"
+     }
+    },
+    {
+     "ID": "AWS-0052",
+     "Title": "Load balancers should drop invalid headers",
+     "Severity": "HIGH",
+     "Status": "FAIL",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/aws-0052",
+     "CauseMetadata": {
+      "Resource": "aws_lb.this_ffdb4db32d85be4b5cd7539e4d3c6d16"
+     }
+    },
+    {
+     "ID": "AWS-0053",
+     "Title": "Load balancer is exposed to the internet.",
+     "Severity": "HIGH",
+     "Status": "FAIL",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/aws-0053",
+     "CauseMetadata": {
+      "Resource": "aws_lb.this_ffdb4db32d85be4b5cd7539e4d3c6d16"
+     }
+    },
+    {
+     "ID": "AWS-0077",
+     "Title": "RDS Cluster and RDS instance should have backup retention longer than default 1 day",
+     "Severity": "MEDIUM",
+     "Status": "FAIL",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/aws-0077",
+     "CauseMetadata": {
+      "Resource": "aws_rds_cluster.this"
+     }
+    },
+    {
+     "ID": "AWS-0099",
+     "Title": "Missing description for security group.",
+     "Severity": "LOW",
+     "Status": "FAIL",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/aws-0099",
+     "CauseMetadata": {
+      "Resource": "aws_security_group.db"
+     }
+    },
+    {
+     "ID": "AWS-0104",
+     "Title": "A security group rule should not allow unrestricted egress to any IP address.",
+     "Severity": "CRITICAL",
+     "Status": "FAIL",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/aws-0104",
+     "CauseMetadata": {
+      "Resource": "aws_security_group.alb"
+     }
+    },
+    {
+     "ID": "AWS-0104",
+     "Title": "A security group rule should not allow unrestricted egress to any IP address.",
+     "Severity": "CRITICAL",
+     "Status": "FAIL",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/aws-0104",
+     "CauseMetadata": {
+      "Resource": "aws_security_group.db"
+     }
+    },
+    {
+     "ID": "AWS-0104",
+     "Title": "A security group rule should not allow unrestricted egress to any IP address.",
+     "Severity": "CRITICAL",
+     "Status": "FAIL",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/aws-0104",
+     "CauseMetadata": {
+      "Resource": "aws_security_group.efs"
+     }
+    },
+    {
+     "ID": "AWS-0104",
+     "Title": "A security group rule should not allow unrestricted egress to any IP address.",
+     "Severity": "CRITICAL",
+     "Status": "FAIL",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/aws-0104",
+     "CauseMetadata": {
+      "Resource": "aws_security_group.wordpress"
+     }
+    },
+    {
+     "ID": "AWS-0124",
+     "Title": "Missing description for security group rule.",
+     "Severity": "LOW",
+     "Status": "FAIL",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/aws-0124",
+     "CauseMetadata": {
+      "Resource": "aws_security_group.alb"
+     }
+    },
+    {
+     "ID": "AWS-0124",
+     "Title": "Missing description for security group rule.",
+     "Severity": "LOW",
+     "Status": "FAIL",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/aws-0124",
+     "CauseMetadata": {
+      "Resource": "aws_security_group.alb"
+     }
+    },
+    {
+     "ID": "AWS-0124",
+     "Title": "Missing description for security group rule.",
+     "Severity": "LOW",
+     "Status": "FAIL",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/aws-0124",
+     "CauseMetadata": {
+      "Resource": "aws_security_group.db"
+     }
+    },
+    {
+     "ID": "AWS-0124",
+     "Title": "Missing description for security group rule.",
+     "Severity": "LOW",
+     "Status": "FAIL",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/aws-0124",
+     "CauseMetadata": {
+      "Resource": "aws_security_group.db"
+     }
+    },
+    {
+     "ID": "AWS-0124",
+     "Title": "Missing description for security group rule.",
+     "Severity": "LOW",
+     "Status": "FAIL",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/aws-0124",
+     "CauseMetadata": {
+      "Resource": "aws_security_group.efs"
+     }
+    },
+    {
+     "ID": "AWS-0124",
+     "Title": "Missing description for security group rule.",
+     "Severity": "LOW",
+     "Status": "FAIL",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/aws-0124",
+     "CauseMetadata": {
+      "Resource": "aws_security_group.efs"
+     }
+    },
+    {
+     "ID": "AWS-0124",
+     "Title": "Missing description for security group rule.",
+     "Severity": "LOW",
+     "Status": "FAIL",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/aws-0124",
+     "CauseMetadata": {
+      "Resource": "aws_security_group.wordpress"
+     }
+    },
+    {
+     "ID": "AWS-0124",
+     "Title": "Missing description for security group rule.",
+     "Severity": "LOW",
+     "Status": "FAIL",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/aws-0124",
+     "CauseMetadata": {
+      "Resource": "aws_security_group.wordpress"
+     }
+    },
+    {
+     "ID": "AWS-0178",
+     "Title": "VPC Flow Logs is a feature that enables you to capture information about the IP traffic going to and from network interfaces in your VPC. After you've created a flow log, you can view and retrieve its data in Amazon CloudWatch Logs. It is recommended that VPC Flow Logs be enabled for packet \"Rejects\" for VPCs.",
+     "Severity": "MEDIUM",
+     "Status": "FAIL",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/aws-0178",
+     "CauseMetadata": {
+      "Resource": "aws_vpc.this_0125c450498c5077403e676979e186ad"
+     }
+    },
+    {
+     "ID": "AWS-0343",
+     "Title": "RDS Cluster Deletion Protection Disabled",
+     "Severity": "MEDIUM",
+     "Status": "FAIL",
+     "PrimaryURL": "https://avd.aquasec.com/misconfig/aws-0343",
+     "CauseMetadata": {
+      "Resource": "aws_rds_cluster.this"
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -15,8 +15,8 @@ from sys import exit
 from typing import Dict, List, Tuple, Any, Optional
 
 import click
+import modules.helpers as helpers
 import yaml
-import hcl2
 
 import modules.gitlibs as gitlibs
 
@@ -152,25 +152,25 @@ def _load_terraform_modules_json(source_dir: str) -> Dict[str, str]:
     Returns:
         Dictionary mapping module key to absolute directory path
     """
-    # Check both the standard path and the TF_DATA_DIR path
-    using_tf_data_dir = False
+    # Where Terraform may have written modules.json, first match wins:
+    # TerraVision's own TF_DATA_DIR (it ran init), then the user's own
+    # .terraform/ (they ran init; with --planfile TerraVision does not, and
+    # private modules fetched with their .terraformrc are only there, #48),
+    # then the source itself when it is a TF_DATA_DIR-style folder.
+    candidates = []
     tf_data_dir = os.environ.get("TF_DATA_DIR", "")
     if tf_data_dir:
-        # TF_DATA_DIR replaces .terraform/, so modules.json is at <dir>/modules/
         if not os.path.isabs(tf_data_dir):
             tf_data_dir = os.path.join(source_dir, tf_data_dir)
-        modules_json_path = os.path.join(tf_data_dir, "modules", "modules.json")
-        using_tf_data_dir = True
-    else:
-        modules_json_path = os.path.join(
-            source_dir, ".terraform", "modules", "modules.json"
-        )
-    if not os.path.exists(modules_json_path) and not tf_data_dir:
-        # Fallback: check if source_dir itself is a TF_DATA_DIR-style path
-        modules_json_path = os.path.join(source_dir, "modules", "modules.json")
-        using_tf_data_dir = True
-    if not os.path.exists(modules_json_path):
+        candidates.append((os.path.join(tf_data_dir, "modules", "modules.json"), True))
+    candidates.append(
+        (os.path.join(source_dir, ".terraform", "modules", "modules.json"), False)
+    )
+    candidates.append((os.path.join(source_dir, "modules", "modules.json"), True))
+    found = [(path, flag) for path, flag in candidates if os.path.exists(path)]
+    if not found:
         return {}
+    modules_json_path, using_tf_data_dir = found[0]
     try:
         with open(modules_json_path, "r") as f:
             data = json.load(f)
@@ -403,12 +403,12 @@ def iterative_parse(
 
         # Attempt to parse HCL2 content
         try:
-            hcl_dict[filename] = hcl2.load(io.StringIO(raw_content))
+            hcl_dict[filename] = helpers.load_hcl(io.StringIO(raw_content))
         except Exception:
             # Retry with preprocessed content to fix known parser limitations
             try:
                 preprocessed = _preprocess_hcl(raw_content)
-                hcl_dict[filename] = hcl2.load(io.StringIO(preprocessed))
+                hcl_dict[filename] = helpers.load_hcl(io.StringIO(preprocessed))
             except Exception as error:
                 click.echo(
                     click.style(
@@ -499,7 +499,7 @@ def load_varfile_values(varfile_list: List[str]) -> Dict[str, Any]:
     for varfile in varfile_list:
         try:
             with click.open_file(varfile, encoding="utf8", mode="r") as f:
-                variable_values = hcl2.load(f)
+                variable_values = helpers.load_hcl(f)
         except Exception as exc:
             click.echo(
                 click.style(

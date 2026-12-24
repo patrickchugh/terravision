@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 import click
-import hcl2
 
 import modules.helpers as helpers
 import modules.tfwrapper as tfwrapper
@@ -381,7 +380,7 @@ def _scan_dependency_dirs(module_path: str) -> List[str]:
 
     try:
         with open(hcl_path) as f:
-            parsed = hcl2.load(f)
+            parsed = helpers.load_hcl(f)
     except Exception as e:
         # python-hcl2 may not support every Terragrunt construct; warn so the
         # user knows this module's dependencies were skipped
@@ -791,7 +790,7 @@ def _parse_tg_dependencies(module_path: str) -> dict:
 
     try:
         with open(hcl_path) as f:
-            parsed = hcl2.load(f)
+            parsed = helpers.load_hcl(f)
     except Exception as e:
         # python-hcl2 may not support every Terragrunt construct; warn so the
         # user knows cross-module links for this module are skipped

@@ -40,75 +40,6 @@ def handle_special_cases(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     return tfdata
 
 
-def azure_handle_resource_group(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Handle Azure Resource Group relationships.
-
-    Resource Groups are top-level containers in Azure. All Azure resources
-    belong to a Resource Group.
-
-    Args:
-        tfdata: Terraform data dictionary
-
-    Returns:
-        Updated tfdata with Resource Group relationships configured
-    """
-    # Find all resource groups
-    resource_groups = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "azurerm_resource_group"
-    )
-
-    if not resource_groups:
-        return tfdata
-
-    # For each resource, check if it has a resource_group_name attribute
-    # and link it to the appropriate resource group
-    for rg in resource_groups:
-        rg_name = helpers.get_no_module_name(rg).split(".")[-1]
-
-        # Find resources that reference this resource group
-        for resource in sorted(tfdata["graphdict"].keys()):
-            if resource == rg:
-                continue
-
-            resource_type = helpers.get_no_module_name(resource).split(".")[0]
-
-            # Skip if already a child of this RG
-            if resource in tfdata["graphdict"].get(rg, []):
-                continue
-
-            # Skip group nodes that are not VNets (VNets go directly under RG)
-            if (
-                resource_type in GROUP_NODES
-                and resource_type != "azurerm_virtual_network"
-            ):
-                continue
-
-            # Check metadata for resource_group_name reference
-            if tfdata["meta_data"].get(resource):
-                rg_ref = tfdata["meta_data"][resource].get("resource_group_name", "")
-                # Check if this resource references our RG
-                if _node_matches(rg, rg_ref, tfdata):
-                    # Add VNets directly under RG
-                    if resource_type == "azurerm_virtual_network":
-                        if resource not in tfdata["graphdict"][rg]:
-                            tfdata["graphdict"][rg].append(resource)
-                    # For non-VNet, non-group resources that aren't in a subnet yet
-                    elif resource_type not in GROUP_NODES:
-                        # Check if resource is already placed in a subnet or VNet
-                        parent_list = helpers.list_of_parents(
-                            tfdata["graphdict"], resource
-                        )
-                        in_hierarchy = any(
-                            helpers.get_no_module_name(p).split(".")[0] in GROUP_NODES
-                            for p in parent_list
-                        )
-                        if not in_hierarchy:
-                            if resource not in tfdata["graphdict"][rg]:
-                                tfdata["graphdict"][rg].append(resource)
-
-    return tfdata
-
-
 def azure_handle_vnet(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Handle Azure Virtual Network relationships.
 
@@ -119,6 +50,11 @@ def azure_handle_vnet(tfdata: Dict[str, Any]) -> Dict[str, Any]:
 
     Returns:
         Updated tfdata with VNet relationships configured
+
+    Why not config-driven: subnets are linked to their VNet by
+    virtual_network_name, which may be a literal name with no graph edge, and
+    the VNet becomes the subnet's only container; no transformer matches a
+    child attribute against each parent's deployed name.
     """
     # Find all VNets
     vnets = helpers.list_of_dictkeys_containing(
@@ -156,385 +92,38 @@ def azure_handle_vnet(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     return tfdata
 
 
-def azure_handle_subnet(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Handle Azure Subnet relationships.
-
-    Subnets are network segments within VNets.
-
-    Args:
-        tfdata: Terraform data dictionary
-
-    Returns:
-        Updated tfdata with Subnet relationships configured
-    """
-    # Find all subnets (excluding association resources)
-    subnets = [
-        s
-        for s in helpers.list_of_dictkeys_containing(
-            tfdata["graphdict"], "azurerm_subnet"
-        )
-        if "association" not in s
-    ]
-
-    if not subnets:
-        return tfdata
-
-    # Find network interfaces and their subnet associations
-    nics = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "azurerm_network_interface"
-    )
-
-    for subnet in subnets:
-        subnet_name = helpers.get_no_module_name(subnet).split(".")[-1]
-
-        # Link NICs to subnets based on ip_configuration.subnet_id
-        for nic in nics:
-            if tfdata["meta_data"].get(nic):
-                ip_config = tfdata["meta_data"][nic].get("ip_configuration", "")
-                if _node_matches(subnet, ip_config, tfdata):
-                    if nic not in tfdata["graphdict"].get(subnet, []):
-                        tfdata["graphdict"][subnet].append(nic)
-
-        # NOTE: VM placement into subnets now happens in match_resources()
-        # after create_multiple_resources() completes numbering
-
-    return tfdata
-
-
 def azure_handle_nsg(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Handle Azure Network Security Group relationships.
+    """Record each NSG as a badge on the subnet or NIC it protects.
 
-    Places NSGs as sibling nodes inside the subnet they protect (following
-    standard Azure diagram conventions where NSGs are icons, not containers).
-    Association resources are resolved into connections and then removed.
+    The config's transformers have already drawn subnet -> NSG and
+    NSG -> NIC from the association resources and deleted them. This marks
+    those pairs so the renderer draws the NSG as a shield in the subnet's
+    corner or on the NIC icon.
 
-    Args:
-        tfdata: Terraform data dictionary
-
-    Returns:
-        Updated tfdata with NSG relationships configured
+    Why not config-driven: badges are a drawing hint (tfdata["badges"]),
+    and no transformer records drawing hints.
     """
-    # Find all NSGs
-    nsgs = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "azurerm_network_security_group"
-    )
-
-    # Filter out association resources from the NSG list
-    nsgs = [n for n in nsgs if "association" not in n]
-
-    if not nsgs:
-        return tfdata
-
-    # Find subnet-NSG associations
-    subnet_nsg_associations = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "azurerm_subnet_network_security_group_association"
-    )
-
-    # Find NIC-NSG associations
-    nic_nsg_associations = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "azurerm_network_interface_security_group_association"
-    )
-
-    # Process subnet-NSG associations: place NSG inside the subnet as a sibling node
-    for assoc in subnet_nsg_associations:
-        if not tfdata["meta_data"].get(assoc):
-            continue
-
-        subnet_id = _search_text(assoc, "subnet_id", tfdata)
-        nsg_id = _search_text(assoc, "network_security_group_id", tfdata)
-
-        # Find the subnet and NSG
-        target_subnet = None
-        target_nsg = None
-
-        for subnet in helpers.list_of_dictkeys_containing(
-            tfdata["graphdict"], "azurerm_subnet"
-        ):
-            if "association" in subnet:
-                continue
-            if _node_matches(subnet, subnet_id, tfdata):
-                target_subnet = subnet
-                break
-
-        for nsg in nsgs:
-            if _node_matches(nsg, nsg_id, tfdata):
-                target_nsg = nsg
-                break
-
-        # Place NSG as a node inside the subnet, and record it as a badge so
-        # the renderer can draw it as a shield in the subnet's corner instead
-        if target_subnet and target_nsg:
-            if target_nsg not in tfdata["graphdict"].get(target_subnet, []):
-                tfdata["graphdict"][target_subnet].append(target_nsg)
-            tfdata.setdefault("badges", {})[target_subnet] = target_nsg
-
-        # Remove the association resource from graph (it's a linking resource)
-        if assoc in tfdata["graphdict"]:
-            helpers.delete_node(tfdata, assoc)
-
-    # Process NIC-NSG associations: connect NSG to its NIC
-    for assoc in nic_nsg_associations:
-        if not tfdata["meta_data"].get(assoc):
-            continue
-
-        # Both views: the plan resolves these to ARM ids, HCL leaves them as
-        # ${...} references, and either can identify the target
-        nic_id = _search_text(assoc, "network_interface_id", tfdata)
-        nsg_id = _search_text(assoc, "network_security_group_id", tfdata)
-
-        # Find the NIC and NSG
-        target_nic = None
-        target_nsg = None
-
-        # "azurerm_network_interface" also prefixes the association resources
-        # themselves, which would otherwise match first and be mistaken for the
-        # NIC (their names are substrings of the same ARM id)
-        for nic in helpers.list_of_dictkeys_containing(
-            tfdata["graphdict"], "azurerm_network_interface."
-        ):
-            if "association" in nic:
-                continue
-            nic_azure_name = _value(nic, "name", tfdata)
-            if _node_matches(nic, nic_id, tfdata):
-                target_nic = nic
-                break
-
-        for nsg in nsgs:
-            if _node_matches(nsg, nsg_id, tfdata):
-                target_nsg = nsg
-                break
-
-        # Connect NSG to NIC, and record it as a badge for the NIC icon
-        if target_nic and target_nsg:
-            if target_nic not in tfdata["graphdict"].get(target_nsg, []):
-                tfdata["graphdict"][target_nsg].append(target_nic)
-            tfdata.setdefault("badges", {})[target_nic] = target_nsg
-
-        # Remove the association resource from graph
-        if assoc in tfdata["graphdict"]:
-            helpers.delete_node(tfdata, assoc)
-
-    return tfdata
-
-
-def azure_handle_vmss(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Handle Azure VM Scale Set relationships and zone placement.
-
-    Creates availability zone containers for VMSS instances that are expanded
-    across multiple zones.
-
-    Args:
-        tfdata: Terraform data dictionary
-
-    Returns:
-        Updated tfdata with VMSS relationships and zone containers configured
-    """
-    # Find all VMSS resources (including numbered instances)
-    vmss_list = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "azurerm_virtual_machine_scale_set"
-    )
-
-    if not vmss_list:
-        return tfdata
-
-    # Find subnets and load balancers
-    subnets = [
-        s
-        for s in helpers.list_of_dictkeys_containing(
-            tfdata["graphdict"], "azurerm_subnet"
-        )
-        if "association" not in s
-    ]
-    load_balancers = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "azurerm_lb"
-    )
-
-    # Separate numbered and non-numbered VMSS
-    numbered_vmss = [v for v in vmss_list if "~" in v]
-    unnumbered_vmss = [v for v in vmss_list if "~" not in v]
-
-    # Handle non-numbered VMSS (original logic)
-    for vmss in unnumbered_vmss:
-        if not tfdata["meta_data"].get(vmss):
-            continue
-
-        # Check network_profile for subnet references
-        network_profile = tfdata["meta_data"][vmss].get("network_profile", "")
-
-        # Link VMSS to subnet
-        for subnet in subnets:
-            subnet_name = subnet.split(".")[-1]
-            if _node_matches(subnet, network_profile, tfdata):
-                if vmss not in tfdata["graphdict"].get(subnet, []):
-                    tfdata["graphdict"][subnet].append(vmss)
-                break
-
-        # Check for load balancer backend pool associations
-        lb_backend = tfdata["meta_data"][vmss].get(
-            "load_balancer_backend_address_pool_ids", ""
-        )
-        for lb in load_balancers:
-            lb_name = lb.split(".")[-1]
-            if _node_matches(lb, lb_backend, tfdata):
-                # Link LB to VMSS
-                if vmss not in tfdata["graphdict"].get(lb, []):
-                    tfdata["graphdict"][lb].append(vmss)
-
-    # Handle numbered VMSS - create zone containers
-    if numbered_vmss:
-        # Group numbered VMSS by base name
-        vmss_by_base = {}
-        for vmss in numbered_vmss:
-            base_name = vmss.split("~")[0]
-            if base_name not in vmss_by_base:
-                vmss_by_base[base_name] = []
-            vmss_by_base[base_name].append(vmss)
-
-        for base_name, instances in vmss_by_base.items():
-            # Get metadata from first instance
-            if instances and tfdata["meta_data"].get(instances[0]):
-                metadata = tfdata["meta_data"][instances[0]]
-                zones_attr = metadata.get("zones", [])
-
-                # Only create zone containers if zones attribute exists and has values
-                if zones_attr and isinstance(zones_attr, list):
-                    # Find parent subnet for this VMSS
-                    parent_subnet = None
-                    network_profile = metadata.get("network_profile", "")
-                    for subnet in subnets:
-                        if _node_matches(subnet, network_profile, tfdata):
-                            parent_subnet = subnet
-                            break
-
-                    if parent_subnet:
-                        # Create zone container for each instance
-                        for i, vmss_instance in enumerate(sorted(instances), start=1):
-                            if i <= len(zones_attr):
-                                zone_id = zones_attr[i - 1]
-                                # Create zone node name
-                                zone_node = f"tv_azurerm_zone.zone_{zone_id}"
-
-                                # Create zone node in graphdict if it doesn't exist
-                                if zone_node not in tfdata["graphdict"]:
-                                    tfdata["graphdict"][zone_node] = []
-                                    tfdata["meta_data"][zone_node] = {
-                                        "zone_id": zone_id,
-                                        "name": f"Availability Zone {zone_id}",
-                                    }
-
-                                # Place VMSS instance inside zone
-                                if vmss_instance not in tfdata["graphdict"][zone_node]:
-                                    tfdata["graphdict"][zone_node].append(vmss_instance)
-
-                                # Remove VMSS instance from subnet direct children
-                                if vmss_instance in tfdata["graphdict"].get(
-                                    parent_subnet, []
-                                ):
-                                    helpers.safe_remove_connection(
-                                        tfdata, parent_subnet, vmss_instance
-                                    )
-
-                                # Add zone to subnet if not already there
-                                if zone_node not in tfdata["graphdict"].get(
-                                    parent_subnet, []
-                                ):
-                                    tfdata["graphdict"][parent_subnet].append(zone_node)
-
-    return tfdata
-
-
-def azure_handle_appgw(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Handle Azure Application Gateway relationships.
-
-    Args:
-        tfdata: Terraform data dictionary
-
-    Returns:
-        Updated tfdata with Application Gateway relationships configured
-    """
-    # Find all Application Gateways
-    appgws = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "azurerm_application_gateway"
-    )
-
-    if not appgws:
-        return tfdata
-
-    # Find subnets
-    subnets = [
-        s
-        for s in helpers.list_of_dictkeys_containing(
-            tfdata["graphdict"], "azurerm_subnet"
-        )
-        if "association" not in s
-    ]
-
-    for appgw in appgws:
-        if not tfdata["meta_data"].get(appgw):
-            continue
-
-        # Check gateway_ip_configuration for subnet references
-        gateway_ip_config = tfdata["meta_data"][appgw].get(
-            "gateway_ip_configuration", ""
-        )
-
-        # Link App Gateway to subnet
-        for subnet in subnets:
-            subnet_name = subnet.split(".")[-1]
-            if subnet in str(gateway_ip_config) or subnet_name in str(
-                gateway_ip_config
+    graph = tfdata["graphdict"]
+    for node, links in graph.items():
+        kind = _type_of(node)
+        for target in links:
+            target_kind = _type_of(target)
+            if (
+                kind == "azurerm_subnet"
+                and target_kind == "azurerm_network_security_group"
             ):
-                # App Gateway typically goes in its own subnet, add it under subnet
-                if appgw not in tfdata["graphdict"].get(subnet, []):
-                    tfdata["graphdict"][subnet].append(appgw)
-                break
-
-        # Check backend_address_pool for backend references
-        backend_pools = tfdata["meta_data"][appgw].get("backend_address_pool", "")
-
-        # Find VMs, NICs, or IP addresses referenced in backend pools
-        if backend_pools:
-            # Look for FQDN or IP references to link to backend resources
-            vms = helpers.list_of_dictkeys_containing(
-                tfdata["graphdict"], "azurerm_virtual_machine"
-            )
-            for vm in vms:
-                vm_name = vm.split(".")[-1]
-                if vm in str(backend_pools) or vm_name in str(backend_pools):
-                    if vm not in tfdata["graphdict"].get(appgw, []):
-                        tfdata["graphdict"][appgw].append(vm)
-
-            # Link to VMSS if referenced
-            vmss_list = helpers.list_of_dictkeys_containing(
-                tfdata["graphdict"], "azurerm_virtual_machine_scale_set"
-            )
-            for vmss in vmss_list:
-                vmss_name = vmss.split(".")[-1]
-                if vmss in str(backend_pools) or vmss_name in str(backend_pools):
-                    if vmss not in tfdata["graphdict"].get(appgw, []):
-                        tfdata["graphdict"][appgw].append(vmss)
-
+                tfdata.setdefault("badges", {})[node] = target
+            elif (
+                kind == "azurerm_network_security_group"
+                and target_kind == "azurerm_network_interface"
+            ):
+                tfdata.setdefault("badges", {})[target] = node
     return tfdata
 
 
 # azure_handle_sharedgroup REMOVED - Decision 9: Shared services grouping
 # is now core functionality in graphmaker.py (group_shared_services_core)
 # instead of a handler. This eliminates per-provider duplication.
-
-
-def random_string_handler(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Remove random string resources from graph.
-
-    Args:
-        tfdata: Terraform data dictionary
-
-    Returns:
-        Updated tfdata with random strings removed
-    """
-    randoms = helpers.list_of_dictkeys_containing(tfdata["graphdict"], "random_string.")
-    for r in list(randoms):
-        helpers.delete_node(tfdata, r)
-    return tfdata
 
 
 def match_resources(tfdata: Dict[str, Any]) -> Dict[str, Any]:
@@ -546,14 +135,6 @@ def match_resources(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     Returns:
         Updated tfdata with resources matched
     """
-    # Match NSGs to Subnets by suffix pattern
-    tfdata["graphdict"] = match_nsg_to_subnets(tfdata["graphdict"])
-
-    # Match NICs to VMs
-    tfdata["graphdict"] = match_nic_to_vm(
-        tfdata["graphdict"], tfdata.get("meta_data", {})
-    )
-
     # Place VMs into subnets (runs after numbering to handle numbered VMs correctly)
     tfdata = place_vms_in_subnets(tfdata)
 
@@ -564,12 +145,6 @@ def match_resources(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     # Create availability zone containers for numbered VMSS instances
     # This must run AFTER create_multiple_resources so numbered instances exist
     tfdata = create_zone_containers(tfdata)
-
-    # Connect Load Balancers and Application Gateways to backend VMs
-    tfdata = connect_lb_to_backend_vms(tfdata)
-
-    # Clean up orphaned resources
-    tfdata["graphdict"] = remove_empty_groups(tfdata["graphdict"])
 
     return tfdata
 
@@ -999,48 +574,6 @@ def _value(node: str, key: str, tfdata: Dict[str, Any]) -> str:
     return ""
 
 
-def azure_handle_local_network_gateway(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Put local network gateways inside the on-premises box.
-
-    A local network gateway is not a device in Azure - it is Azure's
-    representation of whatever sits at the far end of a VPN tunnel, holding
-    that peer's public address and routes. Drawn as a bare Azure icon it reads
-    as a resource in the subscription, which it is not, and a redundant tunnel
-    design scatters four near-identical icons across the canvas.
-
-    AZURE_AUTO_ANNOTATIONS already creates tv_azure_onprem.corporate_datacenter
-    and links the VPN gateway to it, but nothing was ever put inside, so the
-    empty box was dropped before drawing. Moving the peers into it is what the
-    annotation was always for, and matches how AWS draws customer gateways
-    behind a Corporate Datacenter boundary.
-
-    The tunnel is drawn two-way via AZURE_BIDIRECTIONAL_NODES rather than by
-    adding a reverse edge here: the box is a cluster, so an edge into it would
-    make the VPN gateway a child and draw it inside the remote site.
-    """
-    onprem_boxes = [k for k in tfdata["graphdict"] if k.startswith("tv_azure_onprem.")]
-    if not onprem_boxes:
-        return tfdata
-    box = onprem_boxes[0]
-
-    peers = [
-        k
-        for k in tfdata["graphdict"]
-        if helpers.get_no_module_name(k).startswith("azurerm_local_network_gateway.")
-    ]
-    if not peers:
-        return tfdata
-
-    for peer in peers:
-        for parent in helpers.list_of_parents(tfdata["graphdict"], peer):
-            if parent != box:
-                helpers.safe_remove_connection(tfdata, parent, peer)
-        if peer not in tfdata["graphdict"][box]:
-            tfdata["graphdict"][box].append(peer)
-
-    return tfdata
-
-
 def _vnet_containing(subnets: List[str], tfdata: Dict[str, Any]) -> Optional[str]:
     """Return the VNET that holds the most of the given subnets, if any."""
     vnets = [
@@ -1153,301 +686,6 @@ def place_vms_in_subnets(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     return tfdata
 
 
-def connect_lb_to_backend_vms(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Connect Load Balancers and Application Gateways to backend VMs.
-
-    This function runs AFTER create_multiple_resources so numbered VMs and NICs exist.
-    It creates direct connections from LB/AppGW to backend VMs, bypassing association
-    resources which are implementation details.
-
-    The connection path is: LB → Association → NIC → VM
-    We want to show: LB → VM (direct logical connection)
-
-    Args:
-        tfdata: Terraform data dictionary
-
-    Returns:
-        Updated tfdata with LB connections to backend VMs
-    """
-    # Find all Load Balancers (consolidated from azurerm_lb and azurerm_lb_backend_address_pool)
-    load_balancers = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "azurerm_lb"
-    )
-    load_balancers = [
-        lb
-        for lb in load_balancers
-        if "association" not in lb and "probe" not in lb and "rule" not in lb
-    ]
-
-    # Find all Application Gateways
-    app_gateways = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "azurerm_application_gateway"
-    )
-
-    # Find all association resources (numbered and base)
-    associations = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"],
-        "azurerm_network_interface_backend_address_pool_association",
-    )
-
-    # Find all VMs (numbered)
-    vms = []
-    for vm_type in [
-        "azurerm_virtual_machine",
-        "azurerm_linux_virtual_machine",
-        "azurerm_windows_virtual_machine",
-        "azurerm_virtual_machine_appliance",  # renamed by handle_variants()
-    ]:
-        vms.extend(helpers.list_of_dictkeys_containing(tfdata["graphdict"], vm_type))
-
-    # Find all NICs
-    nics = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "azurerm_network_interface"
-    )
-    nics = [nic for nic in nics if "association" not in nic]
-
-    # Process each Load Balancer
-    for lb in load_balancers:
-        lb_connections = tfdata["graphdict"].get(lb, [])
-        backend_vms = []
-
-        # Check if LB connects to any association resources
-        lb_associations = [conn for conn in lb_connections if "association" in conn]
-
-        # Find backend VMs using the original Terraform metadata
-        # Association resources link NICs to backend pools via count index
-        # We need to find which VMs use which NICs
-
-        # Get the backend pool metadata to understand the relationship
-        # Look in all_resource for the association definition
-        for file_path, resources in tfdata.get("all_resource", {}).items():
-            if not isinstance(resources, list):
-                continue
-            for res_block in resources:
-                # Check if this block defines an association resource
-                if (
-                    "azurerm_network_interface_backend_address_pool_association"
-                    in res_block
-                ):
-                    assoc_configs = res_block.get(
-                        "azurerm_network_interface_backend_address_pool_association", {}
-                    )
-
-                    # Iterate through each association resource definition (e.g., "main")
-                    for assoc_name, assoc_config in assoc_configs.items():
-                        nic_ref = assoc_config.get("network_interface_id", "")
-
-                        # Extract the NIC resource name from the reference
-                        # Format: ${azurerm_network_interface.backend[count.index].id}
-                        nic_match = re.search(
-                            r"azurerm_network_interface\.(\w+)", str(nic_ref)
-                        )
-                        if nic_match:
-                            nic_base_name = nic_match.group(1)
-
-                            # Find all NICs matching this base name
-                            matching_nics = [
-                                nic for nic in nics if f".{nic_base_name}" in nic
-                            ]
-
-                            # For each NIC, find the VM that uses it
-                            # Match by index pattern - NIC backend[0]~1 matches VM backend[0]~1
-                            for nic in matching_nics:
-                                nic_pattern = nic.split("azurerm_network_interface.")[
-                                    -1
-                                ]  # Get "backend[0]~1"
-
-                                for vm in vms:
-                                    vm_pattern = (
-                                        vm.split("azurerm_linux_virtual_machine.")[-1]
-                                        if "linux" in vm
-                                        else (
-                                            vm.split(
-                                                "azurerm_windows_virtual_machine."
-                                            )[-1]
-                                            if "windows" in vm
-                                            else vm.split("azurerm_virtual_machine.")[
-                                                -1
-                                            ]
-                                        )
-                                    )
-
-                                    # Match if they have the same index pattern (e.g., backend[0]~1)
-                                    if nic_pattern == vm_pattern:
-                                        if vm not in backend_vms:
-                                            backend_vms.append(vm)
-                                        break
-
-        # Add direct connections from LB to VMs
-        for vm in backend_vms:
-            if vm not in tfdata["graphdict"][lb]:
-                tfdata["graphdict"][lb].append(vm)
-
-        # Remove association connections (they're implementation details)
-        for assoc in lb_associations:
-            if assoc in tfdata["graphdict"].get(lb, []):
-                helpers.safe_remove_connection(tfdata, lb, assoc)
-
-    # Process Application Gateways - convert NIC connections to VM connections
-    for appgw in app_gateways:
-        appgw_connections = tfdata["graphdict"].get(appgw, [])
-        backend_vms = []
-
-        # Find NICs that AppGW connects to
-        appgw_nics = [
-            conn for conn in appgw_connections if "azurerm_network_interface" in conn
-        ]
-
-        # For each NIC, find the VM that uses it
-        for nic in appgw_nics:
-            nic_pattern = nic.split("azurerm_network_interface.")[
-                -1
-            ]  # Get "backend[0]~1"
-
-            for vm in vms:
-                vm_pattern = (
-                    vm.split("azurerm_linux_virtual_machine.")[-1]
-                    if "linux" in vm
-                    else (
-                        vm.split("azurerm_windows_virtual_machine.")[-1]
-                        if "windows" in vm
-                        else vm.split("azurerm_virtual_machine.")[-1]
-                    )
-                )
-
-                # Match if they have the same index pattern (e.g., backend[0]~1)
-                if nic_pattern == vm_pattern:
-                    if vm not in backend_vms:
-                        backend_vms.append(vm)
-                    break
-
-        # Add direct connections from AppGW to VMs
-        for vm in backend_vms:
-            if vm not in tfdata["graphdict"][appgw]:
-                tfdata["graphdict"][appgw].append(vm)
-
-        # Remove NIC connections (replace with VM connections)
-        for nic in appgw_nics:
-            if nic in tfdata["graphdict"].get(appgw, []):
-                helpers.safe_remove_connection(tfdata, appgw, nic)
-
-    # Clean up association resources from the graph entirely
-    for assoc in associations:
-        helpers.delete_node(tfdata, assoc, delete_meta_data=True)
-
-    return tfdata
-
-
-def match_nsg_to_subnets(graphdict: Dict[str, List[str]]) -> Dict[str, List[str]]:
-    """Match NSGs to subnets by suffix pattern.
-
-    Args:
-        graphdict: Resource graph dictionary
-
-    Returns:
-        Updated graphdict with NSG-subnet matches
-    """
-    result = dict(graphdict)
-    suffix_pattern = r"~(\d+)$"
-
-    # Find NSGs and subnets with numbered suffixes
-    nsgs = [
-        k
-        for k in graphdict.keys()
-        if "azurerm_network_security_group" in k and "association" not in k
-    ]
-    subnets = [
-        k for k in graphdict.keys() if "azurerm_subnet" in k and "association" not in k
-    ]
-
-    for subnet in subnets:
-        subnet_match = re.search(suffix_pattern, subnet)
-        if subnet_match:
-            subnet_suffix = subnet_match.group(1)
-
-            # Find NSGs with matching suffix
-            for nsg in nsgs:
-                nsg_match = re.search(suffix_pattern, nsg)
-                if nsg_match and nsg_match.group(1) == subnet_suffix:
-                    if nsg not in result.get(subnet, []):
-                        result[subnet].append(nsg)
-
-    return result
-
-
-def match_nic_to_vm(
-    graphdict: Dict[str, List[str]], meta_data: Dict[str, Any]
-) -> Dict[str, List[str]]:
-    """Match NICs to VMs based on network_interface_ids reference.
-
-    Args:
-        graphdict: Resource graph dictionary
-        meta_data: Resource metadata
-
-    Returns:
-        Updated graphdict with NIC-VM matches
-    """
-    result = dict(graphdict)
-
-    nics = [
-        k
-        for k in graphdict.keys()
-        if "azurerm_network_interface" in k and "association" not in k
-    ]
-    vms = [
-        k
-        for k in graphdict.keys()
-        if any(
-            vm_type in k
-            for vm_type in [
-                "azurerm_virtual_machine",
-                "azurerm_linux_virtual_machine",
-                "azurerm_windows_virtual_machine",
-            ]
-        )
-    ]
-
-    for vm in vms:
-        if not meta_data.get(vm):
-            continue
-
-        nic_refs = str(meta_data[vm].get("network_interface_ids", ""))
-
-        for nic in nics:
-            nic_name = nic.split(".")[-1]
-            if nic in nic_refs or nic_name in nic_refs:
-                # Add VM to NIC's connections
-                if vm not in result.get(nic, []):
-                    result[nic].append(vm)
-
-    return result
-
-
-def remove_empty_groups(graphdict: Dict[str, List[str]]) -> Dict[str, List[str]]:
-    """Remove empty group nodes from graph.
-
-    Args:
-        graphdict: Resource graph dictionary
-
-    Returns:
-        Updated graphdict with empty groups removed
-    """
-    result = dict(graphdict)
-
-    # Find empty groups
-    empty_groups = []
-    for resource, connections in result.items():
-        resource_type = helpers.get_no_module_name(resource).split(".")[0]
-        if resource_type in GROUP_NODES and not connections:
-            empty_groups.append(resource)
-
-    # Remove empty groups
-    for group in empty_groups:
-        del result[group]
-
-    return result
-
-
 # A reference to a resource inside an attribute: azurerm_key_vault.kv in
 # "${azurerm_key_vault.kv.id}", with any module.<name>. prefix it carries
 _REFERENCE = re.compile(r"(?:module\.[\w-]+\.)*(?:azurerm|azuread)_\w+\.[\w-]+")
@@ -1512,6 +750,12 @@ def azure_handle_permission_links(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     recorded in the origin's meta_data["permission_edges"], which drawing.py
     reads to draw it dashed and to let it into the Shared Services box. The
     grant itself is then removed from the graph.
+
+    Why not config-driven: grant ends are references resolved from both the
+    plan and the HCL source (including a resource's system-assigned identity)
+    and recorded as permission_edges and edge_labels for drawing; no
+    transformer reads all_resource or writes edge metadata, so this stays a
+    function driven by the AZURE_PERMISSION_LINKS table.
     """
     graphdict = tfdata["graphdict"]
     for link in cloud_config.AZURE_PERMISSION_LINKS:
@@ -1544,35 +788,4 @@ def azure_handle_permission_links(tfdata: Dict[str, Any]) -> Dict[str, Any]:
                     if label:
                         meta.setdefault("edge_labels", []).append({target: label})
             helpers.delete_node(tfdata, grant)
-    return tfdata
-
-
-def azure_handle_entra(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Put Entra ID objects (azuread_*) in a Microsoft Entra ID box.
-
-    Users, groups, app registrations, service principals and policies live
-    in the tenant's directory, not in a resource group, so they get a box of
-    their own: tv_azure_entra.tenant. Grants between them (a group member, an
-    app role assignment) become arrows first.
-    """
-    tfdata = azure_handle_permission_links(tfdata)
-    graphdict = tfdata["graphdict"]
-    hidden = set(tfdata.get("hidden", []))
-    members = [
-        n
-        for n in graphdict
-        if _type_of(n).startswith("azuread_") and _type_of(n) not in hidden
-    ]
-    if not members:
-        return tfdata
-    box = "tv_azure_entra.tenant"
-    graphdict.setdefault(box, [])
-    tfdata["meta_data"].setdefault(box, {})
-    for member in members:
-        # Out of any other box; arrows to and from other nodes stay
-        for parent in helpers.list_of_parents(graphdict, member, exactmatch=True):
-            if parent != box and _type_of(parent) in GROUP_NODES:
-                helpers.safe_remove_connection(tfdata, parent, member)
-        if member not in graphdict[box]:
-            graphdict[box].append(member)
     return tfdata

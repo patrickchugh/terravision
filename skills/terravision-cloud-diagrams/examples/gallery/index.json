@@ -138,6 +138,18 @@
     "description": "On-premises web, app, SQL Server and file servers replicating with Application Migration Service over a VPN to a staging subnet; across two AZs an internet-facing ALB, EC2 web and app Auto Scaling groups with an internal ALB, Multi-AZ RDS for SQL Server, FSx for Windows with Managed AD, NAT gateways, Systems Manager endpoints and AWS Backup"
   },
   {
+    "name": "aws-agentcore-agent",
+    "provider": "aws",
+    "title": "Amazon Bedrock AgentCore customer support agent with gateway tools, memory and a knowledge base",
+    "description": "Amazon Bedrock AgentCore customer support agent: users signed in with Cognito, AgentCore Identity validating their token, an AgentCore runtime with memory, a built-in code interpreter and a model on Amazon Bedrock, an MCP gateway with a policy engine and targets for an orders Lambda (DynamoDB), the built-in web search and an outside CRM API with an API key credential; a knowledge base over S3 documents with S3 Vectors; an LLM-judge evaluator with online evaluation; CloudWatch and KMS as shared services"
+  },
+  {
+    "name": "aws-agentcore-multi-agent",
+    "provider": "aws",
+    "title": "Amazon Bedrock AgentCore multi-agent system with VPC research agents, an MCP gateway and built-in tools",
+    "description": "Amazon Bedrock AgentCore multi-agent system: Cognito sign-in checked by AgentCore Identity, a supervisor runtime with memory and the built-in browser hands work over A2A to research agents running in a VPC across two AZs with VPC code interpreters, an Aurora PostgreSQL warehouse and NAT egress to a market data API; an MCP gateway with targets for an outside MCP server (OAuth credential), an inventory REST API with Lambda and DynamoDB, and the built-in knowledge base connector"
+  },
+  {
     "name": "azure-hub-spoke",
     "provider": "azure",
     "title": "Azure hub-and-spoke landing zone with Azure Firewall",

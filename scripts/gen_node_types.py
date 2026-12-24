@@ -64,12 +64,49 @@ def collect() -> set:
     return names
 
 
+def _renamed() -> dict:
+    import sys
+
+    sys.path.insert(0, str(ROOT))
+    from modules.config.renamed_types import RENAMED_TYPES
+
+    return RENAMED_TYPES
+
+
 def render(names: set) -> str:
+    """The published list, with invented types under their tv_ names (#255).
+
+    A renamed type stays in its cloud's section, so it is found beside the
+    real type it is a variant of; the old names are listed at the end.
+    """
+    renamed = _renamed()
+    public = {renamed.get(n, n) for n in names}
+    new_names = set(renamed.values())
     out = [HEADER]
     for title, prefix in SECTIONS:
-        types = sorted(n for n in names if n.startswith(prefix))
+        if prefix == "tv_":
+            types = sorted(
+                n for n in public if n.startswith("tv_") and n not in new_names
+            )
+        else:
+            types = sorted(
+                n
+                for n in public
+                if n.startswith(prefix)
+                or (n in new_names and n[len("tv_") :].startswith(prefix))
+            )
         out.append(f"\n## {title} ({len(types)})\n\n")
         out.append(", ".join(f"`{t}`" for t in types) + "\n")
+    out.append(
+        "\n## Renamed types\n\n"
+        "These variants are not Terraform resource types, so their names start "
+        "with `tv_` like the other pseudo-nodes. The old names still draw the "
+        "same; the validator suggests the new one.\n\n"
+        "| Old name | Name |\n|---|---|\n"
+    )
+    for old_name, new_name in sorted(renamed.items()):
+        if old_name in names:
+            out.append(f"| `{old_name}` | `{new_name}` |\n")
     return "".join(out)
 
 

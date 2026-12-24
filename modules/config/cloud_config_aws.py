@@ -163,6 +163,17 @@ AWS_GROUP_NODES = [
     "tv_aws_region",
 ]
 
+# Any resource type with at least this many icons outside a network box is
+# drawn in a box of its own, joined to other boxes by one line, so the full
+# diagram stays readable without leaving anything out (constitution QR-007)
+AWS_REPEATED_TYPE_BOX_MINIMUM = 10
+
+# This many or more arrows between a box's members and one other box or
+# resource are drawn as one box-to-box line; boxes named here keep their
+# arrows (drawing._plan_box_links)
+AWS_BOX_LINK_MINIMUM = 3
+AWS_BOX_LINK_SKIP = ["shared_services"]
+
 # Generic box a terravision.yml annotation declares a logical group with
 # (add: aws_group.<name>, connect: aws_group.<name>: [members]). Its members
 # leave any automatic group, and the box is placed inside the innermost
@@ -197,6 +208,49 @@ AWS_SIMPLIFIED_REMOVE_NODES = [
     "aws_iam_role_policy",
     "aws_iam_instance_profile",
     "aws_iam_group",
+    "aws_iam_policy_attachment",
+    # Parts drawn in the full diagram that the overview can do without: a
+    # Lambda layer, AgentCore parts that configure a component (a runtime's
+    # endpoint, a memory's strategy, gateway targets, rules and policies, a
+    # browser profile, resource policies, the token vault's key setting) and
+    # a vector bucket's policy. The full diagram never hides them
+    # (constitution IV, QR-007).
+    "aws_lambda_layer_version",
+    "aws_bedrockagentcore_agent_runtime_endpoint",
+    "aws_bedrockagentcore_memory_strategy",
+    "aws_bedrockagentcore_gateway_target",
+    "aws_bedrockagentcore_gateway_rule",
+    "aws_bedrockagentcore_policy",
+    "aws_bedrockagentcore_browser_profile",
+    "aws_bedrockagentcore_resource_policy",
+    "aws_bedrockagentcore_token_vault_cmk",
+    "aws_s3vectors_vector_bucket_policy",
+]
+
+# In simplified mode, each of these types is drawn as one icon with a count
+# ("IAM roles ×20") in the given box: enough to show they exist without
+# drawing each one (issue #314). Linked summaries are joined in list order,
+# and link_users draws a line to each resource that uses one. Each entry: the types counted,
+# the label, and the box. Shared services of one type are also collapsed
+# into one counted icon (see graphmaker.simplify_graphdict).
+AWS_SIMPLIFIED_SUMMARY = [
+    {
+        "types": ["aws_iam_role"],
+        "label": "IAM roles",
+        "box": "aws_group.iam",
+        # A line to each resource that uses a role
+        "link_users": True,
+    },
+    {
+        "types": [
+            "aws_iam_policy",
+            "aws_iam_role_policy",
+            "aws_iam_role_policy_attachment",
+            "aws_iam_policy_attachment",
+        ],
+        "label": "IAM policies",
+        "box": "aws_group.iam",
+    },
 ]
 
 # Gateway types that surviving siblings should connect to when their shared
@@ -206,6 +260,11 @@ AWS_SIMPLIFIED_REMOVE_NODES = [
 AWS_SIMPLIFIED_GATEWAY_TYPES = [
     "aws_nat_gateway",
 ]
+
+# In simplified mode, compute in a network with one of these and no NAT
+# gateway is linked to it: the network's box, which showed the path to the
+# internet, is not drawn
+AWS_SIMPLIFIED_INTERNET_GATEWAY_TYPES = ["aws_internet_gateway"]
 
 # Compute resource types that should get connected to gateway types above
 AWS_SIMPLIFIED_COMPUTE_TYPES = [
@@ -297,6 +356,71 @@ AWS_AUTO_ANNOTATIONS = [
             "arrow": "forward",
         }
     },
+    # AWS gives every AgentCore runtime and gateway a workload identity in
+    # AgentCore Identity, which also checks callers' tokens for a JWT
+    # authorizer: drawn as the plan's aws_bedrockagentcore_workload_identity
+    # when it has one, otherwise as an implied one. The
+    # aws_bedrockagentcore_workload_identity handler links it to the user
+    # pool a JWT authorizer names. follow_forced_origin: the runtime, the
+    # gateway and the identity keep their FORCED_ORIGIN arrow rules, which
+    # other auto-annotated types are exempt from.
+    {
+        "aws_bedrockagentcore_agent_runtime.": {
+            "link": ["aws_bedrockagentcore_workload_identity.*"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+        }
+    },
+    {
+        "aws_bedrockagentcore_gateway.": {
+            "link": ["aws_bedrockagentcore_workload_identity.*"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+        }
+    },
+    # The token vault's key setting belongs to AgentCore Identity and names
+    # a KMS key: linked to both, so it is not a loose key-shaped icon
+    {
+        "aws_bedrockagentcore_token_vault_cmk.": {
+            "link": ["aws_bedrockagentcore_workload_identity.*"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+        }
+    },
+    {
+        "aws_bedrockagentcore_token_vault_cmk.": {
+            "link": ["aws_kms_key.*"],
+            "arrow": "forward",
+            "follow_forced_origin": True,
+        }
+    },
+    # Entry points the infrastructure implies, drawn as the people outside
+    # AWS that use them, straight to the entry point as for CloudFront and
+    # Route 53 (the Internet icon stands for the internet gateway
+    # connection): users sign in to a Cognito user pool and call a Lambda
+    # function URL, and IAM Roles Anywhere trusts certificates held by
+    # workstations or servers outside AWS
+    {
+        "aws_cognito_user_pool.": {
+            "link": ["tv_aws_users.users"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+        }
+    },
+    {
+        "aws_lambda_function_url.": {
+            "link": ["tv_aws_users.users"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+        }
+    },
+    {
+        "aws_rolesanywhere_trust_anchor.": {
+            "link": ["tv_aws_client.workstation"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+        }
+    },
 ]
 
 # Variant icons for the same service - matches keyword in meta data and changes resource type
@@ -362,6 +486,19 @@ AWS_FORCED_ORIGIN = [
     "aws_s3_bucket_notification",  # S3 notifications trigger services (source only, not destination)
     "aws_wafv2_web_acl",  # WAF protects resources (source only, not destination)
     "aws_waf_web_acl",  # WAF Classic protects resources (source only, not destination)
+    # AgentCore: Terraform references run from what is used to its user (the
+    # runtime names its memory, gateway, tools and tables), so the arrows
+    # point at the runtime. The runtime calls them. Listed after the gateway:
+    # when both are origins, the later one is reversed to point away.
+    # A gateway target before its gateway: gateway -> target keeps its
+    # direction and the function's link turns into target -> function
+    "aws_bedrockagentcore_gateway_target.",
+    "aws_bedrockagentcore_gateway.",
+    "aws_bedrockagentcore_agent_runtime.",
+    # After the gateway and runtime, so its arrows to them keep their
+    # direction (between two origins the arrow is turned only towards the
+    # earlier entry), while a user pool's arrow to it is turned round
+    "aws_bedrockagentcore_workload_identity.",
 ]
 
 
@@ -540,6 +677,8 @@ AWS_NAME_REPLACEMENTS = {
     # API namespaces that read as one word: bedrockagentcore_gateway
     "bedrockagentcore": "AgentCore",
     "bedrockagentcore_agent_runtime": "AgentCore Runtime",
+    "bedrockagentcore_workload_identity": "AgentCore Identity",
+    "bedrockagentcore_token_vault_cmk": "AgentCore Token Vault Key",
     "bedrockagent": "Bedrock Agent",
     "bedrockagent_knowledge_base": "Knowledge Base",
     "s3tables": "S3 Tables",
@@ -555,6 +694,8 @@ AWS_NAME_REPLACEMENTS = {
 # - trigger_attributes: Attributes that trigger expansion (e.g., "subnets", "zones")
 # - also_expand_attributes: Attributes containing related resources to also expand
 # - resource_pattern: Regex pattern to extract resource references from attribute values
+# - link_referenced_instances: Draw each copy in the network the attribute
+#   names (graphmaker._link_subnets_to_spanning_resources)
 AWS_MULTI_INSTANCE_PATTERNS = [
     {
         "resource_types": ["aws_lb", "aws_alb", "aws_nlb", "aws_gwlb"],
@@ -577,6 +718,7 @@ AWS_MULTI_INSTANCE_PATTERNS = [
         "trigger_attributes": ["subnet_ids"],
         "also_expand_attributes": [],
         "resource_pattern": r"\$\{(aws_subnet\.\w+)",
+        "link_referenced_instances": True,
         "description": "Transit Gateway attachment with a subnet in each zone",
     },
     {
@@ -584,6 +726,7 @@ AWS_MULTI_INSTANCE_PATTERNS = [
         "trigger_attributes": ["subnet_mapping", "dynamic"],
         "also_expand_attributes": [],
         "resource_pattern": r"\$\{(aws_subnet\.\w+)",
+        "link_referenced_instances": True,
         "description": "Network Firewall with an endpoint in each subnet",
     },
     {
@@ -591,6 +734,7 @@ AWS_MULTI_INSTANCE_PATTERNS = [
         "trigger_attributes": ["subnet_ids"],
         "also_expand_attributes": [],
         "resource_pattern": r"\$\{(aws_subnet\.\w+)",
+        "link_referenced_instances": True,
         "description": "Interface VPC endpoint with a network interface in each subnet",
     },
     {
@@ -598,7 +742,20 @@ AWS_MULTI_INSTANCE_PATTERNS = [
         "trigger_attributes": ["vpc_settings", "connect_settings"],
         "also_expand_attributes": [],
         "resource_pattern": r"\$\{(aws_subnet\.\w+)",
+        "link_referenced_instances": True,
         "description": "Directory Service with domain controllers in two subnets",
+    },
+    {
+        "resource_types": [
+            "aws_bedrockagentcore_agent_runtime",
+            "aws_bedrockagentcore_code_interpreter",
+            "aws_bedrockagentcore_browser",
+        ],
+        "trigger_attributes": ["network_configuration"],
+        "also_expand_attributes": [],
+        "resource_pattern": r"\$\{(aws_subnet\.\w+)",
+        "link_referenced_instances": True,
+        "description": "AgentCore runtime, code interpreter or browser in VPC mode, with a network interface in each subnet",
     },
     # Add more AWS patterns as needed
 ]

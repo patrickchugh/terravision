@@ -79,6 +79,19 @@ def render_html(
 
     # Serialize metadata for embedding
     metadata = _serialize_metadata(tfdata)
+    # Deployed values from a state file (visualise --state, issue #316)
+    metadata["deployed"] = tfdata.get("deployed_state") or {}
+    # Security findings (visualise --security, issue #317), also keyed by
+    # the drawn node or box that shows each resource
+    security = dict(tfdata.get("security_findings") or {})
+    if security.get("by_address"):
+        security["by_node"] = _findings_by_drawn_node(
+            security["by_address"],
+            set(node_id_map.values()) | set(cluster_id_map.values()),
+            metadata.get("original_name_map") or {},
+            tfdata,
+        )
+    metadata["security"] = security
     metadata["node_id_map"] = node_id_map
     metadata["cluster_id_map"] = cluster_id_map
     metadata_json = json.dumps(metadata, indent=None, default=str)
@@ -108,6 +121,84 @@ def render_html(
             wsl_open(abs_path)
         else:
             webbrowser.open(f"file://{abs_path}")
+
+
+def _findings_by_drawn_node(
+    by_address: Dict[str, Any],
+    drawn: set,
+    original_name_map: Dict[str, str],
+    tfdata: Dict[str, Any],
+) -> Dict[str, list]:
+    """Findings keyed by the drawn node or box showing each resource.
+
+    A resource is drawn under its own name or a numbered copy (``~1``), under
+    a consolidated node (every log group as one CloudWatch node), as a
+    variant of its type (``aws_rds_cluster.this`` as
+    ``aws_rds_aurora_mysql.this``), or renamed for what it guards (security
+    group ``alb`` as ``alb_elb``). Try those in turn; a finding that matches
+    no drawn node stays in the page's findings list only.
+    """
+    from modules.config_loader import load_config
+    from modules.provider_detector import get_primary_provider_or_default
+
+    try:
+        provider = get_primary_provider_or_default(tfdata)
+        config = load_config(provider)
+        consolidated = {
+            prefix: details.get("resource_name", "")
+            for entry in getattr(config, f"{provider.upper()}_CONSOLIDATED_NODES", [])
+            for prefix, details in entry.items()
+        }
+        variants = {}
+        for base, choices in getattr(
+            config, f"{provider.upper()}_NODE_VARIANTS", {}
+        ).items():
+            values = choices.get("values", choices) if isinstance(choices, dict) else {}
+            variants[base] = {v for v in values.values() if isinstance(v, str)}
+    except Exception:  # noqa: BLE001 - a graph without provider config
+        consolidated, variants = {}, {}
+
+    def strip(name: str) -> str:
+        return re.sub(r"\[[^\]]*\]$", "", name.split("~")[0])
+
+    def short(name: str) -> str:
+        return re.sub(r"^(module\.[^.\[]+(\[[^\]]+\])?\.)+", "", strip(name))
+
+    def kind_name(name: str):
+        parts = short(name).split(".", 1)
+        return parts[0], parts[1] if len(parts) > 1 else ""
+
+    result: Dict[str, list] = {}
+    for address, items in by_address.items():
+        kind, name = kind_name(address)
+        rules = [
+            lambda d: address in (d, d.split("~")[0])
+            or original_name_map.get(d) in (address, strip(address)),
+            lambda d: strip(d) == strip(address),
+            lambda d: short(d) == short(address),
+            lambda d: any(
+                short(address).startswith(prefix) and short(d) == short(target)
+                for prefix, target in consolidated.items()
+            ),
+            lambda d: kind_name(d)[1] == name
+            and any(
+                kind.startswith(b) and kind_name(d)[0] in v for b, v in variants.items()
+            ),
+            lambda d: kind_name(d)[0] == kind
+            and kind_name(d)[1].startswith(name + "_"),
+            # The only drawn resource of its type
+            lambda d: kind_name(d)[0] == kind
+            and sum(1 for o in drawn if kind_name(o)[0] == kind) == 1,
+        ]
+        targets = []
+        for rule in rules:
+            targets = [d for d in drawn if rule(d)]
+            if targets:
+                break
+        for target in targets:
+            bucket = result.setdefault(target, [])
+            bucket.extend(i for i in items if i not in bucket)
+    return result
 
 
 def _write_empty_diagram(outfile: str) -> str:
@@ -206,6 +297,9 @@ def _serialize_metadata(tfdata: Dict[str, Any]) -> Dict[str, Any]:
                 if current_name in reverse_map:
                     break
     result["original_name_map"] = reverse_map
+
+    # How the code computes each attribute, as written in the .tf files
+    result["code"] = _code_expressions(tfdata)
 
     # Serialize graphdict (already JSON-serializable)
     result["graphdict"] = copy.deepcopy(tfdata.get("graphdict", {}))
@@ -312,6 +406,72 @@ def _serialize_metadata(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     result["resource_siblings"] = resource_siblings
 
     return result
+
+
+_COPY_SUFFIX = re.compile(r"~\d+$")
+_INDEX = re.compile(r"\[[^\]]*\]")
+_ONE_EXPRESSION = re.compile(r"\$\{(.*)\}", re.DOTALL)
+
+
+def _code_expressions(tfdata: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """Plan address -> the attributes its code computes, as written.
+
+    The plan shows only results: a ``count`` of 1, a name built with
+    ``concat()``, an ARN "known after apply". The .tf source shows how each
+    is derived. ``all_resource`` keeps the source unresolved (module
+    resources are named ``module.<call>.<type>.<name>``), so for every plan
+    address this returns the attributes whose value is an expression, for
+    the details panel to show beside the value. Literal values are left
+    out: the plan already shows them.
+    """
+    blocks: Dict[str, Dict[str, Any]] = {}
+    for resources in (tfdata.get("all_resource") or {}).values():
+        for element in resources if isinstance(resources, list) else []:
+            if not isinstance(element, dict):
+                continue
+            for rtype, named in element.items():
+                if not isinstance(named, dict):
+                    continue
+                for name, attrs in named.items():
+                    if not isinstance(attrs, dict):
+                        continue
+                    address = name if name.startswith("module.") else f"{rtype}.{name}"
+                    found = {
+                        k: _show_expression(v)
+                        for k, v in attrs.items()
+                        if "${" in json.dumps(v, default=str)
+                    }
+                    if found:
+                        blocks.setdefault(address, found)
+    result = {}
+    for address in tfdata.get("original_metadata") or {}:
+        # aws_subnet.a[0]~1 and module.m["k"].aws_x.y come from the blocks
+        # aws_subnet.a and module.m.aws_x.y; a nested module's resources are
+        # named after the innermost call
+        base = _INDEX.sub("", _COPY_SUFFIX.sub("", address))
+        parts = base.split(".")
+        calls = [i for i, part in enumerate(parts[:-2]) if part == "module"]
+        innermost = ".".join(parts[calls[-1] :]) if calls else base
+        found = blocks.get(base) or blocks.get(innermost)
+        if found:
+            result[address] = found
+    return result
+
+
+def _show_expression(value: Any) -> Any:
+    """An HCL value as code: ``${var.x}`` becomes ``var.x``, a template
+    such as ``neo-${var.env}`` keeps its quotes, at any depth."""
+    if isinstance(value, dict):
+        return {k: _show_expression(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_show_expression(v) for v in value]
+    if isinstance(value, str):
+        whole = _ONE_EXPRESSION.fullmatch(value)
+        if whole and "${" not in whole.group(1):
+            return whole.group(1)
+        if "${" in value:
+            return '"' + value + '"'
+    return value
 
 
 def _clean_metadata_dict(attrs: Dict[str, Any]) -> Dict[str, Any]:

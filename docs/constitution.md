@@ -1,29 +1,24 @@
 <!--
 Sync Impact Report:
-- Version change: 1.7.0 → 1.8.0 (TerraVision becomes AI-first: its primary
-  users are AI assistants and the people working through them, with CI/CD
-  DevOps engineers second)
-- Added sections:
-  - Mission and Audience, with AI-first standards AI-001 through AI-006
+- Version change: 1.9.0 → 1.10.0 (a new transformer is justified by 2+
+  handlers doing a similar operation; CO-013 no longer asks for 4+ across
+  2+ providers)
+- Earlier: 1.8.0 → 1.9.0 (the full diagram is a complete record of
+  what is deployed)
 - Modified principles:
-  - I. Code as Source of Truth — a design may start as a graph drawn exactly
-    as written; once Terraform exists it is the truth (the design →
-    Terraform → CI lifecycle). JSON graph input had shipped in 0.48 without
-    this reconciliation.
-  - VIII. Agent-Accessible Interfaces — agent interfaces are the primary
-    product surface (still an optional dependency); helper operations that
-    add no drawing capability are allowed.
-- Modified standards:
-  - AG-001 — applies to operations that produce diagrams; guidance and
-    access to files the interface wrote are allowed helpers.
-  - AG-005 — an agent-supplied filename is reduced to its last component
-    instead of rejected; writes stay confined to the output directory.
+  - IV. Dynamic Parsing & Accuracy — the full diagram MUST show every
+    resource; clutter is reduced by grouping, never by hiding. Only the
+    simplified diagram may omit, fold or count resources.
+- Added standards:
+  - QR-007 — repeated resource types are grouped into their own box with
+    one arrow between boxes, generic across resource types.
 - Removed sections: None
 - Templates status:
-  ✅ README.md and docs/index.md lead with the AI assistant path
-  ✅ docs/ai-assistants.md covers the four workflows
-  ✅ CLAUDE.md project overview updated
+  ✅ AGENTS.md Resource Handlers section points to QR-007
 - Follow-up TODOs: None
+
+Previous report (1.7.0 → 1.8.0): TerraVision became AI-first (Mission and
+Audience, AI-001 to AI-006; principles I and VIII; AG-001, AG-005).
 -->
 
 # TerraVision Constitution
@@ -91,6 +86,10 @@ Architecture diagrams MUST be treatable as code artifacts: versioned, automated,
 The tool MUST dynamically parse conditionally created resources and variables to generate accurate architecture visuals. Diagrams MUST reflect the actual infrastructure that would be deployed, including conditional logic and variable substitution.
 
 **Rationale**: Static parsing misses conditional resources and variable-driven infrastructure. Dynamic parsing ensures diagrams show what actually gets deployed based on workspace/variable configurations, not just what's theoretically possible.
+
+The full diagram MUST be a complete record: every deployed resource that has a meaning of its own MUST appear in it, however many of the same type there are. Clutter in the full diagram MUST be reduced by grouping (QR-007), never by hiding resources. Only the simplified diagram (`--simplified`) MAY omit, fold or count-summarise resources. Hiding a type outright is reserved for pure configuration parts that duplicate what another icon already shows, and needs maintainer approval.
+
+**Rationale**: People review the full diagram to see what is actually deployed, for example which IAM policies exist. A diagram that silently drops resources to look tidy gives a false picture; the simplified diagram exists for the overview.
 
 ### V. Multi-Cloud & Provider Agnostic Design
 
@@ -190,10 +189,10 @@ All resource handlers MUST follow a **config-first approach**, preferring declar
 - **CO-007**: Resource handlers SHOULD use **Hybrid approach** (config transformations + custom Python function) when combining generic operations with unique logic
 - **CO-008**: Resource handlers MAY use **Pure Function** (custom Python only) ONLY when logic is too complex to express declaratively (conditional logic with multiple branches, domain-specific parsing, selective filtering with complex rules)
 - **CO-009**: Custom Python handler functions MUST include clear documentation explaining why config-driven approach was insufficient
-- **CO-010**: New transformers SHOULD be added to `resource_transformers.py` when a pattern is reused across 2+ handlers
+- **CO-010**: New transformers SHOULD be added to `resource_transformers.py` when 2+ handlers do a similar operation that existing transformers do not cover, replacing the code in those handlers
 - **CO-011**: Handler configurations MUST include descriptive `description` field explaining purpose and handler type rationale
 - **CO-012**: Parameters ending in `_function` or `_generator` in transformation configs are automatically resolved to function references - use this convention for all callable parameters
-- **CO-013**: The transformer library SHOULD remain stable at ~30 operations and reach a saturation point that won't increase no matter how many cloud providers are supported. New transformers require justification that the pattern: (a) appears in 4+ handlers across 2+ cloud providers, (b) cannot be expressed by composing existing transformers, and (c) represents a fundamental graph operation not yet covered
+- **CO-013**: The transformer library SHOULD stay small (about 30 operations) and SHOULD NOT grow with each cloud provider. A new transformer requires justification that the pattern: (a) appears in 2+ handlers (CO-010), in one provider or across providers, (b) cannot be expressed by composing existing transformers or by a new parameter on one, and (c) represents a general graph operation rather than one resource type's quirk
 
 **Decision Hierarchy** (attempt in order):
 1. **Pure Config-Driven** - Use only existing transformers (70% code reduction, easiest to maintain)
@@ -210,6 +209,7 @@ All resource handlers MUST follow a **config-first approach**, preferring declar
 - **QR-004**: Debug mode MUST export intermediate state (tfdata.json) for troubleshooting without re-running slow terraform operations
 - **QR-005**: All CLI commands MUST support both human-readable and JSON output formats
 - **QR-006**: Module cache and temporary files MUST use `~/.terravision` directory; cache MUST be clearable via `rm -rf ~/.terravision`
+- **QR-007**: When the full diagram has many resources of one type (about 10 or more outside network boxes), they MUST be grouped into a box of their own, and links between such boxes MUST be drawn as one arrow from box to box instead of one arrow per resource. The rule MUST be generic, applying alike to IAM roles, IAM policies, EC2 instances, Lambda functions, Fargate tasks or any other type, and MUST NOT remove any resource
 
 ### Testing Standards
 
@@ -279,4 +279,4 @@ This constitution supersedes all other development practices and documentation. 
 - **MINOR**: New cloud provider support, new output formats, new AI backends, new agent-facing interfaces, new principles, new technical standards
 - **PATCH**: Bug fixes, documentation updates, icon additions, clarifications
 
-**Version**: 1.8.0 | **Ratified**: 2025-12-07 | **Last Amended**: 2026-09-28
+**Version**: 1.10.0 | **Ratified**: 2025-12-07 | **Last Amended**: 2026-12-20

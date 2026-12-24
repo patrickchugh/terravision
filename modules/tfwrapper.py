@@ -14,6 +14,7 @@ from pathlib import Path
 import subprocess
 import click
 import modules.gitlibs as gitlibs
+import modules.mockcreds as mockcreds
 import modules.helpers as helpers
 import modules.fileparser as fileparser
 import modules.validators as validators
@@ -317,8 +318,12 @@ def _select_workspace(workspace, debug):
         )
 
 
-def _run_terraform_plan(vfiles, tfplan_path, debug):
-    """Generate terraform plan binary."""
+def _run_terraform_plan(vfiles, tfplan_path, debug, mock=False):
+    """Run terraform plan to a binary plan file and return the result.
+
+    Output is captured so a failure can be inspected (missing credentials,
+    issue #300), and printed as well in debug mode.
+    """
     click.echo(
         click.style(
             f"\nGenerating {helpers.get_tf_binary().title()} Plan..\n",
@@ -330,21 +335,86 @@ def _run_terraform_plan(vfiles, tfplan_path, debug):
     for vf in vfiles:
         plan_cmd.extend(["-var-file", vf])
     plan_cmd.extend(["-out", tfplan_path])
+    env = mockcreds.mock_env(_tf_env()) if mock else _tf_env()
     result = subprocess.run(
         plan_cmd,
-        capture_output=not debug,
+        capture_output=True,
         text=True,
         stdin=subprocess.DEVNULL,
-        env=_tf_env(),
+        env=env,
     )
-    if result.returncode != 0:
-        _tf_error(
-            f"Invalid output from '{helpers.get_tf_binary()} plan' command. "
-            f"Try using the {helpers.get_tf_binary()} CLI first to check source files have no errors. "
-            f"{_MODULE_HINT}",
-            debug,
-            result,
+    if debug:
+        click.echo(result.stdout)
+        click.echo(result.stderr, err=True)
+    return result
+
+
+def _plan_failed(result, debug):
+    _tf_error(
+        f"Invalid output from '{helpers.get_tf_binary()} plan' command. "
+        f"Try using the {helpers.get_tf_binary()} CLI first to check source files have no errors. "
+        f"{_MODULE_HINT}",
+        debug,
+        result,
+    )
+
+
+def _enable_mockcreds(codepath, override_dest):
+    """Add placeholder-credential provider blocks to the run-time override."""
+    if mockcreds.needs_azure_login(codepath):
+        _tf_error(mockcreds.AZURE_NEEDS_LOGIN)
+    blocks = mockcreds.mock_blocks(codepath)
+    if override_dest and blocks:
+        with open(override_dest, "a") as handle:
+            handle.write("\n" + blocks)
+
+
+def _plan_with_credentials_fallback(
+    codepath, override_dest, vfiles, tfplan_path, debug, use_mock
+):
+    """Plan; on missing credentials, plan again with placeholder ones.
+
+    Returns whether the plan that worked used placeholder credentials.
+    """
+    if use_mock:
+        _enable_mockcreds(codepath, override_dest)
+    result = _run_terraform_plan(vfiles, tfplan_path, debug, mock=use_mock)
+    output = (result.stderr or "") + (result.stdout or "")
+    if (
+        result.returncode != 0
+        and not use_mock
+        and mockcreds.is_credential_error(output)
+    ):
+        if mockcreds.needs_azure_login(codepath):
+            click.echo(click.style(f"\n{mockcreds.AZURE_NEEDS_LOGIN}", fg="yellow"))
+            _plan_failed(result, debug)
+        click.echo(
+            click.style(
+                "\nNo usable cloud credentials for this plan. Trying again with "
+                "placeholder credentials: the diagram will come from the code "
+                "alone (--mockcreds)...",
+                fg="yellow",
+            )
         )
+        use_mock = True
+        _enable_mockcreds(codepath, override_dest)
+        result = _run_terraform_plan(vfiles, tfplan_path, debug, mock=True)
+        output = (result.stderr or "") + (result.stdout or "")
+    if result.returncode != 0:
+        lookups = mockcreds.data_sources_in_error(output) if use_mock else []
+        if lookups:
+            click.echo(
+                click.style(
+                    "\nWith placeholder credentials, these data sources cannot look "
+                    "up existing resources: " + ", ".join(lookups) + ". Use real "
+                    "credentials (read-only is enough), or plan elsewhere and draw "
+                    "with --planfile and --graphfile.",
+                    fg="yellow",
+                    bold=True,
+                )
+            )
+        _plan_failed(result, debug)
+    return use_mock
 
 
 def _decode_plan(tfplan_path, tfplan_json_path, tfgraph_path, debug):
@@ -409,6 +479,7 @@ def tf_initplan(
     workspace: str,
     debug: bool = True,
     upgrade: bool = False,
+    mock: bool = False,
 ) -> Dict[str, Any]:
     """Initialize Terraform and generate plan and graph data.
 
@@ -443,8 +514,12 @@ def tf_initplan(
         tfplan_json_path = os.path.join(tempdir, "tfplan.json")
         tfgraph_path = os.path.join(tempdir, "tfgraph.dot")
 
-        # Run terraform plan to generate the binary plan file
-        _run_terraform_plan(vfiles, tfplan_path, debug)
+        # Run terraform plan to generate the binary plan file, falling back
+        # to placeholder credentials when there are no usable ones (#300)
+        root = codepath[0] if isinstance(codepath, list) else codepath
+        used_mock = _plan_with_credentials_fallback(
+            root, override_dest, vfiles, tfplan_path, debug, mock
+        )
         # Convert binary plan to JSON and generate the dependency graph
         plandata, graphdata = _decode_plan(
             tfplan_path, tfplan_json_path, tfgraph_path, debug
@@ -456,8 +531,18 @@ def tf_initplan(
         # Store the TF_DATA_DIR so read_tfsource can find modules/modules.json.
         tfdata["terraform_init_dir"] = temp_dir.name
         tfdata["plandata"] = dict(plandata)
+        tfdata["mockcreds"] = used_mock
         tfdata = make_tf_data(tfdata, plandata, graphdata, codepath)
         os.chdir(START_DIR)
+        if used_mock:
+            click.echo(
+                click.style(
+                    "\nPlanned with placeholder credentials: the diagram shows "
+                    "what the code creates, without anything only the cloud "
+                    "knows (existing resources, account-specific values).",
+                    fg="yellow",
+                )
+            )
         return tfdata
     finally:
         # Always clean up override.tf and restore cloud-block backups,
@@ -873,6 +958,9 @@ def load_json_source(source: str) -> Dict[str, Any]:
         click.echo(
             f"Source is a pre-generated JSON tfgraph file. Will not call {helpers.get_tf_binary()} binary or AI model."
         )
+        # tv_ names for invented types are the pipeline's short names
+        # inside; both spellings draw the same (issue #255)
+        jsondata = helpers.rename_nodes(jsondata, helpers.internal_name)
         _check_single_provider(jsondata)
         _add_leaf_targets(jsondata)
         tfdata["graphdict"] = jsondata
@@ -1021,6 +1109,7 @@ def process_terraform_source(
     annotate: str,
     debug: bool,
     upgrade: bool = False,
+    mockcreds: bool = False,
 ) -> Dict[str, Any]:
     """Process Terraform source files and generate initial tfdata.
 
@@ -1035,7 +1124,7 @@ def process_terraform_source(
     Returns:
         Dictionary containing parsed Terraform data
     """
-    tfdata = tf_initplan(source, varfile, workspace, debug, upgrade)
+    tfdata = tf_initplan(source, varfile, workspace, debug, upgrade, mockcreds)
     tfdata = tf_makegraph(tfdata, debug)
     codepath = (
         [tfdata["codepath"]]

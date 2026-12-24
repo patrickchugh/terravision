@@ -391,6 +391,7 @@ def _compile(
     graphfile: str,
     upgrade: bool,
     simplified: bool,
+    mockcreds: bool = False,
 ) -> Dict[str, Any]:
     """Run preflight plus the full parse/enrich pipeline.
 
@@ -417,6 +418,7 @@ def _compile(
             planfile,
             graphfile,
             upgrade,
+            mockcreds=mockcreds,
         )
     finally:
         # For a real Terraform source, tfwrapper.tf_initplan() ends with
@@ -470,6 +472,7 @@ def run_architecture_graph(
     graphfile: str = "",
     upgrade: bool = False,
     simplified: bool = False,
+    mockcreds: bool = False,
     services_only: bool = False,
 ) -> Dict[str, Any]:
     """Build the architecture graph for a Terraform source.
@@ -492,6 +495,7 @@ def run_architecture_graph(
             graphfile,
             upgrade,
             simplified,
+            mockcreds=mockcreds,
         )
         graphdict = tfdata.get("graphdict", {})
         provider = _provider_of(tfdata)
@@ -619,12 +623,21 @@ _CARRY_ANNOTATIONS = (
 
 # Offered after a diagram drawn from Terraform: the plan has just worked, so
 # the interactive page, which needs one, can be made from the same source.
+_EXTRAS_OFFER = (
+    "it can also show each resource's deployed values if the user has a "
+    "Terraform state file (pass its path as statefile, for example the output "
+    "of `terraform show -json` saved to a file; never open or paste the state "
+    "yourself, as it can hold secrets, which TerraVision redacts on the page), "
+    "and mark security findings on the diagram if Checkov or Trivy is "
+    "installed (security 'auto')"
+)
+
 _INTERACTIVE_OFFER = (
     "an interactive version to open in a browser, where every resource can be "
-    "clicked to see its settings and searched (on a yes, call "
-    "generate_interactive_html with the same source, which runs terraform plan "
-    "again and takes about as long as this diagram did, then open the page "
-    "with open_diagram_file)"
+    "clicked to see its settings and searched; " + _EXTRAS_OFFER + " (on a "
+    "yes, call generate_interactive_html with the same source and the options "
+    "the user chose, which runs terraform plan again and takes about as long "
+    "as this diagram did, then open the page with open_diagram_file)"
 )
 
 
@@ -698,6 +711,7 @@ def _write_annotations(tfdata: Dict[str, Any], outdir: Path, name: str) -> Path:
     """
     import yaml
 
+    import modules.helpers as helpers
     from modules.annotations import GRAPH_ANNOTATION_KEYS
 
     kept = {
@@ -708,7 +722,10 @@ def _write_annotations(tfdata: Dict[str, Any], outdir: Path, name: str) -> Path:
     target = outdir / f"{name}.annotations.yml"
     with open(target, "w", encoding="utf-8") as fh:
         yaml.safe_dump(
-            {"format": "0.3", **kept}, fh, sort_keys=False, allow_unicode=True
+            helpers.rename_nodes({"format": "0.3", **kept}, helpers.public_name),
+            fh,
+            sort_keys=False,
+            allow_unicode=True,
         )
     _RENDERED.add(target.resolve())
     return target
@@ -765,6 +782,7 @@ def run_diagram(
     graphfile: str = "",
     upgrade: bool = False,
     simplified: bool = False,
+    mockcreds: bool = False,
     format: str = "png",
     outfile: str = "architecture",
     use_tf_names: bool = False,
@@ -806,6 +824,11 @@ def run_diagram(
             f"Unsupported format {format!r}. Supported: {', '.join(allowed)}"
         )
     name = _validate_outfile(outfile)
+    # tv_ names for invented types are the pipeline's short names (#255)
+    flows, edge_labels, attributes = (
+        helpers.rename_nodes(x, helpers.internal_name) if x else x
+        for x in (flows, edge_labels, attributes)
+    )
     if flows:
         _check_flows(flows)
     connect = _check_edge_labels(edge_labels) if edge_labels else None
@@ -822,6 +845,7 @@ def run_diagram(
             graphfile,
             upgrade,
             simplified,
+            mockcreds=mockcreds,
         )
         provider = _provider_of(tfdata)
 
@@ -879,6 +903,14 @@ def run_diagram(
         step = _next_step(
             bool(flows), bool(connect), helpers.is_graph_file_source(source)
         )
+        count = helpers.drawn_resource_count(tfdata)
+        if not simplified and count > helpers.SIMPLIFY_TIP_OVER:
+            # A big diagram is hard to read: offer the overview (issue #314)
+            step = (
+                f"{step or ''} The diagram draws {count} resources, too many to "
+                "read at a glance: also offer to draw it again with "
+                "simplified=true, an overview without networking and IAM detail."
+            ).strip()
         if step:
             result["next_step"] = step
         if preview:
@@ -895,12 +927,15 @@ def run_interactive_html(
     graphfile: str = "",
     upgrade: bool = False,
     simplified: bool = False,
+    mockcreds: bool = False,
     outfile: str = "architecture",
     use_tf_names: bool = False,
     use_resource_names: bool = False,
     fontsize: Optional[int] = None,
     iconsize: Optional[int] = None,
     title: Optional[str] = None,
+    statefile: str = "",
+    security: str = "",
 ) -> Dict[str, Any]:
     """Render a self-contained interactive HTML diagram.
 
@@ -928,6 +963,7 @@ def run_interactive_html(
             graphfile,
             upgrade,
             simplified,
+            mockcreds=mockcreds,
         )
         provider = _provider_of(tfdata)
 
@@ -939,6 +975,22 @@ def run_interactive_html(
         if title:
             tfdata.setdefault("annotations", {})["title"] = title
 
+        messages: List[str] = []
+        if statefile:
+            import modules.state_reader as state_reader
+
+            try:
+                messages = state_reader.attach_state(tfdata, statefile)
+            except state_reader.StateError as e:
+                raise McpServiceError(str(e)) from e
+        if security:
+            import modules.security_scan as security_scan
+
+            try:
+                messages += security_scan.attach_findings(tfdata, security)
+            except security_scan.ScanError as e:
+                raise McpServiceError(str(e)) from e
+
         final_name = _provider_suffixed(name, tfdata)
         html_renderer.render_html(tfdata, False, final_name, source)
 
@@ -949,7 +1001,37 @@ def run_interactive_html(
                 "not found. See the server log on stderr."
             )
 
-        return {"path": str(produced), "provider": provider}
+        result: Dict[str, Any] = {"path": str(produced), "provider": provider}
+        if messages:
+            result["messages"] = messages
+        step = _interactive_next_step(bool(statefile), bool(security))
+        if step:
+            result["next_step"] = step
+        return result
+
+
+def _interactive_next_step(has_state: bool, has_security: bool) -> Optional[str]:
+    """What to offer after an interactive page: the options not yet used."""
+    offers = []
+    if not has_state:
+        offers.append(
+            "deployed values from a Terraform state file, if the user has one "
+            "(statefile: its path, for example `terraform show -json` saved to a "
+            "file; never open or paste the state yourself, as it can hold "
+            "secrets, which TerraVision redacts on the page)"
+        )
+    if not has_security:
+        offers.append(
+            "security findings marked on the diagram, if Checkov or Trivy is "
+            "installed (security 'auto')"
+        )
+    if not offers:
+        return None
+    return (
+        "Open the page with open_diagram_file. Then end your reply with one line "
+        "offering to make it again with " + " or ".join(offers) + ". Do not "
+        "before the user says yes."
+    )
 
 
 def run_render_graph(
@@ -1014,6 +1096,13 @@ def run_render_graph(
     from modules.helpers import TerravisionError
     from modules.tfwrapper import _check_single_provider
 
+    import modules.helpers as helpers
+
+    # tv_ names for invented types are the pipeline's short names (#255)
+    graph, flows, edge_labels, attributes = (
+        helpers.rename_nodes(x, helpers.internal_name) if x else x
+        for x in (graph, flows, edge_labels, attributes)
+    )
     try:
         _check_single_provider(graph)
     except TerravisionError as e:

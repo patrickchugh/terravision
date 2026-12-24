@@ -89,10 +89,15 @@ def handle_special_cases(tfdata: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def aws_handle_autoscaling(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Handle AWS autoscaling relationships and counts.
+    """Number an autoscaling target and its service per subnet.
 
-    Part 1: Copies subnet count metadata to autoscaling targets and their ECS services
-    Part 2: Redirects subnet→service connections to subnet→ASG
+    Copies the count of the subnet a scaled service sits in onto the
+    autoscaling target and the service, so create_multiple_resources draws
+    one copy per subnet. The config's link_via_common_connection then turns
+    subnet -> service into subnet -> target.
+
+    Why not config-driven: this writes count metadata for the numbering
+    step, and no transformer writes metadata; the link change is config.
 
     Args:
         tfdata: Terraform data dictionary
@@ -160,111 +165,6 @@ def aws_handle_autoscaling(tfdata: Dict[str, Any]) -> Dict[str, Any]:
                             )
                     break  # Found subnet for this service, move to next service
 
-    # Part 2: Connection redirection (subnet→service becomes subnet→ASG)
-    for asg in asg_resources:
-        for connection in sorted(tfdata["graphdict"].get(asg, [])):
-            # Find subnets that have this service as child
-            asg_target_parents = helpers.list_of_parents(
-                tfdata["graphdict"], connection
-            )
-            subnets_to_change = [
-                k
-                for k in asg_target_parents
-                if helpers.get_no_module_name(k).startswith("aws_subnet")
-            ]
-
-            # Redirect subnet→service to subnet→ASG
-            for subnet in subnets_to_change:
-                if asg not in tfdata["graphdict"][subnet]:
-                    tfdata["graphdict"][subnet].append(asg)
-                helpers.safe_remove_connection(tfdata, subnet, connection)
-
-    return tfdata
-
-
-def handle_cloudfront_domains(
-    origin_string: str, domain: str, mdata: Dict[str, Any]
-) -> str:
-    """Link CloudFront to resources by matching domain names.
-
-    Args:
-        origin_string: Original origin configuration string
-        domain: Domain name to search for
-        mdata: Resource metadata dictionary
-
-    Returns:
-        Updated origin string with resource references
-    """
-    # Check if domain is a module output reference (e.g., module.s3_bucket.output_name)
-    if "module." in domain:
-        # Extract module name and find matching resources
-        module_pattern = r"module\.([^.]+)\.(.+)"
-        match = re.match(module_pattern, domain)
-        if match:
-            module_name = match.group(1)
-            # Find S3 bucket resources that match the module name
-            for key in mdata.keys():
-                if module_name in key and "aws_s3_bucket" in key:
-                    return origin_string.replace(domain, key)
-
-    # Search metadata for domain references
-    for key, value in mdata.items():
-        for _, v in value.items():
-            # Check if domain is referenced in non-CloudFront/Route53 resources
-            if (
-                domain in str(v)
-                and not domain.startswith("aws_")
-                and not helpers.get_no_module_name(key).startswith("aws_cloudfront")
-                and not helpers.get_no_module_name(key).startswith("aws_route53")
-            ):
-                # Replace domain with resource reference
-                return origin_string.replace(domain, key)
-    return origin_string
-
-
-def handle_cf_origins(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Process CloudFront origin configurations.
-
-    Args:
-        tfdata: Terraform data dictionary
-
-    Returns:
-        Updated tfdata with CloudFront origins configured
-    """
-    # Find all CloudFront resources
-    cf_data = [s for s in tfdata["meta_data"].keys() if "aws_cloudfront" in s]
-    if cf_data:
-        for cf_resource in cf_data:
-            # Process origin configuration
-            if "origin" in tfdata["meta_data"][cf_resource]:
-                origin_source = tfdata["meta_data"][cf_resource]["origin"]
-                # Parse string representation of dict/list. The resolver
-                # may produce malformed strings when module outputs can't
-                # be fully resolved (e.g. UNKNOWN placeholders with
-                # partial function calls). Guard with try/except so a
-                # single bad origin doesn't crash the entire render.
-                if isinstance(origin_source, str) and (
-                    origin_source.startswith("{") or origin_source.startswith("[")
-                ):
-                    try:
-                        origin_source = literal_eval(origin_source)
-                    except (ValueError, SyntaxError):
-                        continue
-                # Extract first origin if list
-                if isinstance(origin_source, list):
-                    origin_source = origin_source[0]
-                # Process origin dict
-                if isinstance(origin_source, dict):
-                    origin_domain = helpers.cleanup(
-                        origin_source.get("domain_name")
-                    ).strip()
-                    # Link origin domain to resources
-                    if origin_domain:
-                        tfdata["meta_data"][cf_resource]["origin"] = (
-                            handle_cloudfront_domains(
-                                str(origin_source), origin_domain, tfdata["meta_data"]
-                            )
-                        )
     return tfdata
 
 
@@ -343,55 +243,6 @@ def _subnet_copy_number(subnet_name: str) -> int:
     if match:
         return int(match.group(1)) + 1
     return 0
-
-
-def aws_prepare_subnet_az_metadata(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Prepare AZ metadata for subnets before transformers run.
-
-    This function runs BEFORE transformations (handler_execution_order: "before")
-    to copy availability_zone and region data from original_metadata to meta_data
-    so that the generic insert_intermediate_node transformer can use them.
-
-    Args:
-        tfdata: Terraform data dictionary
-
-    Returns:
-        Updated tfdata with AZ metadata prepared
-    """
-    # Find all subnet resources (excluding hidden)
-    subnet_resources = [
-        k
-        for k in tfdata["graphdict"]
-        if helpers.get_no_module_name(k).startswith("aws_subnet")
-        and k not in tfdata.get("hidden", [])
-    ]
-
-    # Copy necessary metadata from original_metadata to meta_data
-    # so that generate_az_node_name can access it
-    for subnet in subnet_resources:
-        original_meta = tfdata.get("original_metadata", {}).get(subnet, {})
-
-        # Ensure meta_data exists for this subnet
-        if subnet not in tfdata["meta_data"]:
-            tfdata["meta_data"][subnet] = {}
-
-        # Copy availability_zone, availability_zone_id, and region for AZ name generation
-        if "availability_zone" in original_meta:
-            tfdata["meta_data"][subnet]["availability_zone"] = original_meta[
-                "availability_zone"
-            ]
-        if "availability_zone_id" in original_meta:
-            tfdata["meta_data"][subnet]["availability_zone_id"] = original_meta[
-                "availability_zone_id"
-            ]
-        if "region" in original_meta:
-            tfdata["meta_data"][subnet]["region"] = original_meta["region"]
-
-    # Blank-node filling is deferred until the end of match_resources so that
-    # we only fill subnets that are *still* empty after all placement logic
-    # (place_resources_in_subnets, NAT expansion, LB expansion, etc.) runs.
-
-    return tfdata
 
 
 def aws_handle_efs(tfdata: Dict[str, Any]) -> Dict[str, Any]:
@@ -617,6 +468,12 @@ def aws_handle_sg(tfdata: Dict[str, Any]) -> Dict[str, Any]:
 
     Returns:
         Updated tfdata with all SG relationships configured
+
+    Why not config-driven: each shared security group is cloned per protected
+    resource with numbered suffixes matching its instances, rule nodes are
+    replaced by the resources they reference, and groups move from VPC to
+    subnet level; this conditional per-node cloning has no transformer
+    equivalent.
     """
     # Handle indirect association to resources via SG rule
     tfdata = handle_indirect_sg_rules(tfdata)
@@ -669,6 +526,11 @@ def aws_handle_lb(tfdata: Dict[str, Any]) -> Dict[str, Any]:
 
     Returns:
         Updated tfdata with LB variants configured
+
+    Why not config-driven: the consolidated load balancer is renamed to its
+    variant read from the plan or HCL, the ELB service node is kept pointing at
+    it, and the highest dependent count is propagated to it and its parents;
+    variant selection with count propagation cannot be expressed declaratively.
     """
     # Find all load balancers
     found_lbs = sorted(
@@ -760,144 +622,65 @@ def aws_handle_lb(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     return tfdata
 
 
-def aws_handle_dbsubnet(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Handle RDS database subnet group relationships.
+_LAMBDA_ARN = re.compile(r"arn:aws[a-z-]*:lambda:[^:]+:[^:]+:function:([A-Za-z0-9_-]+)")
 
-    Args:
-        tfdata: Terraform data dictionary
 
-    Returns:
-        Updated tfdata with DB subnet groups configured
+def aws_handle_agentcore_labels(tfdata: Dict[str, Any]) -> Dict[str, Any]:
+    """Mark AgentCore parts that speak MCP or A2A, and draw their MCP servers.
+
+    Runs agentcore_project.enrich_agentcore: a gateway with protocol_type
+    MCP and a runtime whose protocol is MCP or A2A get that in their label,
+    and a gateway target with an mcp_server endpoint gets the server,
+    outside AWS, by host name.
+
+    Why not config-driven: the labels depend on attribute values (a
+    protocol, an endpoint's host), and no config mechanism sets a label or
+    creates a node from an attribute value; only this one place needs it
+    (CO-010).
     """
-    # Find all DB subnet groups
-    db_subnet_list = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "aws_db_subnet_group"
-    )
-    for dbsubnet in db_subnet_list:
-        db_grouping = helpers.list_of_parents(tfdata["graphdict"], dbsubnet)
-        if db_grouping:
-            vpc = None
-            # Move DB subnet group from subnet to VPC level
-            for subnet in db_grouping:
-                if helpers.get_no_module_name(subnet).startswith("aws_subnet"):
-                    helpers.safe_remove_connection(tfdata, subnet, dbsubnet)
-                    # Navigate up to VPC through AZ; either level may be absent
-                    az_parents = helpers.list_of_parents(tfdata["graphdict"], subnet)
-                    if not az_parents:
-                        continue
-                    vpc_parents = helpers.list_of_parents(
-                        tfdata["graphdict"], az_parents[0]
-                    )
-                    if not vpc_parents:
-                        continue
-                    vpc = vpc_parents[0]
-                    if dbsubnet not in tfdata["graphdict"][vpc]:
-                        tfdata["graphdict"][vpc].append(dbsubnet)
-            if vpc is None:
-                continue
-            # If RDS has security group, use that instead
-            for rds in sorted(tfdata["graphdict"][dbsubnet]):
-                rds_references = helpers.list_of_parents(tfdata["graphdict"], rds)
-                for check_sg in rds_references:
-                    if helpers.get_no_module_name(check_sg).startswith(
-                        "aws_security_group"
-                    ):
-                        helpers.safe_remove_connection(tfdata, vpc, dbsubnet)
-                        tfdata["graphdict"][vpc].append(check_sg)
-                        break
-    return tfdata
+    from modules import agentcore_project
+
+    return agentcore_project.enrich_agentcore(tfdata)
 
 
-def aws_handle_vpcendpoints(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Move VPC endpoints into VPC parent.
+def aws_handle_agentcore_gateway_targets(tfdata: Dict[str, Any]) -> Dict[str, Any]:
+    """Link a gateway target to the Lambda it calls when the ARN is literal.
 
-    Args:
-        tfdata: Terraform data dictionary
+    A target that names its function with a reference already has a
+    Terraform edge to it, and AWS_FORCED_ORIGIN (the target listed before
+    the gateway) draws gateway -> target -> function. A target whose
+    ``lambda_arn`` is a literal ARN has no edge: this finds the function by
+    the name in the ARN and adds the link, in Terraform's direction.
 
-    Returns:
-        Updated tfdata with VPC endpoints moved
+    Why not config-driven: the function is found by matching a name parsed
+    out of an attribute value against each function's ``function_name``;
+    no transformer matches resources by a parsed attribute value.
     """
-    # Find all VPC endpoints
-    vpc_endpoints = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "aws_vpc_endpoint"
-    )
-    # Get the VPC node; it may be absent when the VPC comes from a data source
-    vpc_nodes = helpers.list_of_dictkeys_containing(tfdata["graphdict"], "aws_vpc.")
-    if not vpc_nodes:
-        return tfdata
-    vpc = vpc_nodes[0]
-    # Move endpoints into VPC and remove as separate nodes
-    for vpc_endpoint in vpc_endpoints:
-        tfdata["graphdict"][vpc].append(vpc_endpoint)
-        helpers.delete_node(tfdata, vpc_endpoint, remove_from_connections=False)
-    return tfdata
+    graph = tfdata["graphdict"]
+    metadata = tfdata.get("original_metadata") or tfdata.get("meta_data") or {}
 
+    def kind(node: str) -> str:
+        return helpers.get_no_module_name(node).split(".")[0]
 
-def aws_handle_ecs(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Handle ECS service configurations.
+    functions_by_name = {}
+    for node in graph:
+        if kind(node) == "aws_lambda_function":
+            name = (metadata.get(node) or {}).get("function_name")
+            if isinstance(name, str):
+                functions_by_name[name] = node
 
-    Only processes EC2-based ECS services to link them with autoscaling targets.
-    Fargate services are skipped as they are serverless and handled well by the
-    generic pipeline (shown in subnets like Lambda functions).
-
-    EC2-based ECS requires special handling to show the infrastructure layer
-    (autoscaling groups, capacity providers, EC2 instances).
-
-    Args:
-        tfdata: Terraform data dictionary
-
-    Returns:
-        Updated tfdata with EC2 ECS services linked to autoscaling targets
-    """
-    # ASG expansion is now handled by the aws_autoscaling_group config handler
-    # which calls expand_autoscaling_groups_to_subnets directly.
-    return tfdata
-
-
-def aws_handle_lambda_event_source_mapping(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Handle Lambda event source mappings by creating direct event source → Lambda connections.
-
-    Event source mappings (aws_lambda_event_source_mapping) are configuration resources that
-    connect event sources (SQS, Kinesis, DynamoDB Streams) to Lambda functions. This handler
-    creates direct connections and removes the intermediary mapping node.
-
-    Pattern:
-        Before: event_source_mapping → sqs_queue, event_source_mapping → lambda_function
-        After: sqs_queue → lambda_function (event_source_mapping removed)
-
-    Args:
-        tfdata: Terraform data dictionary
-
-    Returns:
-        Updated tfdata with direct event source → Lambda connections
-    """
-    # Create direct connections from SQS to Lambda
-    tfdata = transformers.link_peers_via_intermediary(
-        tfdata,
-        intermediary_pattern="aws_lambda_event_source_mapping",
-        source_pattern="aws_sqs_queue",
-        target_pattern="aws_lambda_function",
-        remove_intermediary=True,
-    )
-
-    # Create direct connections from Kinesis to Lambda
-    tfdata = transformers.link_peers_via_intermediary(
-        tfdata,
-        intermediary_pattern="aws_lambda_event_source_mapping",
-        source_pattern="aws_kinesis_stream",
-        target_pattern="aws_lambda_function",
-        remove_intermediary=True,
-    )
-
-    # Create direct connections from DynamoDB to Lambda
-    tfdata = transformers.link_peers_via_intermediary(
-        tfdata,
-        intermediary_pattern="aws_lambda_event_source_mapping",
-        source_pattern="aws_dynamodb_table",
-        target_pattern="aws_lambda_function",
-        remove_intermediary=True,
-    )
-
+    for target in [
+        n for n in graph if kind(n) == "aws_bedrockagentcore_gateway_target"
+    ]:
+        linked = set(graph.get(target, [])) | {
+            n for n, links in graph.items() if target in links
+        }
+        if any(kind(n) == "aws_lambda_function" for n in linked):
+            continue
+        for name in _LAMBDA_ARN.findall(str(metadata.get(target, ""))):
+            function = functions_by_name.get(name)
+            if function and target not in graph[function]:
+                graph[function].append(target)
     return tfdata
 
 
@@ -909,6 +692,11 @@ def expand_autoscaling_groups_to_subnets(tfdata: Dict[str, Any]) -> Dict[str, An
 
     Returns:
         Updated tfdata with numbered autoscaling groups, launch templates, and policies
+
+    Why not config-driven: subnets are matched by the resource address named in
+    vpc_zone_identifier before falling back to IDs, and each copy of the group
+    gets its own copies of its launch templates and scaling policies;
+    expand_to_numbered_instances matches by ID only and clones no children.
     """
     autoscaling_groups = helpers.list_of_dictkeys_containing(
         tfdata["graphdict"], "aws_autoscaling_group"
@@ -1635,6 +1423,11 @@ def helm_release_handler(tfdata: Dict[str, Any]) -> Dict[str, Any]:
 
     Returns:
         Updated tfdata with helm_release connections
+
+    Why not config-driven: a Helm release reaches its cluster through the
+    helm/kubernetes provider configuration, which Terraform's graph does not
+    record as a resource edge, and the Karpenter chart is rebuilt as per-subnet
+    pseudo-nodes; neither is expressible with transformers.
     """
     helm_releases = helpers.list_of_dictkeys_containing(
         tfdata["graphdict"], "helm_release"
@@ -1723,21 +1516,6 @@ def _handle_karpenter_release(tfdata: Dict[str, Any], release: str) -> None:
         )
 
 
-def random_string_handler(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Remove random string resources from graph.
-
-    Args:
-        tfdata: Terraform data dictionary
-
-    Returns:
-        Updated tfdata with random strings removed
-    """
-    randoms = helpers.list_of_dictkeys_containing(tfdata["graphdict"], "random_string.")
-    for r in list(randoms):
-        helpers.delete_node(tfdata, r)
-    return tfdata
-
-
 def match_resources(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Match resources based on suffix patterns and dependencies.
 
@@ -1750,10 +1528,10 @@ def match_resources(tfdata: Dict[str, Any]) -> Dict[str, Any]:
 
     # Match security groups to subnets by suffix
     tfdata["graphdict"] = match_sg_to_subnets(tfdata["graphdict"])
+    # Keyed (for_each) subnets that share a copy number get one copy each
+    _spread_copies_over_keyed_subnets(tfdata["graphdict"])
     # Link EC2 instances to IAM roles
     tfdata["graphdict"] = link_ec2_to_iam_roles(tfdata["graphdict"])
-    # Split NAT gateways per subnet
-    tfdata["graphdict"] = split_nat_gateways(tfdata["graphdict"])
     # Place managed resources into matching subnets via subnet_id metadata
     place_resources_in_subnets(tfdata)
     # Gateway VPC endpoints belong to a VPC, not a subnet
@@ -1884,7 +1662,7 @@ def place_regional_nat_gateways(tfdata: Dict[str, Any]) -> None:
     """Place regional (multi-AZ) NAT gateways into public subnets per AZ.
 
     Classic NAT gateways declare a single ``subnet_id`` and are handled by
-    ``split_nat_gateways``. The regional variant
+    the aws_subnet expand_shared_children config. The regional variant
     (``availability_mode = "regional"``) has ``subnet_id = null`` and lists
     per-AZ ENIs under ``regional_nat_gateway_address``. We create one
     numbered NAT instance per AZ entry and drop each into a public subnet
@@ -2283,7 +2061,9 @@ def place_databases(tfdata: Dict[str, Any]) -> Dict[str, Any]:
                 tfdata, db, remove_from_connections=False, delete_meta_data=False
             )
         else:
-            for vpc in transformers._vpcs_above_subnet(tfdata, group_subnets[0]):
+            for vpc in transformers._boxes_above(
+                tfdata, group_subnets[0], "aws_vpc", "aws_az"
+            ):
                 if db not in graphdict[vpc]:
                     graphdict[vpc].append(db)
     return tfdata
@@ -2687,59 +2467,6 @@ def _remove_consolidated_subnet_refs(
     return graphdict
 
 
-def split_nat_gateways(terraform_data: Dict[str, List[str]]) -> Dict[str, List[str]]:
-    """Split NAT gateways into numbered instances per subnet.
-
-    Args:
-        terraform_data: Resource graph dictionary
-
-    Returns:
-        Updated graph with numbered NAT gateways
-    """
-    result = dict(terraform_data)
-    suffix_pattern = r"~(\d+)$"
-
-    # Find unnumbered NAT gateways
-    nat_gateways = sorted(
-        [k for k in terraform_data.keys() if "aws_nat_gateway" in k and "~" not in k]
-    )
-
-    for nat_gw in nat_gateways:
-        # Find public subnets that reference this NAT gateway
-        subnet_suffixes = set()
-        for resource, deps in sorted(terraform_data.items()):
-            if "public_subnets" in resource and "~" in resource:
-                match = re.search(suffix_pattern, resource)
-                if match and nat_gw in deps:
-                    subnet_suffixes.add(match.group(1))
-
-        # Create numbered NAT gateways
-        for suffix in sorted(subnet_suffixes):
-            nat_gw_numbered = f"{nat_gw}~{suffix}"
-            result[nat_gw_numbered] = list(terraform_data[nat_gw])
-
-        # Remove original NAT gateway if we created numbered ones
-        if subnet_suffixes:
-            del result[nat_gw]
-
-    # Update subnet references to use numbered NAT gateways
-    for resource in sorted(result.keys()):
-        deps = result[resource]
-        if "public_subnets" in resource and "~" in resource:
-            match = re.search(suffix_pattern, resource)
-            if match:
-                suffix = match.group(1)
-                new_deps = []
-                for dep in deps:
-                    if "aws_nat_gateway" in dep and "~" not in dep:
-                        new_deps.append(f"{dep}~{suffix}")
-                    else:
-                        new_deps.append(dep)
-                result[resource] = new_deps
-
-    return result
-
-
 def link_ec2_to_iam_roles(terraform_data: Dict[str, List[str]]) -> Dict[str, List[str]]:
     """Link EC2 instances to IAM roles via instance profiles.
 
@@ -2794,9 +2521,42 @@ def link_sqs_queue_policy(terraform_data: Dict[str, List[str]]) -> Dict[str, Lis
         for dep in deps:
             if "aws_sqs_queue_policy." in dep and dep in policy_to_queue:
                 sqs_queue = policy_to_queue[dep]
-                if sqs_queue not in result[resource]:
+                # The queue itself points at its policy: linking it to
+                # itself drew an arrow from the queue back into the queue
+                if sqs_queue != resource and sqs_queue not in result[resource]:
                     result[resource].append(sqs_queue)
     return result
+
+
+def _spread_copies_over_keyed_subnets(graph: Dict[str, List[str]]) -> None:
+    """Give each subnet of a for_each set its own numbered copy.
+
+    Subnets made with for_each are numbered by key, so each comes out as
+    copy ``~1`` (``aws_subnet.app["az1"]~1``, ``aws_subnet.app["az2"]~1``).
+    A resource placed in all of them is split into copies ``~1``, ``~2``,
+    but matching by copy number then put copy 1 in every subnet, and the
+    zone boxes nested inside each other (issue #313). Here the subnets of
+    one set are taken in order and the n-th gets copy ``~n`` of each
+    numbered resource it holds, when that copy exists.
+    """
+    sets: Dict[str, List[str]] = {}
+    for node in graph:
+        match = re.match(r'^(.*aws_subnet\.[^.\[]+)\["[^"]*"\]~(\d+)$', node)
+        if match:
+            sets.setdefault(match.group(1), []).append(node)
+    for subnets in sets.values():
+        numbers = [s.rsplit("~", 1)[1] for s in subnets]
+        if len(subnets) < 2 or len(set(numbers)) == len(numbers):
+            continue
+        for position, subnet in enumerate(sorted(subnets), start=1):
+            children = []
+            for child in graph[subnet]:
+                base = re.match(r"^(.*)~\d+$", child)
+                if base and f"{base.group(1)}~{position}" in graph:
+                    child = f"{base.group(1)}~{position}"
+                if child not in children:
+                    children.append(child)
+            graph[subnet] = children
 
 
 def match_sg_to_subnets(terraform_data: Dict[str, List[str]]) -> Dict[str, List[str]]:
@@ -2847,128 +2607,6 @@ def match_sg_to_subnets(terraform_data: Dict[str, List[str]]) -> Dict[str, List[
     return result
 
 
-def aws_handle_waf_associations(tfdata: dict) -> dict:
-    """Handle WAF WebACL associations to protected resources.
-
-    Parses aws_wafv2_web_acl_association (and aws_waf_web_acl_association for Classic WAF)
-    to create connections from WAF WebACLs to protected resources (ALB, CloudFront, API Gateway).
-
-    The association resource references:
-    - web_acl_arn: Terraform reference to WAF WebACL (e.g., "${aws_wafv2_web_acl.alb.arn}")
-    - resource_arn: Terraform reference to protected resource (e.g., "${aws_lb.main.arn}")
-
-    Note: ARNs are computed values (show as "true" in meta_data), so we parse from all_resource.
-
-    Args:
-        tfdata: TerraVision data structure containing graphdict, all_resource, meta_data
-
-    Returns:
-        Updated tfdata with WAF → protected resource connections
-
-    Constitutional Compliance:
-    - CO-005.1: Handler justified - association doesn't create Terraform dependencies
-    - Baseline validation showed WAF → ALB connection missing despite association existing
-    """
-    import re
-    from modules.helpers import append_dictlist
-
-    graphdict = tfdata.get("graphdict", {})
-    all_resource = tfdata.get("all_resource", {})
-
-    # Iterate through all Terraform files to find WAF associations
-    for _tf_file, resources in all_resource.items():
-        if not isinstance(resources, list):
-            continue
-
-        for resource_block in resources:
-            # Check if this is a WAF association resource
-            if "aws_wafv2_web_acl_association" in resource_block:
-                association_data = resource_block["aws_wafv2_web_acl_association"]
-            elif "aws_waf_web_acl_association" in resource_block:
-                association_data = resource_block["aws_waf_web_acl_association"]
-            else:
-                continue
-
-            # Process each association instance
-            for _instance_name, instance_data in association_data.items():
-                web_acl_arn_ref = instance_data.get("web_acl_arn", "")
-                resource_arn_ref = instance_data.get("resource_arn", "")
-
-                if not web_acl_arn_ref or not resource_arn_ref:
-                    continue
-
-                # Extract resource references from Terraform interpolations
-                # Format: "${aws_wafv2_web_acl.alb.arn}" or "${aws_lb.main.arn}"
-                waf_match = re.search(
-                    r"\$\{(aws_wafv2_web_acl\.\w+|aws_waf_web_acl\.\w+)",
-                    web_acl_arn_ref,
-                )
-                resource_match = re.search(
-                    r"\$\{(aws_lb\.\w+|aws_cloudfront_distribution\.\w+|aws_api_gateway_rest_api\.\w+)",
-                    resource_arn_ref,
-                )
-
-                if not waf_match or not resource_match:
-                    continue
-
-                # Note: waf_ref would be "aws_wafv2_web_acl.alb", but we search for consolidated node instead
-                protected_ref = resource_match.group(1)  # e.g., "aws_lb.main"
-
-                # Find the consolidated WAF resource in graphdict
-                # WAF consolidation creates "aws_wafv2_web_acl.waf" or "aws_waf_web_acl.waf"
-                waf_resource = None
-                for key in graphdict.keys():
-                    if "aws_wafv2_web_acl.waf" in key or "aws_waf_web_acl.waf" in key:
-                        waf_resource = key
-                        break
-
-                # Find the protected resource in graphdict
-                # Note: ALB is consolidated to "aws_lb.elb" (service node)
-                # We connect to the consolidation node, NOT numbered instances
-                protected_resource = None
-                for key in graphdict.keys():
-                    if "aws_lb" in protected_ref:
-                        # Look for LB consolidation node (aws_lb.elb) WITHOUT numbered suffix
-                        if key == "aws_lb.elb":
-                            protected_resource = key
-                            break
-                    elif "aws_cloudfront_distribution" in protected_ref:
-                        if "aws_cloudfront_distribution" in key and "~" not in key:
-                            protected_resource = key
-                            break
-                    elif "aws_api_gateway_rest_api" in protected_ref:
-                        # API Gateway consolidates to aws_api_gateway_integration.gateway
-                        if (
-                            "aws_api_gateway" in key
-                            and "gateway" in key
-                            and "~" not in key
-                        ):
-                            protected_resource = key
-                            break
-
-                # Create WAF → protected resource connection
-                if waf_resource and protected_resource:
-                    # Get existing connections for WAF
-                    waf_connections = graphdict.get(waf_resource, [])
-                    # Append protected resource if not already connected
-                    waf_connections = append_dictlist(
-                        waf_connections, protected_resource
-                    )
-                    # Update graphdict
-                    graphdict[waf_resource] = waf_connections
-
-                    # IMPORTANT: Remove any reverse connections (protected resource → WAF)
-                    # These come from Terraform dependencies but should not be in the graph
-                    # We only want WAF → protected resource (WAF protects resources)
-                    for key in list(graphdict.keys()):
-                        if waf_resource in graphdict.get(key, []):
-                            if waf_resource in graphdict[key]:
-                                graphdict[key].remove(waf_resource)
-
-    tfdata["graphdict"] = graphdict
-    return tfdata
-
-
 def _aws_provider_regions(tfdata: Dict[str, Any]) -> Tuple[Dict[str, str], str]:
     """Map each aws provider alias to its region, and find the default region.
 
@@ -3013,6 +2651,10 @@ def aws_handle_vpc_region_grouping(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     node (the same nodes S3 replication uses). A VPC without a provider
     argument is in the default provider's region; one whose region cannot
     be told (a variable, or a module's VPC) is left where it is.
+
+    Why not config-driven: a resource's region comes from its provider alias
+    resolved against the provider blocks in all_provider, which no transformer
+    reads.
     """
     graphdict = tfdata.get("graphdict", {})
     aliases, default = _aws_provider_regions(tfdata)
@@ -3048,6 +2690,11 @@ def aws_handle_s3_cross_region_grouping(tfdata: Dict[str, Any]) -> Dict[str, Any
 
     Returns:
         Updated tfdata with regional grouping for S3 buckets
+
+    Why not config-driven: a bucket's region comes from its provider alias
+    resolved against the provider blocks in all_provider, which no transformer
+    reads, and replication arrows come from the nested destination block of the
+    replication rule.
     """
     graphdict = tfdata.get("graphdict", {})
     meta_data = tfdata.get("meta_data", {})

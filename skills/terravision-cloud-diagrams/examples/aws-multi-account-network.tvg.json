@@ -107,13 +107,13 @@
   "aws_subnet.production_app": [
     "aws_alb.orders_internal",
     "aws_ecs_fargate.orders",
-    "aws_rds_postgres.orders"
+    "tv_aws_rds_postgres.orders"
   ],
   "aws_ec2_transit_gateway_vpc_attachment.production": [
     "aws_alb.orders_internal"
   ],
   "aws_ecs_fargate.orders": [
-    "aws_rds_postgres.orders",
+    "tv_aws_rds_postgres.orders",
     "aws_ec2_transit_gateway_vpc_attachment.production"
   ],
   "aws_account.development": [

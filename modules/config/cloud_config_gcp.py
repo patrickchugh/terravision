@@ -43,22 +43,6 @@ GCP_CONSOLIDATED_NODES = [
     },
 ]
 
-# Resources that should be grouped together into a "Load Balancer" zone
-# These form a logical load balancer unit
-GCP_LOAD_BALANCER_COMPONENTS = [
-    # Global HTTP(S) LB components
-    "google_compute_global_forwarding_rule",
-    "google_compute_target_http_proxy",
-    "google_compute_target_https_proxy",
-    "google_compute_url_map",
-    "google_compute_backend_service",
-    "google_compute_health_check",
-    "google_compute_global_address",
-    # Regional/Network LB components
-    "google_compute_region_backend_service",
-    "google_compute_target_pool",
-    "google_compute_http_health_check",
-]
 
 # List of Group type nodes and order to draw them in
 # TerraVision GCP hierarchy: Account > Project > VPC > Region > Subnet > Zone > InstanceGroup > Resources
@@ -266,27 +250,16 @@ GCP_IMPLIED_CONNECTIONS = {
 
 # Special resources that need custom handling
 # Config-driven approach using resource_handler_configs_gcp.py
-from modules.config.resource_handler_configs_gcp import RESOURCE_HANDLER_CONFIGS
+from modules.config.resource_handler_configs_gcp import (  # noqa: E402
+    GCP_LOAD_BALANCER_COMPONENTS,
+    RESOURCE_HANDLER_CONFIGS,
+)
 
-# Generate from config if available, otherwise use manual dict
-if RESOURCE_HANDLER_CONFIGS:
-    GCP_SPECIAL_RESOURCES = {
-        pattern: config.get("additional_handler_function", f"config_handler_{pattern}")
-        for pattern, config in RESOURCE_HANDLER_CONFIGS.items()
-    }
-else:
-    # Manual dict (legacy - will be removed once handlers are migrated)
-    GCP_SPECIAL_RESOURCES = {
-        "google_project": "gcp_handle_project",
-        "google_compute_network": "gcp_handle_vpc",
-        "google_compute_subnetwork": "gcp_handle_subnet",
-        "google_compute_firewall": "gcp_handle_firewall",
-        "google_container_cluster": "gcp_handle_gke",
-        "google_compute_instance_group": "gcp_handle_instance_group",
-        "google_compute_backend_service": "gcp_handle_backend_service",
-        "google_": "gcp_handle_sharedgroup",
-        "random_string": "random_string_handler",
-    }
+# Every handled pattern, from the handler configs
+GCP_SPECIAL_RESOURCES = {
+    pattern: config.get("additional_handler_function", f"config_handler_{pattern}")
+    for pattern, config in RESOURCE_HANDLER_CONFIGS.items()
+}
 
 GCP_SHARED_SERVICES = [
     "google_kms_key_ring",

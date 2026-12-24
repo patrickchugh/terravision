@@ -679,3 +679,14 @@ def test_render_graph_passes_title(tmp_path):
         title="Order Platform",
     )
     assert 'label="Order Platform"' in Path(result["path"]).read_text()
+
+
+def test_interactive_page_offers_the_options_not_yet_used():
+    from modules.mcp_service import _interactive_next_step
+
+    both = _interactive_next_step(False, False)
+    assert "statefile" in both and "security" in both
+    assert "never open or paste the state" in both
+    only_security = _interactive_next_step(True, False)
+    assert "statefile" not in only_security and "security" in only_security
+    assert _interactive_next_step(True, True) is None

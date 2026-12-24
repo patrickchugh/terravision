@@ -4,7 +4,7 @@ build-backend = "poetry.core.masonry.api"
 
 [project]
 name = "terravision"
-version = "0.56.4"
+version = "0.60.0"
 description = "Cloud architecture diagrams in both directions: AI prompt or JSON to diagram, diagram to Terraform via MCP server, and Terraform to diagram via CLI or CI/CD. Using Official AWS, Azure and GCP icons."
 readme = "README.md"
 authors = [{ name = "Patrick Chugh", email = "terravisionapp@gmail.com" }]
@@ -34,7 +34,7 @@ dependencies = [
     "GitPython>=3.1.60",
     "graphviz>=0.21",
     "tqdm>=4.66.3",
-    "python-hcl2==4.3.0",
+    "python-hcl2==8.2.0",
     "PyYAML>=6.0",
     "ollama>=0.6.1",
     "requests>=2.32.3",
@@ -54,7 +54,7 @@ terravision = "terravision.terravision:main"
 
 [tool.poetry]
 name = "terravision"
-version = "0.56.4"
+version = "0.60.0"
 description = "Cloud architecture diagrams in both directions: AI prompt or JSON to diagram, diagram to Terraform via MCP server, and Terraform to diagram via CLI or CI/CD. Using Official AWS, Azure and GCP icons."
 authors = ["Patrick Chugh <terravisionapp@gmail.com>"]
 license = "AGPL-3.0-only"
@@ -81,7 +81,7 @@ click = "8.1.3"
 GitPython = ">=3.1.60"
 graphviz = "^0.21"
 tqdm = ">=4.66.3"
-python-hcl2 = "4.3.0"
+python-hcl2 = "8.2.0"
 python = ">=3.11"
 PyYAML = ">=6.0"
 ollama = "^0.6.1"

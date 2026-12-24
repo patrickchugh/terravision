@@ -70,7 +70,16 @@ def _count_references(
             total += max(_instance_count(match.group(1), graphdict), 1)
         else:
             total += 1
+    # A for expression over a counted resource refers to each of its
+    # instances: [for s in aws_subnet.private : s.id] (issue #313)
+    if pattern.startswith(r"\$\{"):
+        loop = _FOR_IN + pattern[len(r"\$\{") :]
+        for match in re.finditer(loop, attribute_value):
+            total += max(_instance_count(match.group(1), graphdict or {}), 1)
     return total
+
+
+_FOR_IN = r"for\s+\w+(?:\s*,\s*\w+)?\s+in\s+(?:values\()?"
 
 
 def _instance_count(resource: str, graphdict: Dict[str, Any]) -> int:
@@ -107,7 +116,11 @@ def find_matching_node_in_graphdict(
     exact = [
         node
         for node in graphdict
-        if "~" not in node and helpers.get_no_module_name(node) == original_resource
+        if "~" not in node
+        and (
+            node == original_resource
+            or helpers.get_no_module_name(node) == original_resource
+        )
     ]
     if exact:
         return exact
@@ -138,6 +151,7 @@ def _check_instance_for_multi_refs(
     resource_key: str,
     resources_to_expand: Dict[str, tuple],
     graphdict: Optional[Dict[str, Any]] = None,
+    subnet_refs: Optional[Dict[str, Set[str]]] = None,
 ) -> None:
     """Check a resource instance for multi-reference trigger attributes.
 
@@ -158,6 +172,13 @@ def _check_instance_for_multi_refs(
         count = _count_references(attr_value, pattern["resource_pattern"], graphdict)
         if count <= 1:
             continue
+        if subnet_refs is not None and pattern.get("link_referenced_instances"):
+            text = str(attr_value)
+            found = set(re.findall(pattern["resource_pattern"], text))
+            if pattern["resource_pattern"].startswith(r"\$\{"):
+                loop = _FOR_IN + pattern["resource_pattern"][len(r"\$\{") :]
+                found |= set(re.findall(loop, text))
+            subnet_refs.setdefault(resource_key, set()).update(found)
 
         if resource_key not in resources_to_expand:
             resources_to_expand[resource_key] = (count, set())
@@ -175,6 +196,7 @@ def _scan_resources_for_patterns(
     all_resource: Dict[str, Any],
     patterns: List[Dict[str, Any]],
     graphdict: Optional[Dict[str, Any]] = None,
+    subnet_refs: Optional[Dict[str, Set[str]]] = None,
 ) -> Dict[str, tuple]:
     """Scan all Terraform resources for multi-instance patterns.
 
@@ -187,6 +209,8 @@ def _scan_resources_for_patterns(
         Dict mapping resource_key -> (count, set_of_associated_resources)
     """
     resources_to_expand: Dict[str, tuple[int, Set[str]]] = {}
+    if subnet_refs is None:
+        subnet_refs = {}
 
     for resources in all_resource.values():
         if not isinstance(resources, list):
@@ -202,13 +226,21 @@ def _scan_resources_for_patterns(
                 ]
                 for pattern in matching_patterns:
                     for instance_name, instance_data in instances.items():
-                        resource_key = f"{resource_type}.{instance_name}"
+                        # Inside a module the name is already the full
+                        # address (module.x.<type>.<name>), which is the
+                        # node's own name (issue #313)
+                        resource_key = (
+                            instance_name
+                            if instance_name.startswith("module.")
+                            else f"{resource_type}.{instance_name}"
+                        )
                         _check_instance_for_multi_refs(
                             instance_data,
                             pattern,
                             resource_key,
                             resources_to_expand,
                             graphdict,
+                            subnet_refs,
                         )
 
     return resources_to_expand
@@ -289,6 +321,40 @@ def _apply_counts_to_graph(
             _find_associated_node(assoc_resource, graphdict, meta_data, count)
 
 
+def _link_subnets_to_spanning_resources(
+    graphdict: Dict[str, Any], subnet_refs: Dict[str, Set[str]]
+) -> None:
+    """Link each subnet a multi-subnet resource names to that resource.
+
+    The plan links a resource to the subnets it names only when it names
+    them one by one. Through a for expression or a splat
+    (``[for s in aws_subnet.app : s.id]``) Terraform records a dependency on
+    the subnet resource as a whole, so the copies of the resource found no
+    subnet to sit in (issue #313).
+    """
+    for resource, refs in subnet_refs.items():
+        nodes = [
+            n
+            for n in graphdict
+            if "~" not in n
+            and (n == resource or helpers.get_no_module_name(n) == resource)
+        ]
+        for node in nodes:
+            module = node[: len(node) - len(helpers.get_no_module_name(node))]
+            for ref in refs:
+                instances = [
+                    n
+                    for n in graphdict
+                    if n.startswith(module + ref + "[")
+                    and helpers.get_no_module_name(n).startswith(ref + "[")
+                    and "~" not in n
+                ]
+                if any(node in graphdict[i] for i in instances):
+                    continue
+                for instance in instances:
+                    graphdict[instance].append(node)
+
+
 def detect_and_set_counts(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Detect multi-instance resources and set synthetic count attributes.
 
@@ -309,9 +375,14 @@ def detect_and_set_counts(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     if not patterns:
         return tfdata
 
+    subnet_refs: Dict[str, Set[str]] = {}
     resources_to_expand = _scan_resources_for_patterns(
-        tfdata.get("all_resource", {}), patterns, tfdata.get("graphdict", {})
+        tfdata.get("all_resource", {}),
+        patterns,
+        tfdata.get("graphdict", {}),
+        subnet_refs,
     )
+    _link_subnets_to_spanning_resources(tfdata.get("graphdict", {}), subnet_refs)
 
     _apply_counts_to_graph(
         resources_to_expand,
@@ -376,7 +447,16 @@ def reverse_relations(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     constants = _load_config_constants(tfdata)
     FORCED_DEST = constants["FORCED_DEST"]
     FORCED_ORIGIN = constants["FORCED_ORIGIN"]
-    AUTO_ANNOTATIONS = constants["AUTO_ANNOTATIONS"]
+    # Types named in an auto annotation keep the arrows it drew, unless the
+    # entry asks to follow FORCED_ORIGIN like any other resource
+    AUTO_ANNOTATIONS = [
+        entry
+        for entry in constants["AUTO_ANNOTATIONS"]
+        if not any(
+            isinstance(rule, dict) and rule.get("follow_forced_origin")
+            for rule in entry.values()
+        )
+    ]
     GROUP_NODES = constants.get("GROUP_NODES", [])
 
     for n, connections in dict(tfdata["graphdict"]).items():
@@ -2039,6 +2119,28 @@ def _annotation_groups(tfdata: Dict[str, Any], logical_types: Set[str]) -> List[
     return groups
 
 
+def group_repeated_types(tfdata: Dict[str, Any]) -> Dict[str, Any]:
+    """Put any type with many icons outside a network box in its own box.
+
+    The full diagram draws every resource (constitution IV); a box per
+    repeated type, joined to other boxes by one line, keeps it readable
+    (QR-007). Runs once every resource is in its subnet or VPC: handlers run
+    before reverse_relations and match_resources put resources there, so
+    grouping earlier drew some in two boxes. User groups from terravision.yml
+    are placed afterwards and take their members out of this box.
+    """
+    constants = _load_config_constants(tfdata)
+    minimum = constants.get("REPEATED_TYPE_BOX_MINIMUM")
+    logical = constants.get("LOGICAL_GROUP_NODES") or []
+    if not minimum or not logical:
+        return tfdata
+    from modules import resource_transformers
+
+    return resource_transformers.auto_group_by_type(
+        tfdata, [], any_type_minimum=minimum, group_prefix=logical[0]
+    )
+
+
 def place_annotation_groups(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Make logical groups declared in terravision.yml hold their members.
 
@@ -2866,6 +2968,7 @@ def simplify_graphdict(tfdata: Dict[str, Any]) -> None:
                 result.append(successor)
         return result
 
+    summaries = _count_summaries(graphdict, constants.get("SIMPLIFIED_SUMMARY", []))
     nodes_to_remove = {k for k in graphdict if _should_remove(k)}
     gateway_types = set(constants.get("SIMPLIFIED_GATEWAY_TYPES", []))
 
@@ -2883,14 +2986,38 @@ def simplify_graphdict(tfdata: Dict[str, Any]) -> None:
             return False
         return base_name.split(".")[0] in compute_types
 
+    group_types = set(constants.get("GROUP_NODES", []))
+    had_members = {k for k, v in graphdict.items() if v}
+
+    def _is_group(resource_name: str) -> bool:
+        base_name = helpers.get_no_module_name(resource_name)
+        return bool(base_name) and base_name.split(".")[0] in group_types
+
+    summary_links = _summary_links(graphdict, summaries, nodes_to_remove, _is_group)
+    summary_links += _internet_gateway_links(
+        graphdict,
+        set(constants.get("SIMPLIFIED_INTERNET_GATEWAY_TYPES", [])),
+        gateway_types,
+        _is_group,
+        _is_compute,
+    )
+
     # Bridge connections: for kept nodes pointing to a removed node,
-    # replace with the removed node's resolved (non-removed) successors
+    # replace with the removed node's resolved (non-removed) successors.
+    # A kept box takes over a removed member's links only when that member
+    # is itself a box (a subnet or security group): its links are its
+    # contents. A removed leaf's links are where it points, not contents,
+    # so a box of IAM role policies must not fill up with whatever the
+    # policies grant access to (issue #318).
     for key in graphdict:
         if key in nodes_to_remove:
             continue
+        key_is_group = _is_group(key)
         new_connections = []
         for conn in graphdict[key]:
             if _should_remove(conn):
+                if key_is_group and not _is_group(conn):
+                    continue
                 for resolved in _resolve_successors(conn):
                     if resolved not in new_connections:
                         new_connections.append(resolved)
@@ -2902,6 +3029,14 @@ def simplify_graphdict(tfdata: Dict[str, Any]) -> None:
     # Remove the group nodes themselves
     for node in nodes_to_remove:
         del graphdict[node]
+
+    # A kept box whose members were all removed has nothing left to hold
+    for node in [k for k, v in graphdict.items() if not v and _is_group(k)]:
+        if node in had_members:
+            del graphdict[node]
+            for links in graphdict.values():
+                if node in links:
+                    links.remove(node)
 
     # Collapse numbered instances into a single resource.
     # Strip both ~N (terravision suffix) and [N] (terraform count index).
@@ -2971,6 +3106,184 @@ def simplify_graphdict(tfdata: Dict[str, Any]) -> None:
             for child in graphdict[shared_group]
             if not _should_remove(child) and _is_shared_service(child)
         ]
+        _collapse_box_by_type(tfdata, shared_group)
+
+    _add_summaries(tfdata, summaries)
+    for source, target in summary_links:
+        source, target = _base_resource(source), _base_resource(target)
+        if source in graphdict and target in graphdict:
+            if target not in graphdict[source]:
+                graphdict[source].append(target)
+
+
+def _internet_gateway_links(
+    graphdict: Dict[str, List[str]],
+    igw_types: set,
+    nat_types: set,
+    is_group,
+    is_compute,
+) -> List[Tuple[str, str]]:
+    """Compute -> internet gateway lines for networks drawn without boxes.
+
+    In the full diagram, compute in a VPC with an internet gateway is drawn
+    in the same box as the gateway, which shows how it reaches the internet.
+    Simplified mode removes the box, which left the gateway linked to
+    nothing but the internet. Only for networks without a NAT gateway: those
+    reach the internet through the NAT, linked by SIMPLIFIED_GATEWAY_TYPES.
+    """
+
+    def kind(node: str) -> str:
+        return helpers.get_no_module_name(node).split(".")[0]
+
+    links: List[Tuple[str, str]] = []
+    for network, children in graphdict.items():
+        gateways = [c for c in children if kind(c) in igw_types]
+        if not gateways:
+            continue
+        inside, queue = set(), list(children)
+        while queue:
+            node = queue.pop()
+            if node in inside:
+                continue
+            inside.add(node)
+            if is_group(node):
+                queue.extend(graphdict.get(node, []))
+        if any(kind(n) in nat_types for n in inside):
+            continue
+        for node in sorted(inside):
+            if is_compute(node) and not is_group(node):
+                links.extend((node, gateway) for gateway in gateways)
+    return links
+
+
+def _summary_node(summary: Dict[str, Any]) -> str:
+    """The pseudo-node a simplified-mode summary is drawn as."""
+    return summary.get("node") or f"{summary['types'][0]}.summary"
+
+
+def _summary_links(
+    graphdict: Dict[str, List[str]],
+    summaries: List[Tuple[Dict[str, Any], int]],
+    removed: set,
+    is_group,
+) -> List[Tuple[str, str]]:
+    """Lines to keep when simplified mode draws a type as one counted icon.
+
+    Summaries linked to each other are joined in the order they are listed
+    (IAM roles -> IAM policies), and a summary marked ``link_users`` points
+    at every kept resource linked to one of its members (the resources that
+    assume the roles). Without them the counted icons float unconnected.
+    """
+    owner = {}
+    for summary, _ in summaries:
+        types = set(summary.get("types", []))
+        for node in graphdict:
+            if helpers.get_no_module_name(node).split(".")[0] in types:
+                owner[node] = summary
+    links: List[Tuple[str, str]] = []
+
+    def add(link: Tuple[str, str]) -> None:
+        if link[0] != link[1] and link not in links:
+            links.append(link)
+
+    order = [id(summary) for summary, _ in summaries]
+    for source, targets in graphdict.items():
+        for target in targets:
+            for a, b in ((source, target), (target, source)):
+                if a not in owner:
+                    continue
+                if b in owner:
+                    first, second = sorted(
+                        (owner[a], owner[b]), key=lambda s: order.index(id(s))
+                    )
+                    add((_summary_node(first), _summary_node(second)))
+                elif (
+                    owner[a].get("link_users") and b not in removed and not is_group(b)
+                ):
+                    add((_summary_node(owner[a]), b))
+    return links
+
+
+def _base_resource(name: str) -> str:
+    """A resource's name without its copy number or count index.
+
+    for_each keys stay: each key is a resource of its own.
+    """
+    return re.sub(r"\[\d+\]", "", name.split("~")[0])
+
+
+def _count_summaries(
+    graphdict: Dict[str, List[str]], summaries: List[Dict[str, Any]]
+) -> List[Tuple[Dict[str, Any], int]]:
+    """How many distinct resources each simplified-mode summary counts."""
+    nodes = set(graphdict) | {n for links in graphdict.values() for n in links}
+    counted = []
+    for summary in summaries:
+        types = set(summary.get("types", []))
+        found = {
+            _base_resource(n)
+            for n in nodes
+            if helpers.get_no_module_name(n).split(".")[0] in types
+        }
+        if found:
+            counted.append((summary, len(found)))
+    return counted
+
+
+def _set_label(tfdata: Dict[str, Any], node: str, label: str) -> None:
+    annotations = tfdata.setdefault("annotations", {})
+    updates = annotations.setdefault("update", {})
+    updates.setdefault(node, {})["label"] = label
+    tfdata.setdefault("meta_data", {}).setdefault(node, {})
+
+
+def _add_summaries(
+    tfdata: Dict[str, Any], summaries: List[Tuple[Dict[str, Any], int]]
+) -> None:
+    """One icon per summarised type, with its count, in its box.
+
+    Simplified mode leaves IAM out of the drawing, which then gave no sign
+    that any roles or policies exist (issue #314).
+    """
+    graphdict = tfdata["graphdict"]
+    for summary, count in summaries:
+        node = _summary_node(summary)
+        graphdict[node] = []
+        _set_label(tfdata, node, f"{summary['label']} ×{count}")
+        box = summary.get("box")
+        if box:
+            members = graphdict.setdefault(box, [])
+            if node not in members:
+                members.append(node)
+            tfdata.setdefault("meta_data", {}).setdefault(box, {})
+
+
+def _collapse_box_by_type(tfdata: Dict[str, Any], box: str) -> None:
+    """Draw several members of one type in a box as one icon with a count."""
+    graphdict = tfdata["graphdict"]
+    by_type: Dict[str, List[str]] = {}
+    for member in graphdict.get(box, []):
+        by_type.setdefault(helpers.get_no_module_name(member).split(".")[0], []).append(
+            member
+        )
+    for resource_type, members in by_type.items():
+        distinct = {_base_resource(m) for m in members}
+        if len(distinct) < 2:
+            continue
+        node = f"{resource_type}.summary"
+        label = helpers._service_type_label(f"{resource_type}.x")
+        _set_label(tfdata, node, f"{label} ×{len(distinct)}")
+        graphdict[node] = []
+        for member in members:
+            graphdict[node].extend(
+                t for t in graphdict.pop(member, []) if t not in graphdict[node]
+            )
+        for source, links in graphdict.items():
+            if any(m in links for m in members):
+                kept = [t for t in links if t not in members]
+                if node not in kept and source != node:
+                    kept.append(node)
+                graphdict[source] = kept
 
 
 def innermost_listings(tfdata: Dict[str, Any]) -> Dict[str, List[str]]:
@@ -3015,4 +3328,5 @@ def innermost_listings(tfdata: Dict[str, Any]) -> Dict[str, List[str]]:
         if len(outer) < len(boxes):
             for box in outer:
                 graph[box] = [link for link in graph[box] if link != node]
-    return graph
+    # Invented types under their public tv_ names (issue #255)
+    return helpers.rename_nodes(graph, helpers.public_name)

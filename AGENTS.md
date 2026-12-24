@@ -6,6 +6,18 @@ Instructions for AI coding agents working in this repository: Codex, Claude Code
 
 TerraVision is an AI-first tool for professional cloud architecture diagrams: AI assistants use it (through the MCP server and the agent skill) to draw diagrams from a description or from Terraform, and DevOps engineers use it in CI/CD to keep diagrams current from Terraform. It runs 100% client-side, securely parses Terraform plans, and needs no access to cloud environments. The constitution's Mission and Audience section (AI-001 to AI-006) governs how repository content is written: for an assistant to discover and use correctly.
 
+## Before Changing What the Diagram Draws (read first)
+
+Any change to the nodes, links, labels, boxes or arrow directions TerraVision draws goes through this order, stopping at the first that works (constitution CO-005.1 to CO-013). Look for a similar existing behaviour in the config files before writing code:
+
+1. **No change**: the baseline Terraform graph may already be right (`specs/BASELINE_VALIDATION_CHECKLIST.md`).
+2. **Existing config constants** in `modules/config/cloud_config_<provider>.py`: `AUTO_ANNOTATIONS` (implied nodes and links, like the CloudWatch, IAM and AgentCore Identity nodes), `FORCED_ORIGIN` / `FORCED_DEST` (arrow direction), `CONSOLIDATED_NODES`, `IMPLIED_CONNECTIONS`, `NODE_VARIANTS`, `EDGE_NODES`, `SHARED_SERVICES`, `SIMPLIFIED_*`.
+3. **Existing transformers** in `modules/resource_transformers.py`, configured in `modules/config/resource_handler_configs_<provider>.py` (Pure Config-Driven).
+4. **Hybrid**: transformers plus a small function for the part they cannot express.
+5. **Pure Function**: only when the logic cannot be expressed declaratively.
+
+A handler function (levels 4 and 5) needs a `Why not config-driven:` paragraph in its docstring saying which config options were tried and why they fall short (CO-009), and its config entry's `description` starts with its level: `Pure Config-Driven:`, `Hybrid:` or `Pure Function:` (CO-011). `tests/test_handler_rules.py` enforces both. Reading an input file (a plan, `agentcore.json`, a state file) is parsing and is Python; deciding how the graph looks from it is config wherever config can express it. State the level you chose, and why the earlier ones were not enough, in the pull request.
+
 ## Contributions
 
 Pull requests are accepted only from collaborators the maintainer has invited, and every change to `main` needs the maintainer's approval (`.github/CODEOWNERS`). If the person you are working for is not a collaborator, do not open a pull request: help them write an issue instead, with the TerraVision version, the command they ran and a `tfdata.json`: rerun the command with `--debug`, which writes `tfdata.json` to the current folder, then find and replace sensitive values (account IDs, domains, IP ranges, resource names), the same way everywhere, before attaching it. See `docs/CONTRIBUTING.md`.
@@ -167,11 +179,12 @@ Phase 3: Graph Enrichment (_enrich_graph_data)
 17. reverse_relations() → Fix arrow directions
 18. find_bidirectional_links() → Detect two-way connections
 19. match_resources() → Match resources across providers/sources
-20. place_annotation_groups() → Fill logical groups declared in terravision.yml (user groups beat automatic ones)
+20. group_repeated_types() → Box any type with 10+ icons outside a network box (QR-007)
+21. place_annotation_groups() → Fill logical groups declared in terravision.yml (user groups beat automatic ones)
 
 Phase 4: Output (draw command only)
-21. (Optional) generate_ai_annotations() → Write terravision.ai.yml with AI-suggested labels, titles, flows (--ai-annotate flag)
-22. render_diagram()  → Generate Graphviz output
+22. (Optional) generate_ai_annotations() → Write terravision.ai.yml with AI-suggested labels, titles, flows (--ai-annotate flag)
+23. render_diagram()  → Generate Graphviz output
 ```
 
 ### Key Modules
@@ -209,6 +222,10 @@ All pipeline work is serialised under one lock: output paths resolve against `Pa
 ### Multi-Instance Resource Detection
 
 **Purpose**: Automatically detect and number resources that span multiple availability zones, subnets, or networks but lack explicit Terraform `count` or `for_each` attributes. Count detection logic is in `graphmaker.py:detect_and_set_counts()`.
+
+### Full Diagram Shows Everything (constitution IV, QR-007)
+
+**⚠️ CRITICAL**: never hide resources in the full diagram to reduce clutter, however many of one type there are (IAM policies, Lambdas, EC2 instances, Fargate tasks...). Reduce clutter by grouping instead: a type with many instances gets its own box, and links between boxes are drawn as one box-to-box arrow. Only `--simplified` may remove, fold or count-summarise resources (`SIMPLIFIED_REMOVE_NODES`, `SIMPLIFIED_SUMMARY`). Do not add a type to `HIDE_NODES` without the maintainer's approval; it is only for configuration parts that duplicate what another icon already shows.
 
 ### Resource Handlers Pattern
 
@@ -285,10 +302,10 @@ TerraVision uses a **config-driven resource handler architecture** per constitut
 - **CO-007**: Handlers SHOULD use Hybrid approach when combining generic operations with unique logic
 - **CO-008**: Handlers MAY use Pure Function ONLY when logic is too complex for declarative expression
 - **CO-009**: Custom functions MUST document why config-driven was insufficient
-- **CO-010**: New transformers added when pattern reused across 3+ handlers
+- **CO-010**: A new transformer is justified when 2+ handlers do a similar operation that existing transformers (or a new parameter on one) do not cover; it replaces the code in those handlers
 - **CO-011**: Configurations MUST include descriptive `description` field
 - **CO-012**: Parameters ending in `_function` or `_generator` auto-resolve to function references
-- **CO-013**: Transformer library SHOULD remain stable at ~30 operations (currently 24)
+- **CO-013**: Transformer library SHOULD stay small (~30 operations, currently 17) and not grow per provider
 
 #### Handler Types
 
@@ -303,7 +320,7 @@ TerraVision uses a **config-driven resource handler architecture** per constitut
 - **Pure Function**: ~14% (e.g., `aws_security_group`, `aws_lb`, `aws_sfn_state_machine`)
 
 **1. Pure Config-Driven** (Preferred)
-- Uses only declarative transformation building blocks (24 available transformers)
+- Uses only declarative transformation building blocks (17 available transformers)
 - Defined in `modules/config/resource_handler_configs_aws.py`
 - Example: `aws_elasticache_replication_group` (expansion + suffix matching)
 - **When to use**: Pattern matches existing transformers exactly
