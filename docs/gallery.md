@@ -18,6 +18,8 @@ They are drawn the way enterprises deploy: workloads sit in VPCs, subnets and av
 |---|---|
 | [AWS three-tier web application architecture diagram](#aws-three-tier-web-application-architecture-diagram) | AWS |
 | [Amazon EKS with Karpenter architecture diagram](#amazon-eks-karpenter-architecture-diagram) | AWS |
+| [Amazon Bedrock AgentCore AI agent architecture diagram](#amazon-bedrock-agentcore-agent-architecture-diagram) | AWS |
+| [Amazon Bedrock AgentCore multi-agent architecture diagram](#amazon-bedrock-agentcore-multi-agent-architecture-diagram) | AWS |
 | [AWS serverless event-driven architecture diagram](#aws-serverless-event-driven-architecture-diagram) | AWS |
 | [AWS data lake architecture diagram](#aws-data-lake-architecture-diagram) | AWS |
 | [AWS multi-region failover architecture diagram](#aws-multi-region-failover-architecture-diagram) | AWS |

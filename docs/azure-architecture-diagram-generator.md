@@ -38,7 +38,7 @@ Yes. It uses the official Azure architecture icons and draws containers the way 
 
 ## What can I export?
 
-PNG, SVG, PDF and other Graphviz formats, an editable draw.io file that also opens in Lucidchart, and a self-contained interactive HTML page with pan, zoom and search.
+PNG, SVG, PDF and other Graphviz formats, an editable draw.io file that also opens in Lucidchart, and a self-contained interactive HTML page with pan, zoom and search, where each resource shows its settings and the code behind them, deployed values from a Terraform state file (`--state`) and security findings from Checkov or Trivy (`--security`).
 
 ## Does it need access to my Azure account?
 

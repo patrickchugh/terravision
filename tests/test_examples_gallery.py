@@ -52,6 +52,7 @@ def gallery_sections():
 
 
 SECTIONS = gallery_sections()
+GALLERY_TEXT = GALLERY.read_text(encoding="utf-8")
 
 
 def nodes_of(stem):
@@ -145,6 +146,12 @@ def test_gallery_section(stem):
         in section
     )
     assert section.count(f"{RAW}/{stem}.") >= 5, "Download line incomplete"
+    heading = re.match(r"## (.+) \{ #([a-z0-9-]+) \}\n", section)
+    row = f"| [{heading.group(1)}](#{heading.group(2)}) |"
+    assert row in GALLERY_TEXT.split("\n## ")[0], (
+        "the example is missing from the table of examples at the top of "
+        "docs/gallery.md"
+    )
 
 
 @pytest.mark.parametrize("stem", STEMS)
