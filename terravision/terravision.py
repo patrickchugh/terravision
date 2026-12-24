@@ -979,7 +979,8 @@ def visualise(
     if statefile:
         try:
             for message in state_reader.attach_state(tfdata, statefile):
-                click.echo(click.style(f"\n{message}", fg="yellow"))
+                # Information, not a warning: cyan like the tips, not yellow
+                click.echo(click.style(f"\n{message}", fg="cyan"))
         except state_reader.StateError as err:
             click.echo(click.style(f"\nERROR: {err}", fg="red", bold=True))
             sys.exit(1)
@@ -988,7 +989,8 @@ def visualise(
         click.echo(click.style("\nRunning security scan...", fg="white", bold=True))
         try:
             for message in security_scan.attach_findings(tfdata, security):
-                click.echo(click.style(f"\n{message}", fg="yellow"))
+                # Information, not a warning: cyan like the tips, not yellow
+                click.echo(click.style(f"\n{message}", fg="cyan"))
         except security_scan.ScanError as err:
             click.echo(click.style(f"\nERROR: {err}", fg="red", bold=True))
             sys.exit(1)
