@@ -490,6 +490,12 @@
             filter: drop-shadow(0 0 12px rgba(255,255,0,1)) drop-shadow(0 0 25px rgba(255,255,0,0.8)) drop-shadow(0 0 40px rgba(255,200,0,0.5));
         }
 
+        /* A resource or box with security findings glows red; selecting it
+           swaps that for the yellow selection glow */
+        .node-has-findings:not(.node-pulsing) > *:not(title):not(text):not(.finding-mark) {
+            filter: drop-shadow(0 0 8px rgba(255,45,45,0.95)) drop-shadow(0 0 20px rgba(255,0,0,0.55));
+        }
+
         /* === EDGE FLOW ANIMATION === */
         /* Short flowing line segments traced along selected edges */
         @keyframes flow-trail-pulse {
@@ -1494,12 +1500,34 @@
                 var box = this.getBBox();
                 var worst = list[0].severity;
                 var colour = {CRITICAL: '#ff4d4f', HIGH: '#ff7a45', MEDIUM: '#faad14', LOW: '#52c41a'}[worst] || '#8fa3bf';
+                // A warning sign (triangle with "!"), coloured by the worst
+                // severity, with the count on a tag beside it: unlike the
+                // round flow step numbers
+                // Unrated findings (Checkov without a Prisma Cloud key) get
+                // the classic road sign: white, red border, black "!"
+                var rated = colour !== '#8fa3bf';
+                var fill = rated ? colour : '#fff';
+                var edge = rated ? '#fff' : '#e02424';
+                var ink = (!rated || worst === 'MEDIUM' || worst === 'LOW') ? '#1a1a1a' : '#fff';
+                var tipX = box.x + box.width - 40, top = box.y - 30, side = 72;
+                var h = side * Math.sqrt(3) / 2;
+                d3.select(this).classed('node-has-findings', true);
                 var mark = d3.select(this).append('g').attr('class', 'finding-mark');
-                mark.append('circle').attr('cx', box.x + box.width - 10).attr('cy', box.y + 10)
-                    .attr('r', 30).attr('fill', colour).attr('stroke', '#fff').attr('stroke-width', 4);
-                mark.append('text').attr('x', box.x + box.width - 10).attr('y', box.y + 21)
-                    .attr('text-anchor', 'middle').attr('font-size', 32).attr('font-weight', 700)
-                    .attr('fill', '#fff').text(list.length);
+                mark.append('path')
+                    .attr('d', 'M' + tipX + ',' + top + ' L' + (tipX + side / 2) + ',' + (top + h) +
+                        ' L' + (tipX - side / 2) + ',' + (top + h) + ' Z')
+                    .attr('fill', fill).attr('stroke', edge).attr('stroke-width', rated ? 5 : 8)
+                    .attr('stroke-linejoin', 'round');
+                mark.append('text').attr('x', tipX).attr('y', top + h - 10)
+                    .attr('text-anchor', 'middle').attr('font-size', 44).attr('font-weight', 800)
+                    .attr('font-family', 'Arial, sans-serif').attr('fill', ink).text('!');
+                var label = String(list.length);
+                var tagW = 22 + 20 * label.length, tagX = tipX + side / 2 + 4, tagY = top + h - 40;
+                mark.append('rect').attr('x', tagX).attr('y', tagY).attr('width', tagW).attr('height', 40)
+                    .attr('rx', 6).attr('fill', fill).attr('stroke', edge).attr('stroke-width', 4);
+                mark.append('text').attr('x', tagX + tagW / 2).attr('y', tagY + 30)
+                    .attr('text-anchor', 'middle').attr('font-size', 30).attr('font-weight', 700)
+                    .attr('font-family', 'Arial, sans-serif').attr('fill', ink).text(label);
                 mark.append('title').text(list.length + ' security finding(s), worst ' + worst);
             });
             button.addEventListener('click', function() {
