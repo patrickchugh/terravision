@@ -53,7 +53,7 @@ Ask Claude, Codex, Gemini or Copilot for a cloud architecture diagram (or the co
 | An idea | *"Draw an AWS three-tier app: React on CloudFront, ECS Fargate behind an ALB in two AZs, SQL Server on RDS Multi-AZ"* | The diagram (PNG, SVG, editable draw.io) and its graph, which you can refine by asking: *"add ElastiCache"*, *"show how a request flows through it"* |
 | A diagram you like generated from TerraVision | *"Write the Terraform for this architecture"* | Terraform for the resources, zones and connections, with the diagram's flows and labels kept (quality depends on model used) |
 | Terraform code, local or on GitHub but no VERIFIED diagram | *"Draw the architecture of the Terraform in ./infra"* or *"Show me a cloud architecture diagram of https://github.com/patrickchugh/testcase-bastion//examples"* | A diagram of what `terraform plan` says the code deploys |
-| A TerraVision diagram of your Terraform that you want to publish in HTML documentation, or review resource by resource, for example in a security audit | *"Make this diagram interactive"* or *"Give me an interactive version I can click through"* | A single HTML page that works in any browser or docs site, no server needed: click any resource to see its settings (encryption, public access, ports, IAM), search and zoom. Built from `terraform plan`, so it needs the Terraform, not just a picture |
+| A TerraVision diagram of your Terraform that you want to publish in HTML documentation, or review resource by resource, for example in a security audit | *"Make this diagram interactive"* or *"Give me an interactive version I can click through"* | A single HTML page that works in any browser or docs site, no server needed: click any resource to see its settings (encryption, public access, ports, IAM) and the code that sets them, search and zoom. Offers to add deployed values from a Terraform state file (ARNs, IDs, endpoints) and Checkov or Trivy security findings, marked on the resources. Built from `terraform plan`, so it needs the Terraform, not just a picture |
 | Terraform with an existing TerraVision diagram in a repository | *"Keep this diagram up to date in CI"* | A workflow that redraws the diagram whenever the Terraform changes |
 
 Install Graphviz and Git once (plus uv, except for Claude Desktop on Windows and macOS), then connect your assistant: one command in Claude Code, Codex CLI and Antigravity CLI, or one download for Claude Desktop, where the diagram appears right in the chat. Step-by-step for macOS, Windows and Linux: **[Use TerraVision with AI assistants](ai-assistants.md)**.
@@ -265,7 +265,7 @@ New here? Designing something new: [AI cloud architecture diagram generator](ai-
 
     ---
 
-    `terravision visualise` produces a self-contained HTML with clickable nodes, search, and animated data flow.
+    `terravision visualise` produces a self-contained HTML with clickable nodes, search, and animated data flow. Each resource shows its settings and the code behind them; add `--state` for deployed values and `--security` for Checkov or Trivy findings.
 
 -   :material-pencil:{ .lg .middle } **Editable draw.io**
 
@@ -386,7 +386,7 @@ See the [Installation Guide](installation.md) for Docker, Nix, and platform-spec
 
 ## Try the Interactive Demos
 
-These are real outputs of `terravision visualise` — click any node to see its metadata, use the search box, and pan/zoom around.
+These are real outputs of `terravision visualise`: click any node to see its settings and the code that sets them, use the search box, and pan/zoom around. The AWS demo also shows Checkov security findings (`--security`): the warning signs on resources and the **Security** button.
 
 <div class="grid cards" markdown>
 
@@ -394,7 +394,7 @@ These are real outputs of `terravision visualise` — click any node to see its 
 
     ---
 
-    Wordpress on ECS Fargate with CloudFront, RDS, and EFS.
+    Wordpress on ECS Fargate with CloudFront, RDS, and EFS, with Checkov security findings.
 
 -   🟦 **[Azure demo](demo-azure.html)**
 

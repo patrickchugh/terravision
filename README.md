@@ -150,7 +150,7 @@ agy mcp add terravision -- uvx --from "terravision[mcp]" terravision mcp --outpu
 | An idea | *"Draw an AWS three-tier app: React on CloudFront, ECS Fargate behind an ALB in two AZs, SQL Server on RDS Multi-AZ"* | The diagram (PNG, SVG, editable draw.io) and its graph. Refine it by asking: *"add ElastiCache"*, *"show how a request flows through it"* |
 | A diagram you like generated from TerraVision | *"Write the Terraform for this architecture"* | Terraform for the resources, zones and connections, with the diagram's flows and labels kept (quality depends on model used) |
 | Terraform code, local or on GitHub but no VERIFIED diagram | *"Draw the architecture of the Terraform in ./infra"* or *"Show me a cloud architecture diagram of https://github.com/patrickchugh/testcase-bastion//examples"* | A diagram of what `terraform plan` says the code deploys |
-| A TerraVision diagram of your Terraform that you want to publish in HTML documentation, or review resource by resource, for example in a security audit | *"Make this diagram interactive"* or *"Give me an interactive version I can click through"* | A single HTML page that works in any browser or docs site, no server needed: click any resource to see its settings (encryption, public access, ports, IAM), search and zoom. Built from `terraform plan`, so it needs the Terraform, not just a picture |
+| A TerraVision diagram of your Terraform that you want to publish in HTML documentation, or review resource by resource, for example in a security audit | *"Make this diagram interactive"* or *"Give me an interactive version I can click through"* | A single HTML page that works in any browser or docs site, no server needed: click any resource to see its settings (encryption, public access, ports, IAM) and the code that sets them, search and zoom. Offers to add deployed values from a Terraform state file (ARNs, IDs, endpoints) and Checkov or Trivy security findings, marked on the resources. Built from `terraform plan`, so it needs the Terraform, not just a picture |
 | Terraform with an existing TerraVision diagram in a repository | *"Keep this diagram up to date in CI"* | A workflow that redraws the diagram whenever the Terraform changes |
 
 The first diagram takes a little longer while TerraVision installs itself. If anything is missing, the assistant says what to install. To check at any time, ask: *"Is TerraVision set up correctly?"*
@@ -184,7 +184,8 @@ A `terravision.yml` next to the Terraform adds the title, numbered flows and con
 - ✅ **Official icons and conventions**: AWS, Azure and GCP icons, with every resource in its VPC, subnet, zone or resource group
 - ✅ **JSON graph input**: describe an architecture in a few lines of JSON, no custom DSL to learn ([Graph Format](docs/graph-format.md))
 - ✅ **100% client-side**: runs locally, needs no cloud access, your code never leaves your machine
-- ✅ **Interactive HTML and editable draw.io output**, flow annotations (YAML or AI-generated via Ollama or Bedrock), Terragrunt support, free and open source
+- ✅ **Interactive HTML for reviews**: click any resource for its settings and the code behind them, with deployed values from a state file and security findings from Checkov or Trivy ([how](https://patrickchugh.github.io/terravision/usage-guide/#terravision-visualise))
+- ✅ **Editable draw.io output**, flow annotations (YAML or AI-generated via Ollama or Bedrock), Terragrunt support, free and open source
 
 ---
 
@@ -259,6 +260,8 @@ terravision draw --source ./path-to-your-terraform --show                    # l
 terravision draw --source https://github.com/user/repo.git//subfolder --show # public Git repo
 terravision draw --source ./path-to-your-terraform --varfile prod.tfvars     # draw prod without prod access
 terravision visualise --source ./path-to-your-terraform --show               # interactive HTML
+terravision visualise --source ./infra --state state.json --security auto    # with deployed values and security findings
+terravision draw --source ./path-to-your-terraform --mockcreds               # no cloud credentials at hand (AWS, Google Cloud)
 ```
 
 The diagram is derived from `terraform plan`, so it shows what the code actually deploys: conditionals, `count`, `for_each` and modules are resolved. Eraser and friends draw what the AI imagines; TerraVision proves what the code deploys.
@@ -267,7 +270,7 @@ Output formats, pre-generated plans, AI annotations, the simplified view and eve
 
 ### Try the interactive demos
 
-- 🟧 **[AWS demo](https://patrickchugh.github.io/terravision/demo-aws.html)**: Wordpress on ECS Fargate with CloudFront, RDS, EFS
+- 🟧 **[AWS demo](https://patrickchugh.github.io/terravision/demo-aws.html)**: Wordpress on ECS Fargate with CloudFront, RDS, EFS, and Checkov security findings
 - 🟦 **[Azure demo](https://patrickchugh.github.io/terravision/demo-azure.html)**: VM scale set with load balancer and VNet
 - 🟩 **[GCP demo](https://patrickchugh.github.io/terravision/demo-gcp.html)**: Core GCP networking and compute
 

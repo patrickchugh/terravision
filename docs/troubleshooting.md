@@ -134,6 +134,24 @@ cat ~/.terraformrc
 
 ### Runtime Issues
 
+#### "no security scanner found on PATH"
+
+**Problem**: `visualise --security` (or the MCP tool's `security`) stops with this error.
+
+**Solution**: the scan is optional. Leave `--security` out to draw the page without it, or install a scanner: `pipx install checkov`, or Trivy from https://trivy.dev. See [Installation](installation.md#optional-install-a-security-scanner-for-security).
+
+#### "is a plan, not a state" / "not a Terraform state file"
+
+**Problem**: `visualise --state` refuses the file.
+
+**Solution**: pass the deployed state, not a plan: `terraform state pull > state.json`, or `terraform show -json > state.json` with no plan file. TerraVision never fetches remote state itself.
+
+#### A plan fails with a credentials error
+
+**Problem**: `terraform plan` inside TerraVision fails with "no valid credential sources", "could not find default credentials" or similar.
+
+**Solution**: for AWS and Google Cloud code, TerraVision retries with placeholder credentials by itself; pass `--mockcreds` to use them from the start. Code whose data sources look up existing resources still needs real credentials, and Azure is not supported yet. See [Draw prod without prod access](draw-any-environment.md).
+
 #### "No resources found"
 
 **Problem**: TerraVision can't find Terraform resources

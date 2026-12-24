@@ -203,7 +203,7 @@ terravision visualise [OPTIONS]
 - **Click any resource or group container** (VPC, subnet, security group) to see its attributes in a slide-in sidebar: one list with each value, and under it, in a **code** box, how the Terraform code computes it (`count = var.x == "" ? 0 : 1`, `name = "app-${var.env}"`) when it is an expression rather than a literal
 - **Search box** in the top-right to find resources by name and jump to them
 - **Pan/zoom controls** plus mouse wheel zoom and click-drag pan
-- **Pulsing flow dots** on connection edges showing data flow direction
+- **Pulsing flow dots** on connection edges showing data flow direction; clicking a resource draws its connections in bold navy with larger arrowheads, so they stand out from the rest
 - **Related Resources** section in the sidebar — click to navigate to connected nodes (graph edges, green) or sibling resources of the same type (blue)
 - **Copy/Expand buttons** on each metadata field for clipboard copy and full-text modal view
 - **Escape key** closes the detail panel
