@@ -48,7 +48,7 @@ See [Draw prod without prod access](draw-any-environment.md).
 
 ## Does it need cloud credentials?
 
-TerraVision itself never calls a cloud API. Terraform needs credentials to run `terraform plan`, but read-only credentials for any account with the same provider will do; they do not have to be for the account the code deploys to. To keep the diagram step credential-free, run the plan once in a trusted environment and pass the result in with `--planfile` and `--graphfile`. See [Pre-Generated Plan Input](usage-guide.md#pre-generated-plan-input).
+TerraVision itself never calls a cloud API. Terraform needs credentials to run `terraform plan`, but read-only credentials for any account with the same provider will do; they do not have to be for the account the code deploys to. For AWS and Google Cloud code, `--mockcreds` plans with placeholder credentials, and TerraVision tries them by itself when a plan fails only for lack of credentials. To keep the diagram step credential-free, run the plan once in a trusted environment and pass the result in with `--planfile` and `--graphfile`. See [Pre-Generated Plan Input](usage-guide.md#pre-generated-plan-input).
 
 ## Can I paste Terraform into an AI tool instead?
 

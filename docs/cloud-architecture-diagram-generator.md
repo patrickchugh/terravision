@@ -66,7 +66,7 @@ Yes. TerraVision uses each provider's official architecture icon set and follows
 
 ## Does it need access to my cloud account?
 
-No. TerraVision never calls a cloud API, and your code is not sent to any service. Diagrams from a description or a JSON graph need no credentials at all. Diagrams from Terraform use `terraform plan`, with read-only credentials for any account with the same provider, or run separately and passed in as a file. The infrastructure does not need to exist, and you need no access to the accounts it deploys to: see [Draw prod without prod access](draw-any-environment.md).
+No. TerraVision never calls a cloud API, and your code is not sent to any service. Diagrams from a description or a JSON graph need no credentials at all. Diagrams from Terraform use `terraform plan`, with read-only credentials for any account with the same provider, placeholder credentials (`--mockcreds`, for AWS and Google Cloud), or run separately and passed in as a file. The infrastructure does not need to exist, and you need no access to the accounts it deploys to: see [Draw prod without prod access](draw-any-environment.md).
 
 ## How do I keep the diagram up to date?
 
@@ -95,7 +95,7 @@ Yes. After drawing a design with an AI assistant, ask it to write the Terraform.
   "applicationSubCategory": "Cloud architecture diagram generator",
   "operatingSystem": "macOS, Windows, Linux",
   "description": "Free, open-source cloud architecture diagram tool that works in both directions: an AI assistant draws AWS, Azure and Google Cloud diagrams with the official icons from a plain-English description and writes the Terraform for them, and existing Terraform code is drawn from terraform plan. Runs locally, with an MCP server.",
-  "featureList": ["Text to cloud architecture diagram through AI assistants (MCP)", "Diagram to Terraform", "Terraform to architecture diagram", "JSON graph to diagram", "Official AWS, Azure and GCP icons", "draw.io, SVG, PNG and interactive HTML output", "CI/CD diagram updates"],
+  "featureList": ["Text to cloud architecture diagram through AI assistants (MCP)", "Diagram to Terraform", "Terraform to architecture diagram", "JSON graph to diagram", "Official AWS, Azure and GCP icons", "draw.io, SVG, PNG and interactive HTML output", "Deployed values from Terraform state and security findings on the interactive page", "Amazon Bedrock AgentCore agent diagrams", "CI/CD diagram updates"],
   "url": "https://patrickchugh.github.io/terravision/",
   "downloadUrl": "https://pypi.org/project/terravision/",
   "codeRepository": "https://github.com/patrickchugh/terravision",
