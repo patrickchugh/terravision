@@ -197,3 +197,36 @@ def test_visualise_puts_deployed_values_in_the_page(tmp_path):
     page = next(tmp_path.glob("page*.html")).read_text()
     assert "table/agent-sessions" in page
     assert SECRET not in page
+
+
+def test_counted_copies_match_their_state_addresses():
+    """TerraVision's aws_subnet.a[0]~1 is the state's aws_subnet.a[0]."""
+    tfdata = {
+        "original_metadata": {
+            "aws_subnet.private[0]~1": {},
+            "aws_subnet.private[1]~2": {},
+            "aws_lambda_function.api": {},
+        }
+    }
+    state = {
+        "aws_subnet.private[0]": {"id": "subnet-a"},
+        "aws_lambda_function.api": {"arn": "x"},
+    }
+    deployed, only_state, only_code = state_reader.match_to_diagram(state, tfdata)
+    assert deployed == {
+        "aws_subnet.private[0]~1": {"id": "subnet-a"},
+        "aws_lambda_function.api": {"arn": "x"},
+    }
+    assert only_state == []
+    assert only_code == ["aws_subnet.private[1]"]
+
+
+def test_every_counted_resource_in_a_replay_finds_its_state():
+    replay = ROOT / "tests" / "json" / "eks-basic-tfdata.json"
+    tfdata = json.loads(replay.read_text())
+    counted = [k for k in tfdata["original_metadata"] if "~" in k]
+    assert counted
+    state = {k.split("~")[0]: {"id": k} for k in tfdata["original_metadata"]}
+    deployed, only_state, _ = state_reader.match_to_diagram(state, tfdata)
+    assert set(counted) <= set(deployed)
+    assert only_state == []
