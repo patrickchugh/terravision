@@ -298,6 +298,9 @@ def _serialize_metadata(tfdata: Dict[str, Any]) -> Dict[str, Any]:
                     break
     result["original_name_map"] = reverse_map
 
+    # How the code computes each attribute, as written in the .tf files
+    result["code"] = _code_expressions(tfdata)
+
     # Serialize graphdict (already JSON-serializable)
     result["graphdict"] = copy.deepcopy(tfdata.get("graphdict", {}))
 
@@ -403,6 +406,72 @@ def _serialize_metadata(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     result["resource_siblings"] = resource_siblings
 
     return result
+
+
+_COPY_SUFFIX = re.compile(r"~\d+$")
+_INDEX = re.compile(r"\[[^\]]*\]")
+_ONE_EXPRESSION = re.compile(r"\$\{(.*)\}", re.DOTALL)
+
+
+def _code_expressions(tfdata: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """Plan address -> the attributes its code computes, as written.
+
+    The plan shows only results: a ``count`` of 1, a name built with
+    ``concat()``, an ARN "known after apply". The .tf source shows how each
+    is derived. ``all_resource`` keeps the source unresolved (module
+    resources are named ``module.<call>.<type>.<name>``), so for every plan
+    address this returns the attributes whose value is an expression, for
+    the details panel to show beside the value. Literal values are left
+    out: the plan already shows them.
+    """
+    blocks: Dict[str, Dict[str, Any]] = {}
+    for resources in (tfdata.get("all_resource") or {}).values():
+        for element in resources if isinstance(resources, list) else []:
+            if not isinstance(element, dict):
+                continue
+            for rtype, named in element.items():
+                if not isinstance(named, dict):
+                    continue
+                for name, attrs in named.items():
+                    if not isinstance(attrs, dict):
+                        continue
+                    address = name if name.startswith("module.") else f"{rtype}.{name}"
+                    found = {
+                        k: _show_expression(v)
+                        for k, v in attrs.items()
+                        if "${" in json.dumps(v, default=str)
+                    }
+                    if found:
+                        blocks.setdefault(address, found)
+    result = {}
+    for address in tfdata.get("original_metadata") or {}:
+        # aws_subnet.a[0]~1 and module.m["k"].aws_x.y come from the blocks
+        # aws_subnet.a and module.m.aws_x.y; a nested module's resources are
+        # named after the innermost call
+        base = _INDEX.sub("", _COPY_SUFFIX.sub("", address))
+        parts = base.split(".")
+        calls = [i for i, part in enumerate(parts[:-2]) if part == "module"]
+        innermost = ".".join(parts[calls[-1] :]) if calls else base
+        found = blocks.get(base) or blocks.get(innermost)
+        if found:
+            result[address] = found
+    return result
+
+
+def _show_expression(value: Any) -> Any:
+    """An HCL value as code: ``${var.x}`` becomes ``var.x``, a template
+    such as ``neo-${var.env}`` keeps its quotes, at any depth."""
+    if isinstance(value, dict):
+        return {k: _show_expression(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_show_expression(v) for v in value]
+    if isinstance(value, str):
+        whole = _ONE_EXPRESSION.fullmatch(value)
+        if whole and "${" not in whole.group(1):
+            return whole.group(1)
+        if "${" in value:
+            return '"' + value + '"'
+    return value
 
 
 def _clean_metadata_dict(attrs: Dict[str, Any]) -> Dict[str, Any]:

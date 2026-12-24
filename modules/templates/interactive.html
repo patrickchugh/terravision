@@ -254,7 +254,7 @@
             font-weight: 500;
             color: #5a7a9a;
             vertical-align: top;
-            width: 40%;
+            width: 32%;
             overflow: hidden;
             text-overflow: ellipsis;
         }
@@ -265,7 +265,7 @@
             word-break: break-word;
             overflow-wrap: break-word;
             vertical-align: top;
-            width: 60%;
+            width: 68%;
         }
         .attr-val.computed { color: #3a5a7a; font-style: italic; }
         .attr-val-box {
@@ -282,6 +282,31 @@
             overflow-y: auto;
         }
         .attr-val-box.computed { color: #3a5a7a; font-style: italic; }
+        /* Where a value comes from, and how the code computes it */
+        .attr-source {
+            display: inline-block;
+            font-size: 9px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            padding: 1px 5px;
+            margin-bottom: 3px;
+            border-radius: 3px;
+            border: 1px solid #1a2a4a;
+            color: #5a7a9a;
+        }
+        .attr-source-deployed { color: #4ade80; border-color: #1f5136; }
+        .attr-note { margin-top: 4px; }
+        .attr-note-label {
+            display: block;
+            font-size: 9px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: #5a7a9a;
+            margin-bottom: 2px;
+        }
+        .attr-plan-differs .attr-note-label { color: #fbbf24; }
+        .attr-plan-differs .attr-val-box { border-color: #6b5314; }
+        .attr-val-box.code { color: #9ab8d8; background: #0d1729; border-style: dashed; }
         /* JSON keeps its lines and scrolls sideways instead of wrapping */
         .attr-val-box.json, .modal-content.json {
             white-space: pre;
@@ -289,6 +314,10 @@
             overflow-x: auto;
         }
         .attr-val-box.json { max-height: 320px; }
+        .attr-val-box::-webkit-scrollbar, .modal-content::-webkit-scrollbar { width: 6px; height: 6px; }
+        .attr-val-box::-webkit-scrollbar-track, .modal-content::-webkit-scrollbar-track { background: #0d1f3c; }
+        .attr-val-box::-webkit-scrollbar-thumb, .modal-content::-webkit-scrollbar-thumb { background: #2a4a6a; border-radius: 3px; }
+        .attr-val-box, .modal-content { scrollbar-color: #2a4a6a #0d1f3c; scrollbar-width: thin; }
         .no-metadata {
             padding: 30px 20px;
             text-align: center;
@@ -521,15 +550,11 @@
             </div>
         </div>
         <div class="panel-tabs">
-            <div class="panel-tab active" data-tab="processed">Plan Attributes</div>
-            <div class="panel-tab" data-tab="raw">Enriched</div>
-            <div class="panel-tab" data-tab="deployed" id="tab-deployed" style="display:none">Deployed</div>
+            <div class="panel-tab active" data-tab="processed">Attributes</div>
             <div class="panel-tab" data-tab="findings" id="tab-findings" style="display:none">Findings</div>
         </div>
         <div class="panel-body">
             <div class="panel-section active" id="section-processed"></div>
-            <div class="panel-section" id="section-raw"></div>
-            <div class="panel-section" id="section-deployed"></div>
             <div class="panel-section" id="section-findings"></div>
         </div>
         <div class="related-section" id="related-section" style="display:none">
@@ -839,7 +864,6 @@
         var panelSubtitle = document.getElementById('panel-subtitle');
         var panelInstanceBadge = document.getElementById('panel-instance-badge');
         var sectionProcessed = document.getElementById('section-processed');
-        var sectionRaw = document.getElementById('section-raw');
         var relatedSection = document.getElementById('related-section');
         var relatedLinks = document.getElementById('related-links');
         var highlightedNode = null;
@@ -905,9 +929,8 @@
 
             // Populate tabs
             var planAttrs = (origMeta && Object.keys(origMeta).length > 0) ? origMeta : meta;
-            sectionProcessed.innerHTML = buildAttrTable(planAttrs);
-            sectionRaw.innerHTML = buildAttrTable(meta);
-            showDeployed(deployedFor(tfName, origKey));
+            sectionProcessed.innerHTML = buildAttributes(
+                planAttrs, deployedFor(tfName, origKey), codeFor(tfName, origKey));
             showFindings(findingsFor(tfName, origKey));
 
             // Activate first tab
@@ -1045,9 +1068,8 @@
             panelInstanceBadge.style.display = 'none';
 
             var planAttrs = (origMeta && Object.keys(origMeta).length > 0) ? origMeta : meta;
-            sectionProcessed.innerHTML = buildAttrTable(planAttrs);
-            sectionRaw.innerHTML = buildAttrTable(meta);
-            showDeployed(deployedFor(tfName, tfName));
+            sectionProcessed.innerHTML = buildAttributes(
+                planAttrs, deployedFor(tfName, tfName), codeFor(tfName, tfName));
             showFindings(findingsFor(tfName, tfName));
 
             document.querySelectorAll('.panel-tab').forEach(function(t) { t.classList.remove('active'); });
@@ -1119,68 +1141,123 @@
             section.innerHTML = list ? list.map(function(f) { return findingHtml(f); }).join('') : '';
         }
 
-        function showDeployed(values) {
-            var tab = document.getElementById('tab-deployed');
-            var section = document.getElementById('section-deployed');
-            tab.style.display = values ? '' : 'none';
-            section.innerHTML = values ? buildAttrTable(values) : '';
-        }
-
         function closePanel() {
             panel.classList.remove('open');
             removeHighlight();
         }
 
-        function buildAttrTable(attrs) {
-            if (!attrs || Object.keys(attrs).length === 0) {
+        var UNKNOWN = 'Computed (known after apply)';
+        var INTERNAL_KEYS = {_instance_info: 1, _synthetic: 1, _data_source: 1};
+
+        // How the code computes each attribute (the .tf source, unresolved)
+        function codeFor(tfName, origKey) {
+            var code = TERRAVISION_DATA.code || {};
+            var names = lookupCandidates(tfName, origKey);
+            for (var i = 0; i < names.length; i++) {
+                if (names[i] && code[names[i]]) return code[names[i]];
+            }
+            return {};
+        }
+
+        function hasValue(val) {
+            return !(val === UNKNOWN || val === null || val === undefined || val === '' ||
+                (Array.isArray(val) && val.length === 0) ||
+                (typeof val === 'object' && val !== null && Object.keys(val).length === 0));
+        }
+
+        // Does the deployed value contradict what the plan states? Parts the
+        // plan leaves open (known after apply, unset) and fields the provider
+        // adds never count as a difference.
+        function contradicts(plan, deployed) {
+            plan = decodeJsonText(plan);
+            deployed = decodeJsonText(deployed);
+            if (plan === UNKNOWN || plan === true || plan === null || plan === undefined) return false;
+            if (Array.isArray(plan)) {
+                if (!Array.isArray(deployed) || deployed.length !== plan.length) return plan.length > 0;
+                for (var i = 0; i < plan.length; i++) {
+                    if (contradicts(plan[i], deployed[i])) return true;
+                }
+                return false;
+            }
+            if (typeof plan === 'object') {
+                if (!deployed || typeof deployed !== 'object') return Object.keys(plan).length > 0;
+                for (var k in plan) {
+                    if (contradicts(plan[k], deployed[k])) return true;
+                }
+                return false;
+            }
+            return String(plan) !== String(deployed);
+        }
+
+        // One list of attributes from every source: the deployed value
+        // (visualise --state) where the state has one, else the plan's,
+        // with how the code computes it underneath.
+        function buildAttributes(plan, deployed, code) {
+            plan = plan || {};
+            code = code || {};
+            var keys = {};
+            [plan, deployed || {}, code].forEach(function(src) {
+                Object.keys(src).forEach(function(k) { if (!INTERNAL_KEYS[k]) keys[k] = 1; });
+            });
+            keys = Object.keys(keys).sort();
+            if (keys.length === 0) {
                 return '<div class="no-metadata">No additional metadata available</div>';
             }
 
-            var realRows = '';
-            var computedRows = '';
-            var realCount = 0;
-            var computedCount = 0;
-            var keys = Object.keys(attrs).sort();
-
+            var rows = '';
+            var emptyRows = '';
+            var emptyCount = 0;
             for (var i = 0; i < keys.length; i++) {
                 var key = keys[i];
-                if (key === '_instance_info' || key === '_synthetic' || key === '_data_source') continue;
-
-                var val = attrs[key];
-                // Hide both "Computed (known after apply)" and null/empty values
-                var isEmpty = (
-                    val === 'Computed (known after apply)' ||
-                    val === null ||
-                    val === undefined ||
-                    val === '' ||
-                    (Array.isArray(val) && val.length === 0) ||
-                    (typeof val === 'object' && val !== null && Object.keys(val).length === 0)
-                );
-                var formattedVal;
-                try {
-                    formattedVal = formatValue(val, key);
-                } catch(e) {
-                    formattedVal = '<span class="computed">Error rendering value</span>';
-                }
-                var rowHtml = '<tr><td class="attr-key">' + escapeHtml(key) + '</td><td class="attr-val">' + formattedVal + '</td></tr>';
-
-                if (isEmpty) {
-                    computedRows += rowHtml.replace('<tr>', '<tr class="computed-row" style="display:none">');
-                    computedCount++;
+                var p = plan[key];
+                var d = deployed ? deployed[key] : undefined;
+                var hasCode = code[key] !== undefined;
+                var value, source = '';
+                if (deployed && hasValue(d)) {
+                    value = d;
+                    source = 'deployed';
+                } else if (hasValue(p)) {
+                    value = p;
+                    source = deployed ? 'plan' : '';
                 } else {
-                    realRows += rowHtml;
-                    realCount++;
+                    value = p;
+                }
+
+                // An attribute only the code names (count, depends_on) has
+                // no value to show, just its code
+                var cell = '';
+                if (value !== undefined && !(value === null && hasCode)) {
+                    try {
+                        cell = formatValue(value, key);
+                    } catch (e) {
+                        cell = '<span class="computed">Error rendering value</span>';
+                    }
+                }
+                if (source) {
+                    cell = '<span class="attr-source attr-source-' + source + '">' + source + '</span>' + cell;
+                }
+                if (source === 'deployed' && hasValue(p) && contradicts(p, d)) {
+                    cell += '<div class="attr-note attr-plan-differs"><span class="attr-note-label">plan differs</span>' +
+                        formatValue(p, key + ' (plan)') + '</div>';
+                }
+                if (hasCode) {
+                    cell += '<div class="attr-note attr-code"><span class="attr-note-label">code</span>' +
+                        formatValue(code[key], key + ' (code)', 'code') + '</div>';
+                }
+                var row = '<td class="attr-key">' + escapeHtml(key) + '</td><td class="attr-val">' + cell + '</td></tr>';
+
+                if (!hasValue(value) && !hasCode) {
+                    emptyRows += '<tr class="computed-row" style="display:none">' + row;
+                    emptyCount++;
+                } else {
+                    rows += '<tr>' + row;
                 }
             }
 
-            if (!realRows && !computedRows) {
-                return '<div class="no-metadata">No additional metadata available</div>';
-            }
-
-            var html = '<table class="attr-table">' + realRows + computedRows + '</table>';
-            if (computedCount > 0) {
+            var html = '<table class="attr-table">' + rows + emptyRows + '</table>';
+            if (emptyCount > 0) {
                 html += '<div class="computed-toggle" data-shown="false">'
-                    + '<span class="computed-toggle-link">Show ' + computedCount + ' empty/computed field' + (computedCount > 1 ? 's' : '') + '</span>'
+                    + '<span class="computed-toggle-link">Show ' + emptyCount + ' empty/computed field' + (emptyCount > 1 ? 's' : '') + '</span>'
                     + '</div>';
             }
             return html;
@@ -1210,7 +1287,7 @@
         // Store raw values for copy/expand - keyed by unique id
         var rawValues = {};
 
-        function formatValue(val, key) {
+        function formatValue(val, key, kind) {
             if (val === null || val === undefined) {
                 return '<div class="attr-val-box computed">null</div>';
             }
@@ -1229,7 +1306,7 @@
             rawValues[uid] = { key: key, value: rawStr };
 
             rawValues[uid].json = isJson;
-            var displayHtml = '<div class="attr-val-box' + (isJson ? ' json' : '') + '">' + escapeHtml(rawStr) + '</div>';
+            var displayHtml = '<div class="attr-val-box' + (isJson ? ' json' : '') + (kind ? ' ' + kind : '') + '">' + escapeHtml(rawStr) + '</div>';
 
             // Add action buttons
             displayHtml += '<div class="attr-actions">';
@@ -1388,8 +1465,6 @@
                             (order[y[0].severity] !== undefined ? order[y[0].severity] : 4));
                 });
                 sectionProcessed.innerHTML = rows.map(function(r) { return findingHtml(r[0], r[1]); }).join('');
-                sectionRaw.innerHTML = '';
-                showDeployed(null);
                 showFindings(null);
                 document.querySelectorAll('.panel-tab').forEach(function(t) { t.classList.remove('active'); });
                 document.querySelectorAll('.panel-section').forEach(function(sec) { sec.classList.remove('active'); });

@@ -194,13 +194,13 @@ terravision visualise [OPTIONS]
 | `--graphfile` | Pre-generated Terraform graph DOT | None | `--graphfile graph.dot` |
 | `--engine` | Infra engine binary: `terraform`, `tofu` (OpenTofu), or `auto` (detect) | `auto` | `--engine tofu` |
 | `--mockcreds` | Plan AWS or Google Cloud code with placeholder credentials (also tried automatically when credentials are missing). See [Draw prod without prod access](draw-any-environment.md) | False | `--mockcreds` |
-| `--state` | Terraform state, to show deployed values in a **Deployed** tab (see below) | None | `--state state.json` |
+| `--state` | Terraform state, to show deployed values in each resource's details panel (see below) | None | `--state state.json` |
 | `--security` | Run a security scanner on the plan and mark its findings (see below): `auto`, `checkov` or `trivy` | None | `--security auto` |
 | `--debug` | Enable debug output | False | `--debug` |
 
 **Interactive features in the generated HTML:**
 
-- **Click any resource or group container** (VPC, subnet, security group) to see its Terraform metadata in a slide-in sidebar
+- **Click any resource or group container** (VPC, subnet, security group) to see its attributes in a slide-in sidebar: one list with each value, and under it, in a **code** box, how the Terraform code computes it (`count = var.x == "" ? 0 : 1`, `name = "app-${var.env}"`) when it is an expression rather than a literal
 - **Search box** in the top-right to find resources by name and jump to them
 - **Pan/zoom controls** plus mouse wheel zoom and click-drag pan
 - **Pulsing flow dots** on connection edges showing data flow direction
@@ -209,7 +209,7 @@ terravision visualise [OPTIONS]
 - **Escape key** closes the detail panel
 - **Empty/computed fields** hidden by default with a "Show N fields" toggle
 
-**Deployed values from state.** A plan shows ARNs, IDs and endpoints as "known after apply". Pass a state file and each resource gets a **Deployed** tab with its real values, and TerraVision lists resources that are in the state but not the code, or the reverse:
+**Deployed values from state.** A plan shows ARNs, IDs and endpoints as "known after apply". Pass a state file and each resource's attribute list shows its real values, marked **deployed** (the rest marked **plan**). Where the state contradicts a value the plan states, both are shown, under **plan differs**: usually the code changed since the last apply. TerraVision also lists resources that are in the state but not the code, or the reverse:
 
 ```bash
 terraform state pull > state.json          # or: terraform show -json > state.json

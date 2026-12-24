@@ -182,7 +182,7 @@ def attach_state(tfdata: Dict[str, Any], path: str) -> List[str]:
     tfdata["state_drift"] = {"only_in_state": only_state, "only_in_code": only_code}
     messages = [
         f"State: deployed values for {len(deployed)} resource(s) added to the "
-        "details panel (Deployed tab). Values Terraform marks sensitive, and "
+        "details panel, marked deployed. Values Terraform marks sensitive, and "
         "attributes named like secrets, are replaced with (sensitive), but the "
         "page holds deployed values (ARNs, IDs, endpoints): share it with care."
     ]
