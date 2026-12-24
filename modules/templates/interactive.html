@@ -510,7 +510,7 @@
         .edge-bold-underlay {
             fill: none;
             stroke: #001f7a;
-            stroke-width: 2.5;
+            stroke-width: 2;
             stroke-linecap: round;
             pointer-events: none;
             /* the same width on screen at any zoom, so it shows zoomed out */
@@ -622,6 +622,7 @@
             .scaleExtent([0.05, 10])
             .on('zoom', function(event) {
                 svgInner.attr('transform', event.transform);
+                document.querySelectorAll('polygon[data-tv-tip]').forEach(sizeArrowhead);
             });
 
         // Wrap SVG content in a <g> for zoom transforms
@@ -687,7 +688,10 @@
                 if (f.underlay && f.underlay.parentNode) {
                     f.underlay.parentNode.removeChild(f.underlay);
                 }
-                if (f.edge) f.edge.classList.remove('edge-selected');
+                if (f.edge) {
+                    f.edge.classList.remove('edge-selected');
+                    restoreArrowheads(f.edge);
+                }
             });
             activeFlows = [];
         }
@@ -780,6 +784,49 @@
             }
         }
 
+        // Arrowheads of a selected connection, scaled up around their tip so
+        // the tip stays on the resource it points at: at least 1.8 times their
+        // size, and at least 14px long on screen however far you zoom out
+        var ARROWHEAD_SCALE = 1.8;
+        var ARROWHEAD_MIN_PX = 14;
+        function enlargeArrowheads(edgeEl, pathEl, totalLength) {
+            var ends = [pathEl.getPointAtLength(0), pathEl.getPointAtLength(totalLength)];
+            var dist = function(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); };
+            edgeEl.querySelectorAll('polygon').forEach(function(poly) {
+                var pts = Array.prototype.map.call(poly.points, function(p) { return {x: p.x, y: p.y}; });
+                if (pts.length < 3) return;
+                // The line end the arrowhead sits on, then the corner furthest from it
+                var end = ends.reduce(function(best, e) {
+                    return dist(pts[0], e) < dist(pts[0], best) ? e : best;
+                });
+                var tip = pts.reduce(function(best, p) { return dist(p, end) > dist(best, end) ? p : best; });
+                poly.setAttribute('data-tv-transform', poly.getAttribute('transform') || '');
+                poly.setAttribute('data-tv-tip', tip.x + ' ' + tip.y);
+                poly.setAttribute('data-tv-length', Math.max(dist(tip, end), 1));
+                sizeArrowhead(poly);
+            });
+        }
+
+        function sizeArrowhead(poly) {
+            var tip = poly.getAttribute('data-tv-tip').split(' ').map(Number);
+            var ctm = poly.parentNode.getScreenCTM();
+            var onScreen = Number(poly.getAttribute('data-tv-length')) * (ctm ? Math.abs(ctm.a) : 1);
+            var scale = Math.min(Math.max(ARROWHEAD_SCALE, ARROWHEAD_MIN_PX / onScreen), 12);
+            poly.setAttribute('transform',
+                'translate(' + tip[0] + ' ' + tip[1] + ') scale(' + scale + ') translate(' + (-tip[0]) + ' ' + (-tip[1]) + ')');
+        }
+
+        function restoreArrowheads(edgeEl) {
+            edgeEl.querySelectorAll('polygon[data-tv-transform]').forEach(function(poly) {
+                var original = poly.getAttribute('data-tv-transform');
+                if (original) poly.setAttribute('transform', original);
+                else poly.removeAttribute('transform');
+                poly.removeAttribute('data-tv-transform');
+                poly.removeAttribute('data-tv-tip');
+                poly.removeAttribute('data-tv-length');
+            });
+        }
+
         function addFlowTrail(edgeEl, pathEl, totalLength, reversed, highlight) {
             // A selected resource's connections are redrawn whole in bold
             // navy, arrowheads too, on top of the original line (once per
@@ -792,6 +839,7 @@
                 underlay.setAttribute('class', 'edge-bold-underlay');
                 pathEl.parentNode.insertBefore(underlay, pathEl.nextSibling);
                 edgeEl.classList.add('edge-selected');
+                enlargeArrowheads(edgeEl, pathEl, totalLength);
             }
 
             var trail = document.createElementNS('http://www.w3.org/2000/svg', 'path');
