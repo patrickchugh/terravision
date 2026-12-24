@@ -5,7 +5,7 @@ license: AGPL-3.0-only
 metadata:
   author: patrickchugh
   homepage: https://github.com/patrickchugh/terravision
-  version: "1.10.4"
+  version: "1.11.0"
 ---
 
 # TerraVision cloud architecture diagrams
