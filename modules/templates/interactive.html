@@ -505,14 +505,23 @@
             filter: drop-shadow(0 0 3px rgba(0,212,255,1)) drop-shadow(0 0 8px rgba(0,212,255,0.6));
             animation: flow-trail-pulse 0.7s ease-in-out infinite;
         }
-        /* Bold underlay for the actual edge path when connected to selected node */
+        /* The selected resource's connections, drawn bold navy over the
+           original line so they stand out from the rest */
         .edge-bold-underlay {
             fill: none;
-            stroke: #1a3a8a;
-            stroke-width: 2.5;
+            stroke: #001f7a;
+            stroke-width: 3.5;
             stroke-linecap: round;
-            opacity: 0.95;
             pointer-events: none;
+            /* the same width on screen at any zoom, so it shows zoomed out */
+            vector-effect: non-scaling-stroke;
+        }
+        /* the original line too, so it is navy however far you zoom in */
+        .edge-selected path:not(.flow-trail) { stroke: #001f7a; }
+        .edge-selected polygon {
+            fill: #001f7a;
+            stroke: #001f7a;
+            stroke-width: 2;
         }
     </style>
 </head>
@@ -678,6 +687,7 @@
                 if (f.underlay && f.underlay.parentNode) {
                     f.underlay.parentNode.removeChild(f.underlay);
                 }
+                if (f.edge) f.edge.classList.remove('edge-selected');
             });
             activeFlows = [];
         }
@@ -750,7 +760,7 @@
                 // If selected node is the destination, flow points TOWARD it (forward direction is fine)
                 // The actual SVG path goes from src to dst, so reverse=false means dot moves src->dst
 
-                addFlowTrail(this, pathEl, totalLength, false);
+                addFlowTrail(this, pathEl, totalLength, false, true);
 
                 // Bidirectional: also add reverse flow
                 var srcTf2 = nmap[srcGv] || cmap[srcGv];
@@ -760,7 +770,7 @@
                     (srcTf2 && dstTf2 && bidirectional.has(dstTf2))
                 );
                 if (isBidir) {
-                    addFlowTrail(this, pathEl, totalLength, true);
+                    addFlowTrail(this, pathEl, totalLength, true, true);
                 }
             });
 
@@ -770,16 +780,18 @@
             }
         }
 
-        function addFlowTrail(edgeEl, pathEl, totalLength, reversed) {
-            // Bold underlay - render the full edge in thick black so it stands out
-            // Only add one underlay per edge (not duplicated for bidirectional)
+        function addFlowTrail(edgeEl, pathEl, totalLength, reversed, highlight) {
+            // A selected resource's connections are redrawn whole in bold
+            // navy, arrowheads too, on top of the original line (once per
+            // edge, not again for the reverse flow of a two-way link). The
+            // animate-all mode leaves lines as they are.
             var underlay = null;
-            if (!edgeEl.querySelector('.edge-bold-underlay')) {
+            if (highlight && !edgeEl.querySelector('.edge-bold-underlay')) {
                 underlay = document.createElementNS('http://www.w3.org/2000/svg', 'path');
                 underlay.setAttribute('d', pathEl.getAttribute('d'));
                 underlay.setAttribute('class', 'edge-bold-underlay');
-                // Insert before the original path so it renders behind
-                edgeEl.insertBefore(underlay, pathEl);
+                pathEl.parentNode.insertBefore(underlay, pathEl.nextSibling);
+                edgeEl.classList.add('edge-selected');
             }
 
             var trail = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -796,6 +808,7 @@
             activeFlows.push({
                 trail: trail,
                 underlay: underlay,
+                edge: edgeEl,
                 totalLength: totalLength,
                 trailLength: trailLength,
                 reversed: reversed,
