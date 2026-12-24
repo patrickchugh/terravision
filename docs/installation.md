@@ -246,7 +246,7 @@ docker run --rm -it -v "$(pwd):/project" \
 ```
 
 !!! tip "Skip credentials entirely"
-    Use `--planfile` and `--graphfile` with pre-generated Terraform plan output to bypass `terraform plan` altogether. See [Pre-Generated Plan Input](usage-guide.md#pre-generated-plan-input).
+    Use `--planfile` and `--graphfile` with pre-generated Terraform plan output to bypass `terraform plan` altogether. See [Pre-Generated Plan Input](usage-guide.md#pre-generated-plan-input). For AWS and Google Cloud code, `--mockcreds` plans with placeholder credentials instead.
 
 #### Pinning a Terraform version
 
@@ -336,6 +336,17 @@ python --version
 ```
 
 ---
+
+## Optional: Install a Security Scanner (For `--security`)
+
+`terravision visualise --security` marks infrastructure-as-code findings on the interactive page. It needs one of these scanners on your `PATH`; the rest of TerraVision does not:
+
+```bash
+pipx install checkov          # Checkov: findings land on the right module resource
+# or install Trivy: https://trivy.dev (rates every finding LOW to CRITICAL)
+```
+
+Checkov rates severity only with a Prisma Cloud API key; without one its findings show as UNRATED. See [Usage Guide](usage-guide.md#terravision-visualise).
 
 ## Optional: Install Ollama (For Local AI Refinement)
 

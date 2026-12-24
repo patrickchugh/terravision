@@ -174,7 +174,7 @@ Local folders and Git repositories both work, including private ones you have ac
 
 TerraVision runs `terraform init` and `terraform plan` on the code and draws what the plan says will be deployed, so conditionals, `count`, `for_each` and modules are all resolved. A diagram is only as good as its source, and this one comes from the code itself, not from the assistant's reading of it.
 
-`terraform plan` needs the same cloud credentials you would use to run Terraform. Without them, generate the plan once where credentials exist and hand TerraVision the files; no credentials are needed after that:
+`terraform plan` needs cloud credentials the provider accepts. For AWS and Google Cloud code, TerraVision can plan with placeholder credentials (`--mockcreds`, tried by itself when credentials are missing), which is enough unless the code looks up existing resources. Otherwise, generate the plan once where credentials exist and hand TerraVision the files; no credentials are needed after that:
 
 ```bash
 terraform plan -out=tfplan.bin && terraform show -json tfplan.bin > plan.json

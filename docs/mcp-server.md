@@ -291,6 +291,11 @@ searchable nodes and all resource metadata embedded, so it opens offline. Return
 It refuses a graph file (`.tvg.json`), which has no resource metadata to show; use `render_graph`
 or `generate_diagram` for those, which also write a self-contained SVG that works in any browser. A `tfdata.json` replay works.
 
+Two optional extras for a review:
+
+- `statefile`: the path to a Terraform state (`terraform state pull` or `terraform show -json` output). Each resource then shows its deployed values (ARNs, IDs, endpoints) beside the plan's. Secrets are replaced with `(sensitive)`. Assistants pass the path and never open the file, which holds secrets.
+- `security`: `auto`, `checkov` or `trivy`. Runs that scanner on the plan and marks its findings on the page: a warning sign with the count on each resource, a **Findings** tab, and a **Security** button listing them all. Fails with an error if the scanner is not installed.
+
 ### `open_diagram_file`
 
 Opens a file from a diagram result in the user's default app (the image viewer for `.png`, draw.io
@@ -327,6 +332,7 @@ permissions beyond writing to the clipboard.
 | `simplified` | Drop networking containers and show only services |
 | `annotate` | Path to a `terravision.yml` [annotation file](annotations.md) |
 | `upgrade` | Run `terraform init -upgrade` to refresh modules |
+| `mockcreds` | Plan AWS or Google Cloud code with placeholder credentials, for a sandbox with no cloud access (also tried automatically when a plan fails for lack of credentials) |
 
 `generate_diagram` and `generate_interactive_html` also take `outfile`, `use_tf_names`,
 `use_resource_names`, `fontsize`, `iconsize` and `title` (overrides a title in the annotation file);
