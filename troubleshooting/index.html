@@ -1525,6 +1525,39 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#no-security-scanner-found-on-path" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        "no security scanner found on PATH"
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#is-a-plan-not-a-state-not-a-terraform-state-file" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        "is a plan, not a state" / "not a Terraform state file"
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-plan-fails-with-a-credentials-error" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A plan fails with a credentials error
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#no-resources-found" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2541,6 +2574,39 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#no-security-scanner-found-on-path" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        "no security scanner found on PATH"
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#is-a-plan-not-a-state-not-a-terraform-state-file" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        "is a plan, not a state" / "not a Terraform state file"
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-plan-fails-with-a-credentials-error" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A plan fails with a credentials error
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#no-resources-found" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3167,6 +3233,15 @@
 <p><strong>Note</strong>: TFE_TOKEN is only needed for accessing private module registries, not for basic diagram generation.</p>
 <hr>
 <h3 id="runtime-issues">Runtime Issues<a class="headerlink" href="#runtime-issues" title="Permanent link">¶</a></h3>
+<h4 id="no-security-scanner-found-on-path">"no security scanner found on PATH"<a class="headerlink" href="#no-security-scanner-found-on-path" title="Permanent link">¶</a></h4>
+<p><strong>Problem</strong>: <code>visualise --security</code> (or the MCP tool's <code>security</code>) stops with this error.</p>
+<p><strong>Solution</strong>: the scan is optional. Leave <code>--security</code> out to draw the page without it, or install a scanner: <code>pipx install checkov</code>, or Trivy from https://trivy.dev. See <a href="../installation/#optional-install-a-security-scanner-for-security">Installation</a>.</p>
+<h4 id="is-a-plan-not-a-state-not-a-terraform-state-file">"is a plan, not a state" / "not a Terraform state file"<a class="headerlink" href="#is-a-plan-not-a-state-not-a-terraform-state-file" title="Permanent link">¶</a></h4>
+<p><strong>Problem</strong>: <code>visualise --state</code> refuses the file.</p>
+<p><strong>Solution</strong>: pass the deployed state, not a plan: <code>terraform state pull &gt; state.json</code>, or <code>terraform show -json &gt; state.json</code> with no plan file. TerraVision never fetches remote state itself.</p>
+<h4 id="a-plan-fails-with-a-credentials-error">A plan fails with a credentials error<a class="headerlink" href="#a-plan-fails-with-a-credentials-error" title="Permanent link">¶</a></h4>
+<p><strong>Problem</strong>: <code>terraform plan</code> inside TerraVision fails with "no valid credential sources", "could not find default credentials" or similar.</p>
+<p><strong>Solution</strong>: for AWS and Google Cloud code, TerraVision retries with placeholder credentials by itself; pass <code>--mockcreds</code> to use them from the start. Code whose data sources look up existing resources still needs real credentials, and Azure is not supported yet. See <a href="../draw-any-environment/">Draw prod without prod access</a>.</p>
 <h4 id="no-resources-found">"No resources found"<a class="headerlink" href="#no-resources-found" title="Permanent link">¶</a></h4>
 <p><strong>Problem</strong>: TerraVision can't find Terraform resources</p>
 <p><strong>Checklist</strong>:

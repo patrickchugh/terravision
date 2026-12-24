@@ -2491,6 +2491,11 @@ editable in draw.io, Lucidchart or any mxGraph editor.</p>
 searchable nodes and all resource metadata embedded, so it opens offline. Returns <code>{path, provider}</code>.
 It refuses a graph file (<code>.tvg.json</code>), which has no resource metadata to show; use <code>render_graph</code>
 or <code>generate_diagram</code> for those, which also write a self-contained SVG that works in any browser. A <code>tfdata.json</code> replay works.</p>
+<p>Two optional extras for a review:</p>
+<ul>
+<li><code>statefile</code>: the path to a Terraform state (<code>terraform state pull</code> or <code>terraform show -json</code> output). Each resource then shows its deployed values (ARNs, IDs, endpoints) beside the plan's. Secrets are replaced with <code>(sensitive)</code>. Assistants pass the path and never open the file, which holds secrets.</li>
+<li><code>security</code>: <code>auto</code>, <code>checkov</code> or <code>trivy</code>. Runs that scanner on the plan and marks its findings on the page: a warning sign with the count on each resource, a <strong>Findings</strong> tab, and a <strong>Security</strong> button listing them all. Fails with an error if the scanner is not installed.</li>
+</ul>
 <h3 id="open_diagram_file"><code>open_diagram_file</code><a class="headerlink" href="#open_diagram_file" title="Permanent link">¶</a></h3>
 <p>Opens a file from a diagram result in the user's default app (the image viewer for <code>.png</code>, draw.io
 for <code>.drawio</code>), or with <code>reveal: true</code> shows it in its folder. It works because the server runs on
@@ -2542,6 +2547,10 @@ permissions beyond writing to the clipboard.</p>
 <tr>
 <td><code>upgrade</code></td>
 <td>Run <code>terraform init -upgrade</code> to refresh modules</td>
+</tr>
+<tr>
+<td><code>mockcreds</code></td>
+<td>Plan AWS or Google Cloud code with placeholder credentials, for a sandbox with no cloud access (also tried automatically when a plan fails for lack of credentials)</td>
 </tr>
 </tbody>
 </table>
