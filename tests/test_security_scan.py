@@ -108,15 +108,16 @@ def test_page_carries_the_findings(monkeypatch, wordpress, tmp_path):
     assert 'id="btn-security"' in page
 
 
-def test_visualise_without_a_scanner_still_makes_the_page(tmp_path):
-    """The scan is optional: no scanner is a warning, not a failed run."""
+def test_asking_for_a_scan_without_a_scanner_is_an_error(tmp_path):
+    """--security is optional, but asked for, a missing scanner stops the run
+    with how to install one, rather than quietly making a page without it."""
+    import os
+    import shutil
     import subprocess
+    import sys
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[1]
-    # A PATH with Terraform's and Graphviz's folders but no scanner
-    import shutil
-
     folders = {
         str(Path(shutil.which(tool)).parent)
         for tool in ("dot", "terraform", "git")
@@ -127,9 +128,6 @@ def test_visualise_without_a_scanner_still_makes_the_page(tmp_path):
         for f in sorted(folders)
         if not any(Path(f, s).exists() for s in ("checkov", "trivy"))
     )
-    import os
-    import sys
-
     env = dict(os.environ, PATH=path + ":" + str(Path(sys.executable).parent))
     result = subprocess.run(
         [
@@ -148,28 +146,5 @@ def test_visualise_without_a_scanner_still_makes_the_page(tmp_path):
         text=True,
         env=env,
     )
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "security scan skipped" in result.stdout
-    assert list(tmp_path.glob("page*.html"))
-
-
-def test_mcp_page_without_a_scanner_reports_it(monkeypatch, tmp_path):
-    from modules import mcp_service
-
-    real_which = security_scan.shutil.which
-    monkeypatch.setattr(
-        security_scan.shutil,
-        "which",
-        lambda name, *a, **k: (
-            None if name in ("checkov", "trivy") else real_which(name)
-        ),
-    )
-    root = __import__("pathlib").Path(__file__).resolve().parents[1]
-    monkeypatch.chdir(tmp_path)
-    result = mcp_service.run_interactive_html(
-        source=str(root / "tests" / "json" / "agentcore-tfdata.json"),
-        outfile="page",
-        security="auto",
-    )
-    assert __import__("pathlib").Path(result["path"]).exists()
-    assert any("Security scan skipped" in m for m in result["messages"])
+    assert result.returncode == 1
+    assert "pip install checkov" in result.stdout
