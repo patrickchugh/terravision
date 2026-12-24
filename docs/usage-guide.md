@@ -218,7 +218,7 @@ terravision visualise --source ./infra --state state.json
 
 TerraVision never fetches state itself: you pull it with your own access. State holds secrets in plain text, so every value Terraform marks sensitive, and any attribute named like a secret (password, token, private key...), is replaced with `(sensitive)` before it reaches the page. The page still holds deployed values, so share it with care. The MCP tool `generate_interactive_html` takes the same file as `statefile`.
 
-**Security findings for review.** `--security` runs an infrastructure-as-code scanner on the plan and puts its findings on the page: a coloured count on each resource or box with findings (red for critical through green for low), a **Findings** tab in its details panel, and a **Security** button listing every finding, worst first, each linked to its resource.
+**Security findings for review.** The scan is optional: leave `--security` out to draw the page alone. With it, TerraVision runs an infrastructure-as-code scanner on the plan and puts its findings on the page (when no scanner is installed, it warns and makes the page without findings): a coloured count on each resource or box with findings (red for critical through green for low), a **Findings** tab in its details panel, and a **Security** button listing every finding, worst first, each linked to its resource.
 
 ```bash
 pip install checkov            # or install Trivy: https://trivy.dev
