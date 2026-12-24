@@ -490,12 +490,6 @@
             filter: drop-shadow(0 0 12px rgba(255,255,0,1)) drop-shadow(0 0 25px rgba(255,255,0,0.8)) drop-shadow(0 0 40px rgba(255,200,0,0.5));
         }
 
-        /* A resource or box with security findings glows red; selecting it
-           swaps that for the yellow selection glow */
-        .node-has-findings:not(.node-pulsing) > *:not(title):not(text):not(.finding-mark) {
-            filter: drop-shadow(0 0 12px rgba(255,0,0,1)) drop-shadow(0 0 25px rgba(255,0,0,0.85)) drop-shadow(0 0 40px rgba(255,40,40,0.6));
-        }
-
         /* === EDGE FLOW ANIMATION === */
         /* Short flowing line segments traced along selected edges */
         @keyframes flow-trail-pulse {
@@ -1511,7 +1505,6 @@
                 var ink = (!rated || worst === 'MEDIUM' || worst === 'LOW') ? '#1a1a1a' : '#fff';
                 var tipX = box.x + box.width - 40, top = box.y - 30, side = 72;
                 var h = side * Math.sqrt(3) / 2;
-                d3.select(this).classed('node-has-findings', true);
                 var mark = d3.select(this).append('g').attr('class', 'finding-mark');
                 mark.append('path')
                     .attr('d', 'M' + tipX + ',' + top + ' L' + (tipX + side / 2) + ',' + (top + h) +
