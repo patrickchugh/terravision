@@ -34,8 +34,12 @@ jobs:
           pipx inject poetry poetry-plugin-export==1.10.1
           poetry export --with test,dev --extras mcp --format requirements.txt --output locked-requirements.txt
 
+      # CVE-2026-137940: Pillow's ImageMath divide/modulo crashes on a crafted
+      # TIFF. TerraVision never uses ImageMath, and no fixed Pillow exists yet.
+      # Remove the --ignore-vuln once Pillow ships a fix and the lock is
+      # updated (issue #363).
       - name: Audit every locked package
-        run: pipx run --spec pip-audit==2.10.1 pip-audit --progress-spinner off --disable-pip --require-hashes -r locked-requirements.txt
+        run: pipx run --spec pip-audit==2.10.1 pip-audit --progress-spinner off --disable-pip --require-hashes -r locked-requirements.txt --ignore-vuln CVE-2026-137940
 
   ruff:
     name: Python security rules (ruff)
