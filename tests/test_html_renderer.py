@@ -13,6 +13,7 @@ sys.path.append(parent_dir)
 from modules.html_renderer import (
     _clean_metadata_dict,
     _clean_string_value,
+    _code_expressions,
     _deep_normalize,
     _get_instance_info,
     _normalize_value,
@@ -200,6 +201,77 @@ class TestSerializeMetadata(unittest.TestCase):
         result = _serialize_metadata(tfdata)
         # Should not raise
         json.dumps(result)
+
+
+class TestCodeExpressions(unittest.TestCase):
+    """How the code computes each attribute, for the details panel."""
+
+    TFDATA = {
+        "all_resource": {
+            "main.tf": [
+                {
+                    "aws_subnet": {
+                        "private": {
+                            "count": "${length(var.zones)}",
+                            "cidr_block": "${cidrsubnet(var.cidr, 8, count.index)}",
+                            "vpc_id": "${aws_vpc.main.id}",
+                            "map_public_ip_on_launch": False,
+                        }
+                    }
+                },
+                {"aws_s3_bucket": {"logs": {"bucket": "fixed-name"}}},
+            ],
+            "modules/app/main.tf": [
+                {
+                    "aws_lambda_function": {
+                        "module.app.aws_lambda_function.api": {
+                            "function_name": "api-${var.env}",
+                            "environment": [{"variables": {"T": "${var.t}"}}],
+                        }
+                    }
+                }
+            ],
+            "modules/inner/main.tf": [
+                {
+                    "aws_sqs_queue": {
+                        "module.inner.aws_sqs_queue.q": {"name": "${local.name}"}
+                    }
+                }
+            ],
+        },
+        "original_metadata": {
+            "aws_subnet.private[0]~1": {},
+            "aws_s3_bucket.logs": {},
+            'module.app["blue"].aws_lambda_function.api': {},
+            "module.outer.module.inner.aws_sqs_queue.q": {},
+        },
+    }
+
+    def test_expressions_are_shown_as_written(self):
+        code = _code_expressions(self.TFDATA)
+        self.assertEqual(
+            code["aws_subnet.private[0]~1"],
+            {
+                "count": "length(var.zones)",
+                "cidr_block": "cidrsubnet(var.cidr, 8, count.index)",
+                "vpc_id": "aws_vpc.main.id",
+            },
+        )
+
+    def test_templates_keep_quotes_and_nested_blocks_are_kept(self):
+        code = _code_expressions(self.TFDATA)
+        api = code['module.app["blue"].aws_lambda_function.api']
+        self.assertEqual(api["function_name"], '"api-${var.env}"')
+        self.assertEqual(api["environment"], [{"variables": {"T": "var.t"}}])
+
+    def test_literal_only_resources_have_no_entry(self):
+        self.assertNotIn("aws_s3_bucket.logs", _code_expressions(self.TFDATA))
+
+    def test_nested_module_resources_are_found_by_the_innermost_call(self):
+        code = _code_expressions(self.TFDATA)
+        self.assertEqual(
+            code["module.outer.module.inner.aws_sqs_queue.q"], {"name": "local.name"}
+        )
 
 
 if __name__ == "__main__":
