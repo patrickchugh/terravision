@@ -989,10 +989,7 @@ def run_interactive_html(
             try:
                 messages += security_scan.attach_findings(tfdata, security)
             except security_scan.ScanError as e:
-                # Optional: the page is still made, without findings
-                messages.append(
-                    f"Security scan skipped: {e} The page was made without " "findings."
-                )
+                raise McpServiceError(str(e)) from e
 
         final_name = _provider_suffixed(name, tfdata)
         html_renderer.render_html(tfdata, False, final_name, source)
