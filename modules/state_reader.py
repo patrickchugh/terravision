@@ -138,23 +138,30 @@ def match_to_diagram(
     Returns (deployed values by address, addresses only in state, addresses
     only in the code). Data sources are not compared.
     """
+    metadata = tfdata.get("original_metadata") or {}
+    # TerraVision names a counted copy aws_subnet.a[0]~1; the state calls it
+    # aws_subnet.a[0]. Plan address -> the address the state uses for it.
     planned = {
-        k
-        for k in (tfdata.get("original_metadata") or {})
+        k: _COPY_SUFFIX.sub("", k)
+        for k in metadata
         if not k.startswith("data.") and ".data." not in k
     }
-    deployed = {k: v for k, v in state.items() if k in planned}
-    only_state = sorted(k for k in state if k not in planned)
-    metadata = tfdata.get("original_metadata") or {}
+    state_names = set(planned.values())
+    deployed = {k: state[a] for k, a in planned.items() if a in state}
+    only_state = sorted(a for a in state if a not in state_names)
     only_code = sorted(
-        k
-        for k in planned
-        if k not in state
-        and _ADDRESS.match(k)
-        and not (metadata.get(k) or {}).get("_agentcore_json")
+        {
+            a
+            for k, a in planned.items()
+            if a not in state
+            and _ADDRESS.match(a)
+            and not (metadata.get(k) or {}).get("_agentcore_json")
+        }
     )
     return deployed, only_state, only_code
 
+
+_COPY_SUFFIX = re.compile(r"~\d+$")
 
 # A Terraform resource address, not one of TerraVision's own nodes (zones,
 # groups, tv_ pseudo-nodes)
