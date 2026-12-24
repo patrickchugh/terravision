@@ -990,8 +990,14 @@ def visualise(
             for message in security_scan.attach_findings(tfdata, security):
                 click.echo(click.style(f"\n{message}", fg="yellow"))
         except security_scan.ScanError as err:
-            click.echo(click.style(f"\nERROR: {err}", fg="red", bold=True))
-            sys.exit(1)
+            # The scan is optional: the page is made without findings
+            click.echo(
+                click.style(
+                    f"\nWARNING: security scan skipped: {err} The page is made "
+                    "without findings.",
+                    fg="yellow",
+                )
+            )
 
     html_renderer.render_html(tfdata, show, final_outfile, source)
 

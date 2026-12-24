@@ -49,7 +49,7 @@ def pick_scanner(choice: str) -> str:
     if choice == "auto":
         raise ScanError(
             "no security scanner found on PATH. Install Checkov "
-            "(pip install checkov) or Trivy (https://trivy.dev), then try again."
+            "(pip install checkov) or Trivy (https://trivy.dev) to see findings."
         )
     raise ScanError(f"{choice} is not installed or not on PATH")
 
