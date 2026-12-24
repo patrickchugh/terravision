@@ -282,6 +282,13 @@
             overflow-y: auto;
         }
         .attr-val-box.computed { color: #3a5a7a; font-style: italic; }
+        /* JSON keeps its lines and scrolls sideways instead of wrapping */
+        .attr-val-box.json, .modal-content.json {
+            white-space: pre;
+            word-break: normal;
+            overflow-x: auto;
+        }
+        .attr-val-box.json { max-height: 320px; }
         .no-metadata {
             padding: 30px 20px;
             text-align: center;
@@ -1179,6 +1186,27 @@
             return html;
         }
 
+        // A value with any JSON text in it decoded, at any depth: the state
+        // keeps policies as strings, so inline_policy is a list of objects
+        // whose "policy" is JSON text.
+        function decodeJsonText(val) {
+            if (typeof val === 'string') {
+                var t = val.trim();
+                if ((t.charAt(0) === '{' && t.charAt(t.length - 1) === '}') ||
+                    (t.charAt(0) === '[' && t.charAt(t.length - 1) === ']')) {
+                    try { return decodeJsonText(JSON.parse(t)); } catch (e) { return val; }
+                }
+                return val;
+            }
+            if (Array.isArray(val)) return val.map(decodeJsonText);
+            if (val && typeof val === 'object') {
+                var out = {};
+                Object.keys(val).forEach(function(k) { out[k] = decodeJsonText(val[k]); });
+                return out;
+            }
+            return val;
+        }
+
         // Store raw values for copy/expand - keyed by unique id
         var rawValues = {};
 
@@ -1190,18 +1218,18 @@
                 return '<div class="attr-val-box computed">' + escapeHtml(val) + '</div>';
             }
 
-            var rawStr;
-            if (typeof val === 'object') {
-                rawStr = JSON.stringify(val, null, 2);
-            } else {
-                rawStr = String(val);
-            }
+            // JSON written as text (IAM policies, often inside a list such
+            // as inline_policy) is shown indented, not as one long line
+            var decoded = decodeJsonText(val);
+            var isJson = typeof decoded === 'object' && decoded !== null;
+            var rawStr = isJson ? JSON.stringify(decoded, null, 2) : String(val);
 
             // Generate a unique id for this value
             var uid = 'v' + Math.random().toString(36).substr(2, 8);
             rawValues[uid] = { key: key, value: rawStr };
 
-            var displayHtml = '<div class="attr-val-box">' + escapeHtml(rawStr) + '</div>';
+            rawValues[uid].json = isJson;
+            var displayHtml = '<div class="attr-val-box' + (isJson ? ' json' : '') + '">' + escapeHtml(rawStr) + '</div>';
 
             // Add action buttons
             displayHtml += '<div class="attr-actions">';
@@ -1246,7 +1274,9 @@
             var item = rawValues[uid];
             if (!item) return;
             document.getElementById('modal-field-name').textContent = item.key;
-            document.getElementById('modal-content').textContent = item.value;
+            var modalContent = document.getElementById('modal-content');
+            modalContent.textContent = item.value;
+            modalContent.classList.toggle('json', !!item.json);
             document.getElementById('expand-modal').style.display = 'flex';
         };
 
