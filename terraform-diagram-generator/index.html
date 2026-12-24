@@ -20,7 +20,7 @@
       
       
       <link rel="icon" href="../assets/logo/favicon.ico">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -50,7 +50,7 @@
       
     
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -2035,7 +2035,9 @@
 
 <h1 id="terraform-diagram-generator">Terraform Diagram Generator<a class="headerlink" href="#terraform-diagram-generator" title="Permanent link">¶</a></h1>
 <p>TerraVision turns Terraform code into a cloud architecture diagram. It reads the output of <code>terraform plan</code>, works out which resources connect to or sit inside which, and draws them with the official AWS, Azure and Google Cloud icons. Because the diagram comes from the plan, it shows what the code deploys, not an approximation of it.</p>
-<p><a class="glightbox" data-type="image" data-width="100%" data-height="auto" href="https://raw.githubusercontent.com/patrickchugh/terravision/main/images/architecture.png" data-desc-position="bottom"><img alt="Architecture diagram generated from Terraform by TerraVision" src="https://raw.githubusercontent.com/patrickchugh/terravision/main/images/architecture.png"></a></p>
+<iframe src="../assets/diagrams/wordpress-fargate-flows.html" title="WordPress on Amazon ECS Fargate, drawn from Terraform by TerraVision, with a numbered request flow" style="width:100%;height:640px;border:1px solid #d0d7de;border-radius:6px" loading="lazy"></iframe>
+
+<p><em>WordPress on ECS Fargate, drawn from <a href="https://github.com/patrickchugh/terraform-examples/tree/main/aws/wordpress_fargate">its Terraform</a> with a numbered flow from an <a href="../assets/diagrams/wordpress-fargate-flows.annotations.yml">annotation file</a>. Scroll to zoom into any icon, drag to pan, and click a resource to see its settings. <a href="../assets/diagrams/wordpress-fargate-flows.html">Open it full screen</a>, or download the <a href="../assets/diagrams/wordpress-fargate-flows.svg">SVG</a>.</em></p>
 <h2 id="how-do-i-generate-an-architecture-diagram-from-terraform">How do I generate an architecture diagram from Terraform?<a class="headerlink" href="#how-do-i-generate-an-architecture-diagram-from-terraform" title="Permanent link">¶</a></h2>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>pipx<span class="w"> </span>install<span class="w"> </span>terravision
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>

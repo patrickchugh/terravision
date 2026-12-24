@@ -20,7 +20,7 @@
       
       
       <link rel="icon" href="../assets/logo/favicon.ico">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -50,7 +50,7 @@
       
     
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -2525,30 +2525,25 @@
 
 <!--
 Sync Impact Report:
-- Version change: 1.7.0 → 1.8.0 (TerraVision becomes AI-first: its primary
-  users are AI assistants and the people working through them, with CI/CD
-  DevOps engineers second)
-- Added sections:
-  - Mission and Audience, with AI-first standards AI-001 through AI-006
+- Version change: 1.9.0 → 1.10.0 (a new transformer is justified by 2+
+  handlers doing a similar operation; CO-013 no longer asks for 4+ across
+  2+ providers)
+- Earlier: 1.8.0 → 1.9.0 (the full diagram is a complete record of
+  what is deployed)
 - Modified principles:
-  - I. Code as Source of Truth — a design may start as a graph drawn exactly
-    as written; once Terraform exists it is the truth (the design →
-    Terraform → CI lifecycle). JSON graph input had shipped in 0.48 without
-    this reconciliation.
-  - VIII. Agent-Accessible Interfaces — agent interfaces are the primary
-    product surface (still an optional dependency); helper operations that
-    add no drawing capability are allowed.
-- Modified standards:
-  - AG-001 — applies to operations that produce diagrams; guidance and
-    access to files the interface wrote are allowed helpers.
-  - AG-005 — an agent-supplied filename is reduced to its last component
-    instead of rejected; writes stay confined to the output directory.
+  - IV. Dynamic Parsing & Accuracy — the full diagram MUST show every
+    resource; clutter is reduced by grouping, never by hiding. Only the
+    simplified diagram may omit, fold or count resources.
+- Added standards:
+  - QR-007 — repeated resource types are grouped into their own box with
+    one arrow between boxes, generic across resource types.
 - Removed sections: None
 - Templates status:
-  ✅ README.md and docs/index.md lead with the AI assistant path
-  ✅ docs/ai-assistants.md covers the four workflows
-  ✅ CLAUDE.md project overview updated
+  ✅ AGENTS.md Resource Handlers section points to QR-007
 - Follow-up TODOs: None
+
+Previous report (1.7.0 → 1.8.0): TerraVision became AI-first (Mission and
+Audience, AI-001 to AI-006; principles I and VIII; AG-001, AG-005).
 --><h1 id="terravision-constitution">TerraVision Constitution<a class="headerlink" href="#terravision-constitution" title="Permanent link">¶</a></h1>
 <h2 id="mission-and-audience">Mission and Audience<a class="headerlink" href="#mission-and-audience" title="Permanent link">¶</a></h2>
 <p>TerraVision is <strong>AI-first</strong>. Its primary users are AI assistants (Claude, Codex, Gemini, Copilot and others) and the people working through them: someone asks for a cloud architecture diagram in plain words, and the assistant uses TerraVision to draw an accurate one with the official provider icons. Its second audience is DevOps engineers who keep diagrams current from Terraform in CI/CD. People using the CLI directly remain supported, but are no longer the audience the project is shaped around.</p>
@@ -2593,6 +2588,8 @@ Sync Impact Report:
 <h3 id="iv-dynamic-parsing-accuracy">IV. Dynamic Parsing &amp; Accuracy<a class="headerlink" href="#iv-dynamic-parsing-accuracy" title="Permanent link">¶</a></h3>
 <p>The tool MUST dynamically parse conditionally created resources and variables to generate accurate architecture visuals. Diagrams MUST reflect the actual infrastructure that would be deployed, including conditional logic and variable substitution.</p>
 <p><strong>Rationale</strong>: Static parsing misses conditional resources and variable-driven infrastructure. Dynamic parsing ensures diagrams show what actually gets deployed based on workspace/variable configurations, not just what's theoretically possible.</p>
+<p>The full diagram MUST be a complete record: every deployed resource that has a meaning of its own MUST appear in it, however many of the same type there are. Clutter in the full diagram MUST be reduced by grouping (QR-007), never by hiding resources. Only the simplified diagram (<code>--simplified</code>) MAY omit, fold or count-summarise resources. Hiding a type outright is reserved for pure configuration parts that duplicate what another icon already shows, and needs maintainer approval.</p>
+<p><strong>Rationale</strong>: People review the full diagram to see what is actually deployed, for example which IAM policies exist. A diagram that silently drops resources to look tidy gives a false picture; the simplified diagram exists for the overview.</p>
 <h3 id="v-multi-cloud-provider-agnostic-design">V. Multi-Cloud &amp; Provider Agnostic Design<a class="headerlink" href="#v-multi-cloud-provider-agnostic-design" title="Permanent link">¶</a></h3>
 <p>The architecture MUST support multiple cloud providers (AWS, GCP, Azure) and on-premises infrastructure with consistent icon libraries and styling. Provider-specific implementations MUST follow industry-standard architectural patterns and approved visual styles.</p>
 <p><strong>Rationale</strong>: Organizations operate in multi-cloud environments. Provider-agnostic design allows a single tool to document entire infrastructure portfolios, while consistent styling ensures diagrams remain readable across different cloud platforms.</p>
@@ -2663,10 +2660,10 @@ Sync Impact Report:
 <li><strong>CO-007</strong>: Resource handlers SHOULD use <strong>Hybrid approach</strong> (config transformations + custom Python function) when combining generic operations with unique logic</li>
 <li><strong>CO-008</strong>: Resource handlers MAY use <strong>Pure Function</strong> (custom Python only) ONLY when logic is too complex to express declaratively (conditional logic with multiple branches, domain-specific parsing, selective filtering with complex rules)</li>
 <li><strong>CO-009</strong>: Custom Python handler functions MUST include clear documentation explaining why config-driven approach was insufficient</li>
-<li><strong>CO-010</strong>: New transformers SHOULD be added to <code>resource_transformers.py</code> when a pattern is reused across 2+ handlers</li>
+<li><strong>CO-010</strong>: New transformers SHOULD be added to <code>resource_transformers.py</code> when 2+ handlers do a similar operation that existing transformers do not cover, replacing the code in those handlers</li>
 <li><strong>CO-011</strong>: Handler configurations MUST include descriptive <code>description</code> field explaining purpose and handler type rationale</li>
 <li><strong>CO-012</strong>: Parameters ending in <code>_function</code> or <code>_generator</code> in transformation configs are automatically resolved to function references - use this convention for all callable parameters</li>
-<li><strong>CO-013</strong>: The transformer library SHOULD remain stable at ~30 operations and reach a saturation point that won't increase no matter how many cloud providers are supported. New transformers require justification that the pattern: (a) appears in 4+ handlers across 2+ cloud providers, (b) cannot be expressed by composing existing transformers, and (c) represents a fundamental graph operation not yet covered</li>
+<li><strong>CO-013</strong>: The transformer library SHOULD stay small (about 30 operations) and SHOULD NOT grow with each cloud provider. A new transformer requires justification that the pattern: (a) appears in 2+ handlers (CO-010), in one provider or across providers, (b) cannot be expressed by composing existing transformers or by a new parameter on one, and (c) represents a general graph operation rather than one resource type's quirk</li>
 </ul>
 <p><strong>Decision Hierarchy</strong> (attempt in order):
 1. <strong>Pure Config-Driven</strong> - Use only existing transformers (70% code reduction, easiest to maintain)
@@ -2681,6 +2678,7 @@ Sync Impact Report:
 <li><strong>QR-004</strong>: Debug mode MUST export intermediate state (tfdata.json) for troubleshooting without re-running slow terraform operations</li>
 <li><strong>QR-005</strong>: All CLI commands MUST support both human-readable and JSON output formats</li>
 <li><strong>QR-006</strong>: Module cache and temporary files MUST use <code>~/.terravision</code> directory; cache MUST be clearable via <code>rm -rf ~/.terravision</code></li>
+<li><strong>QR-007</strong>: When the full diagram has many resources of one type (about 10 or more outside network boxes), they MUST be grouped into a box of their own, and links between such boxes MUST be drawn as one arrow from box to box instead of one arrow per resource. The rule MUST be generic, applying alike to IAM roles, IAM policies, EC2 instances, Lambda functions, Fargate tasks or any other type, and MUST NOT remove any resource</li>
 </ul>
 <h3 id="testing-standards">Testing Standards<a class="headerlink" href="#testing-standards" title="Permanent link">¶</a></h3>
 <ul>
@@ -2744,7 +2742,7 @@ Sync Impact Report:
 <li><strong>MINOR</strong>: New cloud provider support, new output formats, new AI backends, new agent-facing interfaces, new principles, new technical standards</li>
 <li><strong>PATCH</strong>: Bug fixes, documentation updates, icon additions, clarifications</li>
 </ul>
-<p><strong>Version</strong>: 1.8.0 | <strong>Ratified</strong>: 2025-12-07 | <strong>Last Amended</strong>: 2026-09-28</p>
+<p><strong>Version</strong>: 1.10.0 | <strong>Ratified</strong>: 2025-12-07 | <strong>Last Amended</strong>: 2026-12-20</p>
 
 
 

@@ -20,7 +20,7 @@
       
       
       <link rel="icon" href="../assets/logo/favicon.ico">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -50,7 +50,7 @@
       
     
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -2117,9 +2117,12 @@
 <ul>
 <li>The Terraform code and the environment's variables file.</li>
 <li>Terraform, Graphviz and Git on the machine that draws.</li>
-<li>Read-only credentials for <strong>any</strong> account with the same cloud provider, such as your own sandbox. Terraform checks that the credentials are valid before it plans, but planning resources that do not exist yet reads nothing from the target account.</li>
+<li>For Azure, read-only credentials for <strong>any</strong> account, such as your own sandbox: the azurerm provider signs in when it starts. Planning resources that do not exist yet reads nothing from the target account.</li>
+<li>For AWS and Google Cloud, <strong>no credentials at all</strong>. When a plan fails for lack of credentials, TerraVision plans again with placeholder ones and says so; <code>--mockcreds</code> uses them from the start (for CI jobs and AI sandboxes). They are written to the run-time override file TerraVision removes afterwards, and replace any profile or <code>assume_role</code> in the provider blocks.</li>
 </ul>
-<p>To draw with no cloud credentials at all, run <code>terraform plan</code> once wherever credentials exist and pass the result with <code>--planfile</code> and <code>--graphfile</code>. See <a href="../usage-guide/#pre-generated-plan-input">Pre-Generated Plan Input</a>.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./infra<span class="w"> </span>--varfile<span class="w"> </span>prod.tfvars<span class="w"> </span>--mockcreds
+</span></code></pre></div>
+<p>Or run <code>terraform plan</code> once wherever credentials exist and pass the result with <code>--planfile</code> and <code>--graphfile</code>. See <a href="../usage-guide/#pre-generated-plan-input">Pre-Generated Plan Input</a>.</p>
 <h2 id="when-the-target-account-is-still-needed">When the target account is still needed<a class="headerlink" href="#when-the-target-account-is-still-needed" title="Permanent link">¶</a></h2>
 <p>Code that reads from the target account needs read access to whatever it reads:</p>
 <ul>
@@ -2127,7 +2130,7 @@
 <li><strong><code>terraform_remote_state</code></strong>, which reads another stack's state from its backend.</li>
 <li><strong>A provider block that assumes a role</strong> in the target account (<code>assume_role</code>), which needs permission to assume it.</li>
 </ul>
-<p>For code like this, plan once where access exists and draw from the plan files, as above.</p>
+<p>For code like this, plan once where access exists and draw from the plan files, as above. With placeholder credentials, a data source that cannot be answered stops the plan, and TerraVision names it.</p>
 <h2 id="related">Related<a class="headerlink" href="#related" title="Permanent link">¶</a></h2>
 <ul>
 <li><a href="../faq/#security-and-privacy">FAQ: security and credentials</a></li>

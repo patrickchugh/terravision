@@ -20,7 +20,7 @@
       
       
       <link rel="icon" href="../assets/logo/favicon.ico">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -50,7 +50,7 @@
       
     
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -1158,6 +1158,17 @@
     <span class="md-ellipsis">
       
         Simplified Diagrams
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#amazon-bedrock-agentcore" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amazon Bedrock AgentCore
       
     </span>
   </a>
@@ -2694,6 +2705,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#amazon-bedrock-agentcore" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amazon Bedrock AgentCore
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#ai-powered-annotations" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3152,6 +3174,12 @@
 <td><code>--engine tofu</code></td>
 </tr>
 <tr>
+<td><code>--mockcreds</code></td>
+<td>Plan AWS or Google Cloud code with placeholder credentials (also tried automatically when credentials are missing). See <a href="../draw-any-environment/">Draw prod without prod access</a></td>
+<td>False</td>
+<td><code>--mockcreds</code></td>
+</tr>
+<tr>
 <td><code>--debug</code></td>
 <td>Enable debug output</td>
 <td>False</td>
@@ -3272,6 +3300,24 @@ in an HTML page.</p>
 <td><code>--engine tofu</code></td>
 </tr>
 <tr>
+<td><code>--mockcreds</code></td>
+<td>Plan AWS or Google Cloud code with placeholder credentials (also tried automatically when credentials are missing). See <a href="../draw-any-environment/">Draw prod without prod access</a></td>
+<td>False</td>
+<td><code>--mockcreds</code></td>
+</tr>
+<tr>
+<td><code>--state</code></td>
+<td>Terraform state, to show deployed values in each resource's details panel (see below)</td>
+<td>None</td>
+<td><code>--state state.json</code></td>
+</tr>
+<tr>
+<td><code>--security</code></td>
+<td>Run a security scanner on the plan and mark its findings (see below): <code>auto</code>, <code>checkov</code> or <code>trivy</code></td>
+<td>None</td>
+<td><code>--security auto</code></td>
+</tr>
+<tr>
 <td><code>--debug</code></td>
 <td>Enable debug output</td>
 <td>False</td>
@@ -3281,7 +3327,7 @@ in an HTML page.</p>
 </table>
 <p><strong>Interactive features in the generated HTML:</strong></p>
 <ul>
-<li><strong>Click any resource or group container</strong> (VPC, subnet, security group) to see its Terraform metadata in a slide-in sidebar</li>
+<li><strong>Click any resource or group container</strong> (VPC, subnet, security group) to see its attributes in a slide-in sidebar: one list with each value, and under it, in a <strong>code</strong> box, how the Terraform code computes it (<code>count = var.x == "" ? 0 : 1</code>, <code>name = "app-${var.env}"</code>) when it is an expression rather than a literal</li>
 <li><strong>Search box</strong> in the top-right to find resources by name and jump to them</li>
 <li><strong>Pan/zoom controls</strong> plus mouse wheel zoom and click-drag pan</li>
 <li><strong>Pulsing flow dots</strong> on connection edges showing data flow direction</li>
@@ -3290,27 +3336,58 @@ in an HTML page.</p>
 <li><strong>Escape key</strong> closes the detail panel</li>
 <li><strong>Empty/computed fields</strong> hidden by default with a "Show N fields" toggle</li>
 </ul>
+<p><strong>Deployed values from state.</strong> A plan shows ARNs, IDs and endpoints as "known after apply". Pass a state file and each resource's attribute list shows its real values, marked <strong>deployed</strong> (the rest marked <strong>plan</strong>). Where the state contradicts a value the plan states, both are shown, under <strong>plan differs</strong>: usually the code changed since the last apply. TerraVision also lists resources that are in the state but not the code, or the reverse:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>terraform<span class="w"> </span>state<span class="w"> </span>pull<span class="w"> </span>&gt;<span class="w"> </span>state.json<span class="w">          </span><span class="c1"># or: terraform show -json &gt; state.json</span>
+</span><span id="__span-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>terravision<span class="w"> </span>visualise<span class="w"> </span>--source<span class="w"> </span>./infra<span class="w"> </span>--state<span class="w"> </span>state.json
+</span></code></pre></div>
+<p>TerraVision never fetches state itself: you pull it with your own access. State holds secrets in plain text, so every value Terraform marks sensitive, and any attribute named like a secret (password, token, private key...), is replaced with <code>(sensitive)</code> before it reaches the page. The page still holds deployed values, so share it with care. The MCP tool <code>generate_interactive_html</code> takes the same file as <code>statefile</code>.</p>
+<p><strong>Security findings for review.</strong> The scan is optional: leave <code>--security</code> out to draw the page alone. Asked for, it needs Checkov or Trivy installed, and stops with an error saying how to install one if neither is. <code>--security</code> runs an infrastructure-as-code scanner on the plan and puts its findings on the page: a warning sign (a triangle with "!") on each resource or box with findings, with the number of findings, coloured by the worst severity (red for critical through green for low; a white sign with a red border when the scanner gives no severity), a <strong>Findings</strong> tab in its details panel, and a <strong>Security</strong> button listing every finding, worst first, each linked to its resource.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>pip<span class="w"> </span>install<span class="w"> </span>checkov<span class="w">            </span><span class="c1"># or install Trivy: https://trivy.dev</span>
+</span><span id="__span-13-2"><a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>terravision<span class="w"> </span>visualise<span class="w"> </span>--source<span class="w"> </span>./infra<span class="w"> </span>--security<span class="w"> </span>auto
+</span></code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Scanner</th>
+<th>Strength</th>
+<th>Limitation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Checkov</td>
+<td>Names each resource by its full Terraform address, so every finding lands on the right resource</td>
+<td>Severity needs a Prisma Cloud API key; otherwise findings show as UNRATED</td>
+</tr>
+<tr>
+<td>Trivy</td>
+<td>Rates each finding LOW to CRITICAL</td>
+<td>Reports resources from a plan without their module path, so a finding shows on every resource with that type and name</td>
+</tr>
+</tbody>
+</table>
+<p><code>auto</code> uses Checkov when it is installed, else Trivy. The scanner runs on your machine like Graphviz and Terraform; nothing is sent anywhere. The MCP tool <code>generate_interactive_html</code> takes the same choice as <code>security</code>.</p>
 <p><strong>Examples:</strong></p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="c1"># Basic usage</span>
-</span><span id="__span-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>terravision<span class="w"> </span>visualise<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform
-</span><span id="__span-12-3"><a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a>
-</span><span id="__span-12-4"><a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a><span class="c1"># Custom output filename and auto-open in browser</span>
-</span><span id="__span-12-5"><a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a>terravision<span class="w"> </span>visualise<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--outfile<span class="w"> </span>my-arch<span class="w"> </span>--show
-</span><span id="__span-12-6"><a id="__codelineno-12-6" name="__codelineno-12-6" href="#__codelineno-12-6"></a>
-</span><span id="__span-12-7"><a id="__codelineno-12-7" name="__codelineno-12-7" href="#__codelineno-12-7"></a><span class="c1"># From pre-generated plan files (no Terraform credentials needed)</span>
-</span><span id="__span-12-8"><a id="__codelineno-12-8" name="__codelineno-12-8" href="#__codelineno-12-8"></a>terravision<span class="w"> </span>visualise<span class="w"> </span>--planfile<span class="w"> </span>plan.json<span class="w"> </span>--graphfile<span class="w"> </span>graph.dot<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform
-</span><span id="__span-12-9"><a id="__codelineno-12-9" name="__codelineno-12-9" href="#__codelineno-12-9"></a>
-</span><span id="__span-12-10"><a id="__codelineno-12-10" name="__codelineno-12-10" href="#__codelineno-12-10"></a><span class="c1"># Simplified high-level diagram</span>
-</span><span id="__span-12-11"><a id="__codelineno-12-11" name="__codelineno-12-11" href="#__codelineno-12-11"></a>terravision<span class="w"> </span>visualise<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--simplified
-</span><span id="__span-12-12"><a id="__codelineno-12-12" name="__codelineno-12-12" href="#__codelineno-12-12"></a>
-</span><span id="__span-12-13"><a id="__codelineno-12-13" name="__codelineno-12-13" href="#__codelineno-12-13"></a><span class="c1"># Replay from debug JSON for fast iteration</span>
-</span><span id="__span-12-14"><a id="__codelineno-12-14" name="__codelineno-12-14" href="#__codelineno-12-14"></a>terravision<span class="w"> </span>visualise<span class="w"> </span>--source<span class="w"> </span>tfdata.json
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="c1"># Basic usage</span>
+</span><span id="__span-14-2"><a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a>terravision<span class="w"> </span>visualise<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform
+</span><span id="__span-14-3"><a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a>
+</span><span id="__span-14-4"><a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a><span class="c1"># Custom output filename and auto-open in browser</span>
+</span><span id="__span-14-5"><a id="__codelineno-14-5" name="__codelineno-14-5" href="#__codelineno-14-5"></a>terravision<span class="w"> </span>visualise<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--outfile<span class="w"> </span>my-arch<span class="w"> </span>--show
+</span><span id="__span-14-6"><a id="__codelineno-14-6" name="__codelineno-14-6" href="#__codelineno-14-6"></a>
+</span><span id="__span-14-7"><a id="__codelineno-14-7" name="__codelineno-14-7" href="#__codelineno-14-7"></a><span class="c1"># From pre-generated plan files (no Terraform credentials needed)</span>
+</span><span id="__span-14-8"><a id="__codelineno-14-8" name="__codelineno-14-8" href="#__codelineno-14-8"></a>terravision<span class="w"> </span>visualise<span class="w"> </span>--planfile<span class="w"> </span>plan.json<span class="w"> </span>--graphfile<span class="w"> </span>graph.dot<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform
+</span><span id="__span-14-9"><a id="__codelineno-14-9" name="__codelineno-14-9" href="#__codelineno-14-9"></a>
+</span><span id="__span-14-10"><a id="__codelineno-14-10" name="__codelineno-14-10" href="#__codelineno-14-10"></a><span class="c1"># Simplified high-level diagram</span>
+</span><span id="__span-14-11"><a id="__codelineno-14-11" name="__codelineno-14-11" href="#__codelineno-14-11"></a>terravision<span class="w"> </span>visualise<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--simplified
+</span><span id="__span-14-12"><a id="__codelineno-14-12" name="__codelineno-14-12" href="#__codelineno-14-12"></a>
+</span><span id="__span-14-13"><a id="__codelineno-14-13" name="__codelineno-14-13" href="#__codelineno-14-13"></a><span class="c1"># Replay from debug JSON for fast iteration</span>
+</span><span id="__span-14-14"><a id="__codelineno-14-14" name="__codelineno-14-14" href="#__codelineno-14-14"></a>terravision<span class="w"> </span>visualise<span class="w"> </span>--source<span class="w"> </span>tfdata.json
 </span></code></pre></div>
 <p>The output is a single self-contained HTML file (~500KB-1.5MB) that works fully offline — no internet connection or external resources required.</p>
 <h3 id="terravision-graphdata"><code>terravision graphdata</code><a class="headerlink" href="#terravision-graphdata" title="Permanent link">¶</a></h3>
 <p>Exports resource relationships and metadata as JSON.</p>
 <p><strong>Syntax:</strong>
-</p><div class="language-bash highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>terravision<span class="w"> </span>graphdata<span class="w"> </span><span class="o">[</span>OPTIONS<span class="o">]</span>
+</p><div class="language-bash highlight"><pre><span></span><code><span id="__span-15-1"><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>terravision<span class="w"> </span>graphdata<span class="w"> </span><span class="o">[</span>OPTIONS<span class="o">]</span>
 </span></code></pre></div><p></p>
 <p><strong>Common Options:</strong></p>
 <table>
@@ -3359,12 +3436,18 @@ in an HTML page.</p>
 <td><code>auto</code></td>
 <td><code>--engine tofu</code></td>
 </tr>
+<tr>
+<td><code>--mockcreds</code></td>
+<td>Plan AWS or Google Cloud code with placeholder credentials (also tried automatically when credentials are missing). See <a href="../draw-any-environment/">Draw prod without prod access</a></td>
+<td>False</td>
+<td><code>--mockcreds</code></td>
+</tr>
 </tbody>
 </table>
 <h3 id="terravision-mcp"><code>terravision mcp</code><a class="headerlink" href="#terravision-mcp" title="Permanent link">¶</a></h3>
 <p>Runs TerraVision as a <a href="https://modelcontextprotocol.io">Model Context Protocol</a> server so AI agents can generate diagrams from your Terraform themselves. Requires the optional extra: <code>pip install "terravision[mcp]"</code>.</p>
 <p><strong>Syntax:</strong>
-</p><div class="language-bash highlight"><pre><span></span><code><span id="__span-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>terravision<span class="w"> </span>mcp<span class="w"> </span><span class="o">[</span>OPTIONS<span class="o">]</span>
+</p><div class="language-bash highlight"><pre><span></span><code><span id="__span-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>terravision<span class="w"> </span>mcp<span class="w"> </span><span class="o">[</span>OPTIONS<span class="o">]</span>
 </span></code></pre></div><p></p>
 <p><strong>Common Options:</strong></p>
 <table>
@@ -3392,70 +3475,70 @@ in an HTML page.</p>
 </tbody>
 </table>
 <p>This is meant to be launched by an MCP client rather than run by hand — it speaks JSON-RPC on stdin/stdout. It exposes one tool per command: <code>generate_architecture_graph</code> (<code>graphdata</code>), <code>generate_diagram</code> (<code>draw</code>) and <code>generate_interactive_html</code> (<code>visualise</code>).</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-15-1"><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="c1"># Register with Claude Code</span>
-</span><span id="__span-15-2"><a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a>claude<span class="w"> </span>mcp<span class="w"> </span>add<span class="w"> </span>terravision<span class="w"> </span>--<span class="w"> </span>terravision<span class="w"> </span>mcp
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-17-1"><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a><span class="c1"># Register with Claude Code</span>
+</span><span id="__span-17-2"><a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a>claude<span class="w"> </span>mcp<span class="w"> </span>add<span class="w"> </span>terravision<span class="w"> </span>--<span class="w"> </span>terravision<span class="w"> </span>mcp
 </span></code></pre></div>
 <p>See the <a href="../mcp-server/">MCP Server Guide</a> for client configuration, the full tool reference, and the credential-free setup.</p>
 <hr>
 <h2 id="usage-examples">Usage Examples<a class="headerlink" href="#usage-examples" title="Permanent link">¶</a></h2>
 <h3 id="local-terraform-directory">Local Terraform Directory<a class="headerlink" href="#local-terraform-directory" title="Permanent link">¶</a></h3>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="c1"># Generate PNG diagram</span>
-</span><span id="__span-16-2"><a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform
-</span><span id="__span-16-3"><a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a>
-</span><span id="__span-16-4"><a id="__codelineno-16-4" name="__codelineno-16-4" href="#__codelineno-16-4"></a><span class="c1"># Generate SVG diagram with custom name</span>
-</span><span id="__span-16-5"><a id="__codelineno-16-5" name="__codelineno-16-5" href="#__codelineno-16-5"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--format<span class="w"> </span>svg<span class="w"> </span>--outfile<span class="w"> </span>my-architecture
-</span><span id="__span-16-6"><a id="__codelineno-16-6" name="__codelineno-16-6" href="#__codelineno-16-6"></a>
-</span><span id="__span-16-7"><a id="__codelineno-16-7" name="__codelineno-16-7" href="#__codelineno-16-7"></a><span class="c1"># Use specific workspace</span>
-</span><span id="__span-16-8"><a id="__codelineno-16-8" name="__codelineno-16-8" href="#__codelineno-16-8"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--workspace<span class="w"> </span>production
-</span><span id="__span-16-9"><a id="__codelineno-16-9" name="__codelineno-16-9" href="#__codelineno-16-9"></a>
-</span><span id="__span-16-10"><a id="__codelineno-16-10" name="__codelineno-16-10" href="#__codelineno-16-10"></a><span class="c1"># Use variable files</span>
-</span><span id="__span-16-11"><a id="__codelineno-16-11" name="__codelineno-16-11" href="#__codelineno-16-11"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--varfile<span class="w"> </span>prod.tfvars<span class="w"> </span>--varfile<span class="w"> </span>secrets.tfvars
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-18-1"><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a><span class="c1"># Generate PNG diagram</span>
+</span><span id="__span-18-2"><a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform
+</span><span id="__span-18-3"><a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a>
+</span><span id="__span-18-4"><a id="__codelineno-18-4" name="__codelineno-18-4" href="#__codelineno-18-4"></a><span class="c1"># Generate SVG diagram with custom name</span>
+</span><span id="__span-18-5"><a id="__codelineno-18-5" name="__codelineno-18-5" href="#__codelineno-18-5"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--format<span class="w"> </span>svg<span class="w"> </span>--outfile<span class="w"> </span>my-architecture
+</span><span id="__span-18-6"><a id="__codelineno-18-6" name="__codelineno-18-6" href="#__codelineno-18-6"></a>
+</span><span id="__span-18-7"><a id="__codelineno-18-7" name="__codelineno-18-7" href="#__codelineno-18-7"></a><span class="c1"># Use specific workspace</span>
+</span><span id="__span-18-8"><a id="__codelineno-18-8" name="__codelineno-18-8" href="#__codelineno-18-8"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--workspace<span class="w"> </span>production
+</span><span id="__span-18-9"><a id="__codelineno-18-9" name="__codelineno-18-9" href="#__codelineno-18-9"></a>
+</span><span id="__span-18-10"><a id="__codelineno-18-10" name="__codelineno-18-10" href="#__codelineno-18-10"></a><span class="c1"># Use variable files</span>
+</span><span id="__span-18-11"><a id="__codelineno-18-11" name="__codelineno-18-11" href="#__codelineno-18-11"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--varfile<span class="w"> </span>prod.tfvars<span class="w"> </span>--varfile<span class="w"> </span>secrets.tfvars
 </span></code></pre></div>
 <h3 id="remote-git-repositories">Remote Git Repositories<a class="headerlink" href="#remote-git-repositories" title="Permanent link">¶</a></h3>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-17-1"><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a><span class="c1"># Analyze entire repository</span>
-</span><span id="__span-17-2"><a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>https://github.com/user/terraform-repo.git
-</span><span id="__span-17-3"><a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a>
-</span><span id="__span-17-4"><a id="__codelineno-17-4" name="__codelineno-17-4" href="#__codelineno-17-4"></a><span class="c1"># Analyze specific subfolder</span>
-</span><span id="__span-17-5"><a id="__codelineno-17-5" name="__codelineno-17-5" href="#__codelineno-17-5"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>https://github.com/user/terraform-repo.git//aws/vpc
-</span><span id="__span-17-6"><a id="__codelineno-17-6" name="__codelineno-17-6" href="#__codelineno-17-6"></a>
-</span><span id="__span-17-7"><a id="__codelineno-17-7" name="__codelineno-17-7" href="#__codelineno-17-7"></a><span class="c1"># Analyze specific branch</span>
-</span><span id="__span-17-8"><a id="__codelineno-17-8" name="__codelineno-17-8" href="#__codelineno-17-8"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>https://github.com/user/terraform-repo.git?ref<span class="o">=</span>develop
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-19-1"><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a><span class="c1"># Analyze entire repository</span>
+</span><span id="__span-19-2"><a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>https://github.com/user/terraform-repo.git
+</span><span id="__span-19-3"><a id="__codelineno-19-3" name="__codelineno-19-3" href="#__codelineno-19-3"></a>
+</span><span id="__span-19-4"><a id="__codelineno-19-4" name="__codelineno-19-4" href="#__codelineno-19-4"></a><span class="c1"># Analyze specific subfolder</span>
+</span><span id="__span-19-5"><a id="__codelineno-19-5" name="__codelineno-19-5" href="#__codelineno-19-5"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>https://github.com/user/terraform-repo.git//aws/vpc
+</span><span id="__span-19-6"><a id="__codelineno-19-6" name="__codelineno-19-6" href="#__codelineno-19-6"></a>
+</span><span id="__span-19-7"><a id="__codelineno-19-7" name="__codelineno-19-7" href="#__codelineno-19-7"></a><span class="c1"># Analyze specific branch</span>
+</span><span id="__span-19-8"><a id="__codelineno-19-8" name="__codelineno-19-8" href="#__codelineno-19-8"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>https://github.com/user/terraform-repo.git?ref<span class="o">=</span>develop
 </span></code></pre></div>
 <h3 id="multiple-output-formats">Multiple Output Formats<a class="headerlink" href="#multiple-output-formats" title="Permanent link">¶</a></h3>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-18-1"><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a><span class="c1"># Generate all formats</span>
-</span><span id="__span-18-2"><a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--format<span class="w"> </span>png<span class="w"> </span>--outfile<span class="w"> </span>arch-png
-</span><span id="__span-18-3"><a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--format<span class="w"> </span>svg<span class="w"> </span>--outfile<span class="w"> </span>arch-svg
-</span><span id="__span-18-4"><a id="__codelineno-18-4" name="__codelineno-18-4" href="#__codelineno-18-4"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--format<span class="w"> </span>pdf<span class="w"> </span>--outfile<span class="w"> </span>arch-pdf
-</span><span id="__span-18-5"><a id="__codelineno-18-5" name="__codelineno-18-5" href="#__codelineno-18-5"></a>
-</span><span id="__span-18-6"><a id="__codelineno-18-6" name="__codelineno-18-6" href="#__codelineno-18-6"></a><span class="c1"># Batch processing</span>
-</span><span id="__span-18-7"><a id="__codelineno-18-7" name="__codelineno-18-7" href="#__codelineno-18-7"></a><span class="k">for</span><span class="w"> </span>format<span class="w"> </span><span class="k">in</span><span class="w"> </span>png<span class="w"> </span>svg<span class="w"> </span>pdf<span class="p">;</span><span class="w"> </span><span class="k">do</span>
-</span><span id="__span-18-8"><a id="__codelineno-18-8" name="__codelineno-18-8" href="#__codelineno-18-8"></a><span class="w">  </span>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--format<span class="w"> </span><span class="nv">$format</span><span class="w"> </span>--outfile<span class="w"> </span>arch-<span class="nv">$format</span>
-</span><span id="__span-18-9"><a id="__codelineno-18-9" name="__codelineno-18-9" href="#__codelineno-18-9"></a><span class="k">done</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-20-1"><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a><span class="c1"># Generate all formats</span>
+</span><span id="__span-20-2"><a id="__codelineno-20-2" name="__codelineno-20-2" href="#__codelineno-20-2"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--format<span class="w"> </span>png<span class="w"> </span>--outfile<span class="w"> </span>arch-png
+</span><span id="__span-20-3"><a id="__codelineno-20-3" name="__codelineno-20-3" href="#__codelineno-20-3"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--format<span class="w"> </span>svg<span class="w"> </span>--outfile<span class="w"> </span>arch-svg
+</span><span id="__span-20-4"><a id="__codelineno-20-4" name="__codelineno-20-4" href="#__codelineno-20-4"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--format<span class="w"> </span>pdf<span class="w"> </span>--outfile<span class="w"> </span>arch-pdf
+</span><span id="__span-20-5"><a id="__codelineno-20-5" name="__codelineno-20-5" href="#__codelineno-20-5"></a>
+</span><span id="__span-20-6"><a id="__codelineno-20-6" name="__codelineno-20-6" href="#__codelineno-20-6"></a><span class="c1"># Batch processing</span>
+</span><span id="__span-20-7"><a id="__codelineno-20-7" name="__codelineno-20-7" href="#__codelineno-20-7"></a><span class="k">for</span><span class="w"> </span>format<span class="w"> </span><span class="k">in</span><span class="w"> </span>png<span class="w"> </span>svg<span class="w"> </span>pdf<span class="p">;</span><span class="w"> </span><span class="k">do</span>
+</span><span id="__span-20-8"><a id="__codelineno-20-8" name="__codelineno-20-8" href="#__codelineno-20-8"></a><span class="w">  </span>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--format<span class="w"> </span><span class="nv">$format</span><span class="w"> </span>--outfile<span class="w"> </span>arch-<span class="nv">$format</span>
+</span><span id="__span-20-9"><a id="__codelineno-20-9" name="__codelineno-20-9" href="#__codelineno-20-9"></a><span class="k">done</span>
 </span></code></pre></div>
 <h3 id="working-with-annotations">Working with Annotations<a class="headerlink" href="#working-with-annotations" title="Permanent link">¶</a></h3>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-19-1"><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a><span class="c1"># Use annotations file</span>
-</span><span id="__span-19-2"><a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--annotate<span class="w"> </span>custom-annotations.yml
-</span><span id="__span-19-3"><a id="__codelineno-19-3" name="__codelineno-19-3" href="#__codelineno-19-3"></a>
-</span><span id="__span-19-4"><a id="__codelineno-19-4" name="__codelineno-19-4" href="#__codelineno-19-4"></a><span class="c1"># Annotations file will be auto-loaded if named terravision.yml in source directory</span>
-</span><span id="__span-19-5"><a id="__codelineno-19-5" name="__codelineno-19-5" href="#__codelineno-19-5"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-21-1"><a id="__codelineno-21-1" name="__codelineno-21-1" href="#__codelineno-21-1"></a><span class="c1"># Use annotations file</span>
+</span><span id="__span-21-2"><a id="__codelineno-21-2" name="__codelineno-21-2" href="#__codelineno-21-2"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--annotate<span class="w"> </span>custom-annotations.yml
+</span><span id="__span-21-3"><a id="__codelineno-21-3" name="__codelineno-21-3" href="#__codelineno-21-3"></a>
+</span><span id="__span-21-4"><a id="__codelineno-21-4" name="__codelineno-21-4" href="#__codelineno-21-4"></a><span class="c1"># Annotations file will be auto-loaded if named terravision.yml in source directory</span>
+</span><span id="__span-21-5"><a id="__codelineno-21-5" name="__codelineno-21-5" href="#__codelineno-21-5"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform
 </span></code></pre></div>
 <p>See <a href="../annotations/">annotations.md</a> for annotation file format.</p>
 <h3 id="export-and-reuse-graph-data">Export and Reuse Graph Data<a class="headerlink" href="#export-and-reuse-graph-data" title="Permanent link">¶</a></h3>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-20-1"><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a><span class="c1"># Export graph data</span>
-</span><span id="__span-20-2"><a id="__codelineno-20-2" name="__codelineno-20-2" href="#__codelineno-20-2"></a>terravision<span class="w"> </span>graphdata<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--outfile<span class="w"> </span>architecture.tvg.json
-</span><span id="__span-20-3"><a id="__codelineno-20-3" name="__codelineno-20-3" href="#__codelineno-20-3"></a>
-</span><span id="__span-20-4"><a id="__codelineno-20-4" name="__codelineno-20-4" href="#__codelineno-20-4"></a><span class="c1"># Generate diagram from exported data (faster)</span>
-</span><span id="__span-20-5"><a id="__codelineno-20-5" name="__codelineno-20-5" href="#__codelineno-20-5"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>architecture.tvg.json<span class="w"> </span>--format<span class="w"> </span>svg
-</span><span id="__span-20-6"><a id="__codelineno-20-6" name="__codelineno-20-6" href="#__codelineno-20-6"></a>
-</span><span id="__span-20-7"><a id="__codelineno-20-7" name="__codelineno-20-7" href="#__codelineno-20-7"></a><span class="c1"># Show only services used</span>
-</span><span id="__span-20-8"><a id="__codelineno-20-8" name="__codelineno-20-8" href="#__codelineno-20-8"></a>terravision<span class="w"> </span>graphdata<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--show_services
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-22-1"><a id="__codelineno-22-1" name="__codelineno-22-1" href="#__codelineno-22-1"></a><span class="c1"># Export graph data</span>
+</span><span id="__span-22-2"><a id="__codelineno-22-2" name="__codelineno-22-2" href="#__codelineno-22-2"></a>terravision<span class="w"> </span>graphdata<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--outfile<span class="w"> </span>architecture.tvg.json
+</span><span id="__span-22-3"><a id="__codelineno-22-3" name="__codelineno-22-3" href="#__codelineno-22-3"></a>
+</span><span id="__span-22-4"><a id="__codelineno-22-4" name="__codelineno-22-4" href="#__codelineno-22-4"></a><span class="c1"># Generate diagram from exported data (faster)</span>
+</span><span id="__span-22-5"><a id="__codelineno-22-5" name="__codelineno-22-5" href="#__codelineno-22-5"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>architecture.tvg.json<span class="w"> </span>--format<span class="w"> </span>svg
+</span><span id="__span-22-6"><a id="__codelineno-22-6" name="__codelineno-22-6" href="#__codelineno-22-6"></a>
+</span><span id="__span-22-7"><a id="__codelineno-22-7" name="__codelineno-22-7" href="#__codelineno-22-7"></a><span class="c1"># Show only services used</span>
+</span><span id="__span-22-8"><a id="__codelineno-22-8" name="__codelineno-22-8" href="#__codelineno-22-8"></a>terravision<span class="w"> </span>graphdata<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--show_services
 </span></code></pre></div>
 <h3 id="debug-mode">Debug Mode<a class="headerlink" href="#debug-mode" title="Permanent link">¶</a></h3>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-21-1"><a id="__codelineno-21-1" name="__codelineno-21-1" href="#__codelineno-21-1"></a><span class="c1"># Enable debug output</span>
-</span><span id="__span-21-2"><a id="__codelineno-21-2" name="__codelineno-21-2" href="#__codelineno-21-2"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--debug
-</span><span id="__span-21-3"><a id="__codelineno-21-3" name="__codelineno-21-3" href="#__codelineno-21-3"></a>
-</span><span id="__span-21-4"><a id="__codelineno-21-4" name="__codelineno-21-4" href="#__codelineno-21-4"></a><span class="c1"># This creates tfdata.json which can be reused</span>
-</span><span id="__span-21-5"><a id="__codelineno-21-5" name="__codelineno-21-5" href="#__codelineno-21-5"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>tfdata.json<span class="w"> </span>--format<span class="w"> </span>svg
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-23-1"><a id="__codelineno-23-1" name="__codelineno-23-1" href="#__codelineno-23-1"></a><span class="c1"># Enable debug output</span>
+</span><span id="__span-23-2"><a id="__codelineno-23-2" name="__codelineno-23-2" href="#__codelineno-23-2"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--debug
+</span><span id="__span-23-3"><a id="__codelineno-23-3" name="__codelineno-23-3" href="#__codelineno-23-3"></a>
+</span><span id="__span-23-4"><a id="__codelineno-23-4" name="__codelineno-23-4" href="#__codelineno-23-4"></a><span class="c1"># This creates tfdata.json which can be reused</span>
+</span><span id="__span-23-5"><a id="__codelineno-23-5" name="__codelineno-23-5" href="#__codelineno-23-5"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>tfdata.json<span class="w"> </span>--format<span class="w"> </span>svg
 </span></code></pre></div>
 <h3 id="run-limits">Run Limits<a class="headerlink" href="#run-limits" title="Permanent link">¶</a></h3>
 <p>A run that has gone wrong stops with an error instead of working for hours. Two environment variables set the limits:</p>
@@ -3576,23 +3659,24 @@ in an HTML page.</p>
 <li>You want to generate diagrams from archived plan files</li>
 </ul>
 <p><strong>Step 1: Generate plan and graph files</strong> (in your Terraform environment):</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-22-1"><a id="__codelineno-22-1" name="__codelineno-22-1" href="#__codelineno-22-1"></a><span class="nb">cd</span><span class="w"> </span>/path/to/terraform
-</span><span id="__span-22-2"><a id="__codelineno-22-2" name="__codelineno-22-2" href="#__codelineno-22-2"></a>terraform<span class="w"> </span>init
-</span><span id="__span-22-3"><a id="__codelineno-22-3" name="__codelineno-22-3" href="#__codelineno-22-3"></a>terraform<span class="w"> </span>plan<span class="w"> </span>-out<span class="o">=</span>tfplan.bin
-</span><span id="__span-22-4"><a id="__codelineno-22-4" name="__codelineno-22-4" href="#__codelineno-22-4"></a>terraform<span class="w"> </span>show<span class="w"> </span>-json<span class="w"> </span>tfplan.bin<span class="w"> </span>&gt;<span class="w"> </span>plan.json
-</span><span id="__span-22-5"><a id="__codelineno-22-5" name="__codelineno-22-5" href="#__codelineno-22-5"></a>terraform<span class="w"> </span>graph<span class="w"> </span>&gt;<span class="w"> </span>graph.dot
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-24-1"><a id="__codelineno-24-1" name="__codelineno-24-1" href="#__codelineno-24-1"></a><span class="nb">cd</span><span class="w"> </span>/path/to/terraform
+</span><span id="__span-24-2"><a id="__codelineno-24-2" name="__codelineno-24-2" href="#__codelineno-24-2"></a>terraform<span class="w"> </span>init
+</span><span id="__span-24-3"><a id="__codelineno-24-3" name="__codelineno-24-3" href="#__codelineno-24-3"></a>terraform<span class="w"> </span>plan<span class="w"> </span>-out<span class="o">=</span>tfplan.bin
+</span><span id="__span-24-4"><a id="__codelineno-24-4" name="__codelineno-24-4" href="#__codelineno-24-4"></a>terraform<span class="w"> </span>show<span class="w"> </span>-json<span class="w"> </span>tfplan.bin<span class="w"> </span>&gt;<span class="w"> </span>plan.json
+</span><span id="__span-24-5"><a id="__codelineno-24-5" name="__codelineno-24-5" href="#__codelineno-24-5"></a>terraform<span class="w"> </span>graph<span class="w"> </span>&gt;<span class="w"> </span>graph.dot
 </span></code></pre></div>
 <p><strong>Step 2: Generate diagrams</strong> (no Terraform or cloud credentials needed):</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-23-1"><a id="__codelineno-23-1" name="__codelineno-23-1" href="#__codelineno-23-1"></a><span class="c1"># Draw diagram from pre-generated files</span>
-</span><span id="__span-23-2"><a id="__codelineno-23-2" name="__codelineno-23-2" href="#__codelineno-23-2"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--planfile<span class="w"> </span>plan.json<span class="w"> </span>--graphfile<span class="w"> </span>graph.dot<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform
-</span><span id="__span-23-3"><a id="__codelineno-23-3" name="__codelineno-23-3" href="#__codelineno-23-3"></a>
-</span><span id="__span-23-4"><a id="__codelineno-23-4" name="__codelineno-23-4" href="#__codelineno-23-4"></a><span class="c1"># Export graph data from pre-generated files</span>
-</span><span id="__span-23-5"><a id="__codelineno-23-5" name="__codelineno-23-5" href="#__codelineno-23-5"></a>terravision<span class="w"> </span>graphdata<span class="w"> </span>--planfile<span class="w"> </span>plan.json<span class="w"> </span>--graphfile<span class="w"> </span>graph.dot<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--outfile<span class="w"> </span>resources.json
-</span><span id="__span-23-6"><a id="__codelineno-23-6" name="__codelineno-23-6" href="#__codelineno-23-6"></a>
-</span><span id="__span-23-7"><a id="__codelineno-23-7" name="__codelineno-23-7" href="#__codelineno-23-7"></a><span class="c1"># Combine with other options</span>
-</span><span id="__span-23-8"><a id="__codelineno-23-8" name="__codelineno-23-8" href="#__codelineno-23-8"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--planfile<span class="w"> </span>plan.json<span class="w"> </span>--graphfile<span class="w"> </span>graph.dot<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-23-9"><a id="__codelineno-23-9" name="__codelineno-23-9" href="#__codelineno-23-9"></a><span class="w">  </span>--format<span class="w"> </span>svg<span class="w"> </span>--outfile<span class="w"> </span>my-architecture<span class="w"> </span>--annotate<span class="w"> </span>custom.yml
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-25-1"><a id="__codelineno-25-1" name="__codelineno-25-1" href="#__codelineno-25-1"></a><span class="c1"># Draw diagram from pre-generated files</span>
+</span><span id="__span-25-2"><a id="__codelineno-25-2" name="__codelineno-25-2" href="#__codelineno-25-2"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--planfile<span class="w"> </span>plan.json<span class="w"> </span>--graphfile<span class="w"> </span>graph.dot<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform
+</span><span id="__span-25-3"><a id="__codelineno-25-3" name="__codelineno-25-3" href="#__codelineno-25-3"></a>
+</span><span id="__span-25-4"><a id="__codelineno-25-4" name="__codelineno-25-4" href="#__codelineno-25-4"></a><span class="c1"># Export graph data from pre-generated files</span>
+</span><span id="__span-25-5"><a id="__codelineno-25-5" name="__codelineno-25-5" href="#__codelineno-25-5"></a>terravision<span class="w"> </span>graphdata<span class="w"> </span>--planfile<span class="w"> </span>plan.json<span class="w"> </span>--graphfile<span class="w"> </span>graph.dot<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--outfile<span class="w"> </span>resources.json
+</span><span id="__span-25-6"><a id="__codelineno-25-6" name="__codelineno-25-6" href="#__codelineno-25-6"></a>
+</span><span id="__span-25-7"><a id="__codelineno-25-7" name="__codelineno-25-7" href="#__codelineno-25-7"></a><span class="c1"># Combine with other options</span>
+</span><span id="__span-25-8"><a id="__codelineno-25-8" name="__codelineno-25-8" href="#__codelineno-25-8"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--planfile<span class="w"> </span>plan.json<span class="w"> </span>--graphfile<span class="w"> </span>graph.dot<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-25-9"><a id="__codelineno-25-9" name="__codelineno-25-9" href="#__codelineno-25-9"></a><span class="w">  </span>--format<span class="w"> </span>svg<span class="w"> </span>--outfile<span class="w"> </span>my-architecture<span class="w"> </span>--annotate<span class="w"> </span>custom.yml
 </span></code></pre></div>
+<p><strong>Modules from your own <code>terraform init</code>.</strong> To read module code, TerraVision uses the modules Terraform downloaded: those of its own <code>terraform init</code> run, or, with <code>--planfile</code>, those in the source folder's <code>.terraform/modules</code> from your <code>terraform init</code>. Modules from private registries and Git hosts, fetched with your <code>.terraformrc</code> or Git credentials, are therefore read without TerraVision needing access to them. Only a module neither has is downloaded again, into <code>~/.terravision</code>.</p>
 <p><strong>Requirements</strong>:
 - <code>--planfile</code> must be a JSON file from <code>terraform show -json</code> (not a binary <code>.tfplan</code> file)
 - <code>--graphfile</code> must be a DOT file from <code>terraform graph</code>
@@ -3607,20 +3691,20 @@ in an HTML page.</p>
 <h2 id="diagram-sizing">Diagram Sizing<a class="headerlink" href="#diagram-sizing" title="Permanent link">¶</a></h2>
 <p>Control label font size and icon size across all output formats (PNG, SVG, PDF, draw.io, and HTML visualiser).</p>
 <h3 id="cli-flags">CLI Flags<a class="headerlink" href="#cli-flags" title="Permanent link">¶</a></h3>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-24-1"><a id="__codelineno-24-1" name="__codelineno-24-1" href="#__codelineno-24-1"></a><span class="c1"># Larger labels (default is 28pt)</span>
-</span><span id="__span-24-2"><a id="__codelineno-24-2" name="__codelineno-24-2" href="#__codelineno-24-2"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./infra<span class="w"> </span>--fontsize<span class="w"> </span><span class="m">50</span>
-</span><span id="__span-24-3"><a id="__codelineno-24-3" name="__codelineno-24-3" href="#__codelineno-24-3"></a>
-</span><span id="__span-24-4"><a id="__codelineno-24-4" name="__codelineno-24-4" href="#__codelineno-24-4"></a><span class="c1"># Larger icons (default is 128px)</span>
-</span><span id="__span-24-5"><a id="__codelineno-24-5" name="__codelineno-24-5" href="#__codelineno-24-5"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./infra<span class="w"> </span>--iconsize<span class="w"> </span><span class="m">200</span>
-</span><span id="__span-24-6"><a id="__codelineno-24-6" name="__codelineno-24-6" href="#__codelineno-24-6"></a>
-</span><span id="__span-24-7"><a id="__codelineno-24-7" name="__codelineno-24-7" href="#__codelineno-24-7"></a><span class="c1"># Both together</span>
-</span><span id="__span-24-8"><a id="__codelineno-24-8" name="__codelineno-24-8" href="#__codelineno-24-8"></a>terravision<span class="w"> </span>visualise<span class="w"> </span>--source<span class="w"> </span>./infra<span class="w"> </span>--fontsize<span class="w"> </span><span class="m">40</span><span class="w"> </span>--iconsize<span class="w"> </span><span class="m">180</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-26-1"><a id="__codelineno-26-1" name="__codelineno-26-1" href="#__codelineno-26-1"></a><span class="c1"># Larger labels (default is 28pt)</span>
+</span><span id="__span-26-2"><a id="__codelineno-26-2" name="__codelineno-26-2" href="#__codelineno-26-2"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./infra<span class="w"> </span>--fontsize<span class="w"> </span><span class="m">50</span>
+</span><span id="__span-26-3"><a id="__codelineno-26-3" name="__codelineno-26-3" href="#__codelineno-26-3"></a>
+</span><span id="__span-26-4"><a id="__codelineno-26-4" name="__codelineno-26-4" href="#__codelineno-26-4"></a><span class="c1"># Larger icons (default is 128px)</span>
+</span><span id="__span-26-5"><a id="__codelineno-26-5" name="__codelineno-26-5" href="#__codelineno-26-5"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./infra<span class="w"> </span>--iconsize<span class="w"> </span><span class="m">200</span>
+</span><span id="__span-26-6"><a id="__codelineno-26-6" name="__codelineno-26-6" href="#__codelineno-26-6"></a>
+</span><span id="__span-26-7"><a id="__codelineno-26-7" name="__codelineno-26-7" href="#__codelineno-26-7"></a><span class="c1"># Both together</span>
+</span><span id="__span-26-8"><a id="__codelineno-26-8" name="__codelineno-26-8" href="#__codelineno-26-8"></a>terravision<span class="w"> </span>visualise<span class="w"> </span>--source<span class="w"> </span>./infra<span class="w"> </span>--fontsize<span class="w"> </span><span class="m">40</span><span class="w"> </span>--iconsize<span class="w"> </span><span class="m">180</span>
 </span></code></pre></div>
 <h3 id="yaml-annotation-fallback">YAML Annotation Fallback<a class="headerlink" href="#yaml-annotation-fallback" title="Permanent link">¶</a></h3>
 <p>If you prefer not to pass CLI flags every time, set defaults in your <code>terravision.yml</code>:</p>
-<div class="language-yaml highlight"><pre><span></span><code><span id="__span-25-1"><a id="__codelineno-25-1" name="__codelineno-25-1" href="#__codelineno-25-1"></a><span class="nt">format</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.3</span>
-</span><span id="__span-25-2"><a id="__codelineno-25-2" name="__codelineno-25-2" href="#__codelineno-25-2"></a><span class="nt">fontsize</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">40</span>
-</span><span id="__span-25-3"><a id="__codelineno-25-3" name="__codelineno-25-3" href="#__codelineno-25-3"></a><span class="nt">iconsize</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">180</span>
+<div class="language-yaml highlight"><pre><span></span><code><span id="__span-27-1"><a id="__codelineno-27-1" name="__codelineno-27-1" href="#__codelineno-27-1"></a><span class="nt">format</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.3</span>
+</span><span id="__span-27-2"><a id="__codelineno-27-2" name="__codelineno-27-2" href="#__codelineno-27-2"></a><span class="nt">fontsize</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">40</span>
+</span><span id="__span-27-3"><a id="__codelineno-27-3" name="__codelineno-27-3" href="#__codelineno-27-3"></a><span class="nt">iconsize</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">180</span>
 </span></code></pre></div>
 <p><strong>Precedence:</strong> CLI flag &gt; YAML annotation &gt; built-in default. A <code>--fontsize</code> flag always overrides the YAML value.</p>
 <h3 id="how-scaling-works">How Scaling Works<a class="headerlink" href="#how-scaling-works" title="Permanent link">¶</a></h3>
@@ -3636,31 +3720,103 @@ in an HTML page.</p>
 <h3 id="opentofu">OpenTofu<a class="headerlink" href="#opentofu" title="Permanent link">¶</a></h3>
 <p>TerraVision works with <a href="https://opentofu.org">OpenTofu</a> as a drop-in alternative to Terraform — both share an identical CLI for the commands TerraVision relies on (<code>init</code>, <code>workspace</code>, <code>plan</code>, <code>show -json</code>, <code>graph</code>).</p>
 <p>By default (<code>--engine auto</code>) TerraVision uses the <code>terraform</code> binary if it is on your <code>PATH</code>, falling back to <code>tofu</code> (OpenTofu) otherwise. Force a specific engine with <code>--engine</code>:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-26-1"><a id="__codelineno-26-1" name="__codelineno-26-1" href="#__codelineno-26-1"></a><span class="c1"># Force OpenTofu</span>
-</span><span id="__span-26-2"><a id="__codelineno-26-2" name="__codelineno-26-2" href="#__codelineno-26-2"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--engine<span class="w"> </span>tofu
-</span><span id="__span-26-3"><a id="__codelineno-26-3" name="__codelineno-26-3" href="#__codelineno-26-3"></a>
-</span><span id="__span-26-4"><a id="__codelineno-26-4" name="__codelineno-26-4" href="#__codelineno-26-4"></a><span class="c1"># Force Terraform (skip autodetection)</span>
-</span><span id="__span-26-5"><a id="__codelineno-26-5" name="__codelineno-26-5" href="#__codelineno-26-5"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--engine<span class="w"> </span>terraform
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-28-1"><a id="__codelineno-28-1" name="__codelineno-28-1" href="#__codelineno-28-1"></a><span class="c1"># Force OpenTofu</span>
+</span><span id="__span-28-2"><a id="__codelineno-28-2" name="__codelineno-28-2" href="#__codelineno-28-2"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--engine<span class="w"> </span>tofu
+</span><span id="__span-28-3"><a id="__codelineno-28-3" name="__codelineno-28-3" href="#__codelineno-28-3"></a>
+</span><span id="__span-28-4"><a id="__codelineno-28-4" name="__codelineno-28-4" href="#__codelineno-28-4"></a><span class="c1"># Force Terraform (skip autodetection)</span>
+</span><span id="__span-28-5"><a id="__codelineno-28-5" name="__codelineno-28-5" href="#__codelineno-28-5"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--engine<span class="w"> </span>terraform
 </span></code></pre></div>
 <p>The <code>--engine</code> flag is available on <code>draw</code>, <code>visualise</code>, and <code>graphdata</code>. OpenTofu, like Terraform, must be a <code>v1.x</code> release.</p>
 <p>You can also set the engine via the <code>TERRAVISION_ENGINE</code> environment variable (the <code>--engine</code> flag takes precedence when both are given). This is handy in CI or on OpenTofu-only hosts where no <code>terraform</code> binary is installed:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-27-1"><a id="__codelineno-27-1" name="__codelineno-27-1" href="#__codelineno-27-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">TERRAVISION_ENGINE</span><span class="o">=</span>tofu
-</span><span id="__span-27-2"><a id="__codelineno-27-2" name="__codelineno-27-2" href="#__codelineno-27-2"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-29-1"><a id="__codelineno-29-1" name="__codelineno-29-1" href="#__codelineno-29-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">TERRAVISION_ENGINE</span><span class="o">=</span>tofu
+</span><span id="__span-29-2"><a id="__codelineno-29-2" name="__codelineno-29-2" href="#__codelineno-29-2"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform
 </span></code></pre></div>
 <blockquote>
 <p><strong>Terragrunt note:</strong> when your source is a Terragrunt project, TerraVision tells Terragrunt to use the same binary it does, so <code>--engine</code> covers Terragrunt too. Without this, Terragrunt would use OpenTofu whenever it is on your <code>PATH</code> while TerraVision used Terraform, and reading the plan would fail with "plan files cannot be transferred between different Terraform versions". If you have already set <code>TG_TF_PATH</code> (or <code>TERRAGRUNT_TFPATH</code>), TerraVision leaves it alone, so pass a matching <code>--engine</code>.</p>
 </blockquote>
 <h3 id="multiple-environments">Multiple Environments<a class="headerlink" href="#multiple-environments" title="Permanent link">¶</a></h3>
 <p>The diagram comes from the code and a variables file, not from a live account, so an environment does not need to exist to be drawn, and you need no access to the account it deploys to. See <a href="../draw-any-environment/">Draw prod without prod access</a>.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-28-1"><a id="__codelineno-28-1" name="__codelineno-28-1" href="#__codelineno-28-1"></a><span class="c1"># Generate diagrams for different environments</span>
-</span><span id="__span-28-2"><a id="__codelineno-28-2" name="__codelineno-28-2" href="#__codelineno-28-2"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--varfile<span class="w"> </span>dev.tfvars<span class="w"> </span>--outfile<span class="w"> </span>arch-dev
-</span><span id="__span-28-3"><a id="__codelineno-28-3" name="__codelineno-28-3" href="#__codelineno-28-3"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--varfile<span class="w"> </span>staging.tfvars<span class="w"> </span>--outfile<span class="w"> </span>arch-staging
-</span><span id="__span-28-4"><a id="__codelineno-28-4" name="__codelineno-28-4" href="#__codelineno-28-4"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--varfile<span class="w"> </span>prod.tfvars<span class="w"> </span>--outfile<span class="w"> </span>arch-prod
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-30-1"><a id="__codelineno-30-1" name="__codelineno-30-1" href="#__codelineno-30-1"></a><span class="c1"># Generate diagrams for different environments</span>
+</span><span id="__span-30-2"><a id="__codelineno-30-2" name="__codelineno-30-2" href="#__codelineno-30-2"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--varfile<span class="w"> </span>dev.tfvars<span class="w"> </span>--outfile<span class="w"> </span>arch-dev
+</span><span id="__span-30-3"><a id="__codelineno-30-3" name="__codelineno-30-3" href="#__codelineno-30-3"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--varfile<span class="w"> </span>staging.tfvars<span class="w"> </span>--outfile<span class="w"> </span>arch-staging
+</span><span id="__span-30-4"><a id="__codelineno-30-4" name="__codelineno-30-4" href="#__codelineno-30-4"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--varfile<span class="w"> </span>prod.tfvars<span class="w"> </span>--outfile<span class="w"> </span>arch-prod
 </span></code></pre></div>
 <h3 id="simplified-diagrams">Simplified Diagrams<a class="headerlink" href="#simplified-diagrams" title="Permanent link">¶</a></h3>
 <p>For large infrastructures, generate high-level overview:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-29-1"><a id="__codelineno-29-1" name="__codelineno-29-1" href="#__codelineno-29-1"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--simplified<span class="w"> </span>--outfile<span class="w"> </span>overview
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-31-1"><a id="__codelineno-31-1" name="__codelineno-31-1" href="#__codelineno-31-1"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--simplified<span class="w"> </span>--outfile<span class="w"> </span>overview
 </span></code></pre></div>
+<p>The overview leaves out networks, subnets, security groups, IAM detail and configuration parts (Lambda layers, AgentCore gateway targets, endpoints and policies), bridging arrows through them. IAM is still shown, as counted icons in an IAM box ("IAM roles ×20" pointing at "IAM policies ×24" and at the resources that use a role), and several shared services of one type (ECR repositories, parameters) become one counted icon. Compute in a network with an internet gateway and no NAT gateway gets an arrow to the internet gateway, since the network's box that showed the route is gone. When a full diagram draws more than 60 resources, TerraVision suggests <code>--simplified</code> after drawing it.</p>
+<p>The full diagram always draws every resource, however many there are of one type. It keeps them readable with boxes instead: IAM roles in one box and IAM policies in another, three or more Lambdas, DynamoDB tables or alarms in a box of their own, and any other type with 10 or more resources (EC2 instances, Fargate tasks, queues...) in its own box too. Three or more arrows between a box's members and one other box or resource are drawn as one thick line between them. Resources inside a network box (a subnet or VPC) stay there, since that shows where they run. Which resource uses which stays in the interactive HTML details.</p>
+<h3 id="amazon-bedrock-agentcore">Amazon Bedrock AgentCore<a class="headerlink" href="#amazon-bedrock-agentcore" title="Permanent link">¶</a></h3>
+<p>AgentCore parts in Terraform (<code>aws_bedrockagentcore_*</code>) are drawn as one agent system in a "Bedrock AgentCore" box: the runtime points at the gateway, memory, code interpreter, browser and data it uses, and the gateway points at each target and on to the Lambda tool it calls. Every part is drawn in the full diagram; simplified mode leaves out configuration parts (a runtime's endpoint, a memory's strategy, gateway targets and rules, the token vault's key setting).</p>
+<p>Runtime, Memory, Gateway, Identity (credential providers) and Observability (evaluators) each have their own icon. AWS's icon pack has a single AgentCore icon, so these are unofficial icons from <a href="https://github.com/mauliksoni/aws-agentcore-icons">aws-agentcore-icons</a>, to be replaced by official ones when AWS publishes them. Other AgentCore parts use the official AgentCore icon.</p>
+<p>Many projects deploy the agent itself (runtimes, gateway, memory) with the AgentCore CLI and keep everything else in Terraform. TerraVision then reads the CLI's <code>agentcore/agentcore.json</code> (or <code>agentcore.json</code>), found in the source folder or a folder above it up to the repository root, and adds its runtimes, memories, gateways, gateway targets, credential providers, policy engines, evaluators, knowledge bases, harnesses, configuration bundles and MCP runtime tools, linked to the Terraform resources they use:</p>
+<table>
+<thead>
+<tr>
+<th>Link</th>
+<th>Found from</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Runtime → role</td>
+<td><code>executionRoleArn</code></td>
+</tr>
+<tr>
+<td>Runtime → table, topic, queue, bucket or function</td>
+<td>an environment variable holding its name or ARN</td>
+</tr>
+<tr>
+<td>Runtime → gateway, memory, other runtime</td>
+<td>a gateway URL or memory ID in an environment variable, or the runtime's <code>connections</code></td>
+</tr>
+<tr>
+<td>Runtime → built-in browser or code interpreter</td>
+<td><code>connections</code> without an ARN, or <code>aws.browser.v1</code> / <code>aws.codeinterpreter.v1</code> in an environment variable</td>
+</tr>
+<tr>
+<td>Runtime → model</td>
+<td><code>modelProvider</code> ("Amazon Bedrock", or an outside provider's API), with the model ID when an environment variable holds a Bedrock model ID</td>
+</tr>
+<tr>
+<td>AgentCore Identity → Cognito user pool</td>
+<td>a Cognito JWT authorizer, when the plan has one user pool</td>
+</tr>
+<tr>
+<td>Gateway → target → Lambda tool</td>
+<td>the target's <code>lambdaArn</code>; a <code>lambda</code> target's function, which the CLI deploys, is added</td>
+</tr>
+<tr>
+<td>Gateway target → built-in tool</td>
+<td>a <code>connector</code> target: "Web Search (built-in)", "Knowledge Bases (built-in)"</td>
+</tr>
+<tr>
+<td>Gateway target → outside server</td>
+<td>an <code>mcpServer</code> or <code>passthrough</code> endpoint, or an OpenAPI schema's server, drawn outside AWS by host name</td>
+</tr>
+<tr>
+<td>Gateway target → credential provider</td>
+<td>the target's <code>outboundAuth</code></td>
+</tr>
+<tr>
+<td>Memory, policy engine, configuration bundle → KMS key</td>
+<td><code>encryptionKeyArn</code> / <code>kmsKeyArn</code></td>
+</tr>
+<tr>
+<td>Knowledge base → bucket, gateway</td>
+<td>an S3 data source's bucket, and its <code>gateway</code></td>
+</tr>
+<tr>
+<td>Evaluator → model, online evaluation → runtime</td>
+<td><code>llmAsAJudge</code> model, and the configuration's <code>agent</code> and <code>evaluators</code></td>
+</tr>
+</tbody>
+</table>
+<p>Every diagram with an AgentCore runtime or gateway also shows AgentCore Identity, linked to each of them: AWS gives every runtime and gateway a workload identity there, and AgentCore Identity checks callers' tokens when a runtime or gateway uses a JWT authorizer, so it is then linked to the user pool too. It is the plan's <code>aws_bedrockagentcore_workload_identity</code> when there is one, otherwise an implied node, the way TerraVision adds the IAM and CloudWatch nodes (<code>AWS_AUTO_ANNOTATIONS</code>). The token vault's key setting (<code>aws_bedrockagentcore_token_vault_cmk</code>) is linked from AgentCore Identity and to the KMS key.</p>
+<p>TerraVision also draws the people and places outside AWS that the infrastructure implies, so a diagram shows where requests come from without annotations: users signing in to a Cognito user pool or calling a Lambda function URL, and a workstation or server outside AWS for an IAM Roles Anywhere trust anchor (it trusts certificates held outside AWS). Like the users drawn for CloudFront and Route 53, they connect straight to the entry point; the Internet icon stands for the internet gateway connection. Name who they really are with a <code>terravision.yml</code> label, or let <code>--ai-annotate</code> suggest it.</p>
+<p>Gateways and runtimes that speak MCP or A2A say so in their label ("AgentCore Gateway Tools (MCP)"), whether they come from <code>agentcore.json</code> or Terraform, and a Terraform gateway target with an <code>mcp_server</code> endpoint gets its outside server too. Tools that exist only in code (a Lambda's functions, the tool list in a schema file) are not drawn; their names are in the target's details in the interactive HTML, with the runtime's model provider, protocol, network mode and session timeouts.</p>
+<p>Environment variable values are only matched against the plan, never copied into the diagram. The exceptions are AWS's own identifiers: Bedrock model IDs and the built-in tool IDs. An outside endpoint is shown by its host name only, and AWS-hosted endpoints (a Lambda function URL) are not drawn as outside servers. Set <code>TV_AGENTCORE</code> to a path to use another file, or to <code>off</code> to leave the agent layer out.</p>
 <h3 id="ai-powered-annotations">AI-Powered Annotations<a class="headerlink" href="#ai-powered-annotations" title="Permanent link">¶</a></h3>
 <p>When you pass <code>--ai-annotate &lt;backend&gt;</code>, TerraVision uses an LLM to generate a <code>terravision.ai.yml</code> annotation file containing AI-suggested edge labels, titles, external actors, and flow sequences. The deterministic graph is never modified by the AI — all suggestions are written to the annotation file and merged with any existing <code>terravision.yml</code> at render time.</p>
 <p>This replaces the old <code>refine_with_llm</code> behaviour, which modified the graph directly. The new approach is safer (the graph is byte-identical with or without <code>--ai-annotate</code>) and auditable (you can inspect <code>terravision.ai.yml</code> to see exactly what the AI suggested).</p>
@@ -3696,14 +3852,14 @@ in an HTML page.</p>
 </tr>
 </tbody>
 </table>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-30-1"><a id="__codelineno-30-1" name="__codelineno-30-1" href="#__codelineno-30-1"></a><span class="c1"># Local Ollama</span>
-</span><span id="__span-30-2"><a id="__codelineno-30-2" name="__codelineno-30-2" href="#__codelineno-30-2"></a>poetry<span class="w"> </span>run<span class="w"> </span>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--ai-annotate<span class="w"> </span>ollama
-</span><span id="__span-30-3"><a id="__codelineno-30-3" name="__codelineno-30-3" href="#__codelineno-30-3"></a>
-</span><span id="__span-30-4"><a id="__codelineno-30-4" name="__codelineno-30-4" href="#__codelineno-30-4"></a><span class="c1"># AWS Bedrock (uses your default AWS credentials)</span>
-</span><span id="__span-30-5"><a id="__codelineno-30-5" name="__codelineno-30-5" href="#__codelineno-30-5"></a>poetry<span class="w"> </span>run<span class="w"> </span>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--ai-annotate<span class="w"> </span>bedrock
-</span><span id="__span-30-6"><a id="__codelineno-30-6" name="__codelineno-30-6" href="#__codelineno-30-6"></a>
-</span><span id="__span-30-7"><a id="__codelineno-30-7" name="__codelineno-30-7" href="#__codelineno-30-7"></a><span class="c1"># Generic OpenAI-compatible endpoint</span>
-</span><span id="__span-30-8"><a id="__codelineno-30-8" name="__codelineno-30-8" href="#__codelineno-30-8"></a>poetry<span class="w"> </span>run<span class="w"> </span>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--ai-annotate<span class="w"> </span>restapi
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-32-1"><a id="__codelineno-32-1" name="__codelineno-32-1" href="#__codelineno-32-1"></a><span class="c1"># Local Ollama</span>
+</span><span id="__span-32-2"><a id="__codelineno-32-2" name="__codelineno-32-2" href="#__codelineno-32-2"></a>poetry<span class="w"> </span>run<span class="w"> </span>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--ai-annotate<span class="w"> </span>ollama
+</span><span id="__span-32-3"><a id="__codelineno-32-3" name="__codelineno-32-3" href="#__codelineno-32-3"></a>
+</span><span id="__span-32-4"><a id="__codelineno-32-4" name="__codelineno-32-4" href="#__codelineno-32-4"></a><span class="c1"># AWS Bedrock (uses your default AWS credentials)</span>
+</span><span id="__span-32-5"><a id="__codelineno-32-5" name="__codelineno-32-5" href="#__codelineno-32-5"></a>poetry<span class="w"> </span>run<span class="w"> </span>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--ai-annotate<span class="w"> </span>bedrock
+</span><span id="__span-32-6"><a id="__codelineno-32-6" name="__codelineno-32-6" href="#__codelineno-32-6"></a>
+</span><span id="__span-32-7"><a id="__codelineno-32-7" name="__codelineno-32-7" href="#__codelineno-32-7"></a><span class="c1"># Generic OpenAI-compatible endpoint</span>
+</span><span id="__span-32-8"><a id="__codelineno-32-8" name="__codelineno-32-8" href="#__codelineno-32-8"></a>poetry<span class="w"> </span>run<span class="w"> </span>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--ai-annotate<span class="w"> </span>restapi
 </span></code></pre></div>
 <h4 id="configuration">Configuration<a class="headerlink" href="#configuration" title="Permanent link">¶</a></h4>
 <p>Backend behaviour is controlled by environment variables. Defaults are sensible for the common case so most users won't need to set anything.</p>
@@ -3729,10 +3885,10 @@ in an HTML page.</p>
 </tr>
 </tbody>
 </table>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-31-1"><a id="__codelineno-31-1" name="__codelineno-31-1" href="#__codelineno-31-1"></a><span class="c1"># Override the model and region</span>
-</span><span id="__span-31-2"><a id="__codelineno-31-2" name="__codelineno-31-2" href="#__codelineno-31-2"></a><span class="nb">export</span><span class="w"> </span><span class="nv">TV_BEDROCK_REGION</span><span class="o">=</span>eu-west-1
-</span><span id="__span-31-3"><a id="__codelineno-31-3" name="__codelineno-31-3" href="#__codelineno-31-3"></a><span class="nb">export</span><span class="w"> </span><span class="nv">TV_BEDROCK_MODEL_ID</span><span class="o">=</span>us.anthropic.claude-sonnet-4-5-20250929-v1:0
-</span><span id="__span-31-4"><a id="__codelineno-31-4" name="__codelineno-31-4" href="#__codelineno-31-4"></a>poetry<span class="w"> </span>run<span class="w"> </span>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./infra<span class="w"> </span>--ai-annotate<span class="w"> </span>bedrock
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-33-1"><a id="__codelineno-33-1" name="__codelineno-33-1" href="#__codelineno-33-1"></a><span class="c1"># Override the model and region</span>
+</span><span id="__span-33-2"><a id="__codelineno-33-2" name="__codelineno-33-2" href="#__codelineno-33-2"></a><span class="nb">export</span><span class="w"> </span><span class="nv">TV_BEDROCK_REGION</span><span class="o">=</span>eu-west-1
+</span><span id="__span-33-3"><a id="__codelineno-33-3" name="__codelineno-33-3" href="#__codelineno-33-3"></a><span class="nb">export</span><span class="w"> </span><span class="nv">TV_BEDROCK_MODEL_ID</span><span class="o">=</span>us.anthropic.claude-sonnet-4-5-20250929-v1:0
+</span><span id="__span-33-4"><a id="__codelineno-33-4" name="__codelineno-33-4" href="#__codelineno-33-4"></a>poetry<span class="w"> </span>run<span class="w"> </span>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./infra<span class="w"> </span>--ai-annotate<span class="w"> </span>bedrock
 </span></code></pre></div>
 <p><strong><code>restapi</code></strong> — POSTs an OpenAI-compatible chat-completions request and parses the streamed SSE response. All three variables are required; preflight will fail fast if any is missing.</p>
 <table>
@@ -3762,22 +3918,22 @@ in an HTML page.</p>
 </tbody>
 </table>
 <p>Examples for common setups:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-32-1"><a id="__codelineno-32-1" name="__codelineno-32-1" href="#__codelineno-32-1"></a><span class="c1"># OpenAI direct</span>
-</span><span id="__span-32-2"><a id="__codelineno-32-2" name="__codelineno-32-2" href="#__codelineno-32-2"></a><span class="nb">export</span><span class="w"> </span><span class="nv">TV_RESTAPI_URL</span><span class="o">=</span>https://api.openai.com/v1/chat/completions
-</span><span id="__span-32-3"><a id="__codelineno-32-3" name="__codelineno-32-3" href="#__codelineno-32-3"></a><span class="nb">export</span><span class="w"> </span><span class="nv">TV_RESTAPI_KEY</span><span class="o">=</span>sk-...
-</span><span id="__span-32-4"><a id="__codelineno-32-4" name="__codelineno-32-4" href="#__codelineno-32-4"></a><span class="nb">export</span><span class="w"> </span><span class="nv">TV_RESTAPI_MODEL</span><span class="o">=</span>gpt-4o-mini
-</span><span id="__span-32-5"><a id="__codelineno-32-5" name="__codelineno-32-5" href="#__codelineno-32-5"></a>
-</span><span id="__span-32-6"><a id="__codelineno-32-6" name="__codelineno-32-6" href="#__codelineno-32-6"></a><span class="c1"># Anthropic via LiteLLM proxy (or any OpenAI-shim in front of Claude)</span>
-</span><span id="__span-32-7"><a id="__codelineno-32-7" name="__codelineno-32-7" href="#__codelineno-32-7"></a><span class="nb">export</span><span class="w"> </span><span class="nv">TV_RESTAPI_URL</span><span class="o">=</span>https://your-litellm-proxy.example/v1/chat/completions
-</span><span id="__span-32-8"><a id="__codelineno-32-8" name="__codelineno-32-8" href="#__codelineno-32-8"></a><span class="nb">export</span><span class="w"> </span><span class="nv">TV_RESTAPI_KEY</span><span class="o">=</span>sk-litellm-...
-</span><span id="__span-32-9"><a id="__codelineno-32-9" name="__codelineno-32-9" href="#__codelineno-32-9"></a><span class="nb">export</span><span class="w"> </span><span class="nv">TV_RESTAPI_MODEL</span><span class="o">=</span>claude-haiku-4-5
-</span><span id="__span-32-10"><a id="__codelineno-32-10" name="__codelineno-32-10" href="#__codelineno-32-10"></a>
-</span><span id="__span-32-11"><a id="__codelineno-32-11" name="__codelineno-32-11" href="#__codelineno-32-11"></a><span class="c1"># Local vLLM / LM Studio</span>
-</span><span id="__span-32-12"><a id="__codelineno-32-12" name="__codelineno-32-12" href="#__codelineno-32-12"></a><span class="nb">export</span><span class="w"> </span><span class="nv">TV_RESTAPI_URL</span><span class="o">=</span>http://localhost:8000/v1/chat/completions
-</span><span id="__span-32-13"><a id="__codelineno-32-13" name="__codelineno-32-13" href="#__codelineno-32-13"></a><span class="nb">export</span><span class="w"> </span><span class="nv">TV_RESTAPI_KEY</span><span class="o">=</span>not-needed
-</span><span id="__span-32-14"><a id="__codelineno-32-14" name="__codelineno-32-14" href="#__codelineno-32-14"></a><span class="nb">export</span><span class="w"> </span><span class="nv">TV_RESTAPI_MODEL</span><span class="o">=</span>meta-llama/Llama-3.1-8B-Instruct
-</span><span id="__span-32-15"><a id="__codelineno-32-15" name="__codelineno-32-15" href="#__codelineno-32-15"></a>
-</span><span id="__span-32-16"><a id="__codelineno-32-16" name="__codelineno-32-16" href="#__codelineno-32-16"></a>poetry<span class="w"> </span>run<span class="w"> </span>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./infra<span class="w"> </span>--ai-annotate<span class="w"> </span>restapi
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-34-1"><a id="__codelineno-34-1" name="__codelineno-34-1" href="#__codelineno-34-1"></a><span class="c1"># OpenAI direct</span>
+</span><span id="__span-34-2"><a id="__codelineno-34-2" name="__codelineno-34-2" href="#__codelineno-34-2"></a><span class="nb">export</span><span class="w"> </span><span class="nv">TV_RESTAPI_URL</span><span class="o">=</span>https://api.openai.com/v1/chat/completions
+</span><span id="__span-34-3"><a id="__codelineno-34-3" name="__codelineno-34-3" href="#__codelineno-34-3"></a><span class="nb">export</span><span class="w"> </span><span class="nv">TV_RESTAPI_KEY</span><span class="o">=</span>sk-...
+</span><span id="__span-34-4"><a id="__codelineno-34-4" name="__codelineno-34-4" href="#__codelineno-34-4"></a><span class="nb">export</span><span class="w"> </span><span class="nv">TV_RESTAPI_MODEL</span><span class="o">=</span>gpt-4o-mini
+</span><span id="__span-34-5"><a id="__codelineno-34-5" name="__codelineno-34-5" href="#__codelineno-34-5"></a>
+</span><span id="__span-34-6"><a id="__codelineno-34-6" name="__codelineno-34-6" href="#__codelineno-34-6"></a><span class="c1"># Anthropic via LiteLLM proxy (or any OpenAI-shim in front of Claude)</span>
+</span><span id="__span-34-7"><a id="__codelineno-34-7" name="__codelineno-34-7" href="#__codelineno-34-7"></a><span class="nb">export</span><span class="w"> </span><span class="nv">TV_RESTAPI_URL</span><span class="o">=</span>https://your-litellm-proxy.example/v1/chat/completions
+</span><span id="__span-34-8"><a id="__codelineno-34-8" name="__codelineno-34-8" href="#__codelineno-34-8"></a><span class="nb">export</span><span class="w"> </span><span class="nv">TV_RESTAPI_KEY</span><span class="o">=</span>sk-litellm-...
+</span><span id="__span-34-9"><a id="__codelineno-34-9" name="__codelineno-34-9" href="#__codelineno-34-9"></a><span class="nb">export</span><span class="w"> </span><span class="nv">TV_RESTAPI_MODEL</span><span class="o">=</span>claude-haiku-4-5
+</span><span id="__span-34-10"><a id="__codelineno-34-10" name="__codelineno-34-10" href="#__codelineno-34-10"></a>
+</span><span id="__span-34-11"><a id="__codelineno-34-11" name="__codelineno-34-11" href="#__codelineno-34-11"></a><span class="c1"># Local vLLM / LM Studio</span>
+</span><span id="__span-34-12"><a id="__codelineno-34-12" name="__codelineno-34-12" href="#__codelineno-34-12"></a><span class="nb">export</span><span class="w"> </span><span class="nv">TV_RESTAPI_URL</span><span class="o">=</span>http://localhost:8000/v1/chat/completions
+</span><span id="__span-34-13"><a id="__codelineno-34-13" name="__codelineno-34-13" href="#__codelineno-34-13"></a><span class="nb">export</span><span class="w"> </span><span class="nv">TV_RESTAPI_KEY</span><span class="o">=</span>not-needed
+</span><span id="__span-34-14"><a id="__codelineno-34-14" name="__codelineno-34-14" href="#__codelineno-34-14"></a><span class="nb">export</span><span class="w"> </span><span class="nv">TV_RESTAPI_MODEL</span><span class="o">=</span>meta-llama/Llama-3.1-8B-Instruct
+</span><span id="__span-34-15"><a id="__codelineno-34-15" name="__codelineno-34-15" href="#__codelineno-34-15"></a>
+</span><span id="__span-34-16"><a id="__codelineno-34-16" name="__codelineno-34-16" href="#__codelineno-34-16"></a>poetry<span class="w"> </span>run<span class="w"> </span>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./infra<span class="w"> </span>--ai-annotate<span class="w"> </span>restapi
 </span></code></pre></div>
 <p><strong><code>ollama</code></strong> — no environment variables. Server URL and model are configured per-provider via constants in <code>modules/config/cloud_config_&lt;provider&gt;.py</code>:</p>
 <table>
@@ -3889,31 +4045,31 @@ in an HTML page.</p>
 <h3 id="flow-annotations">Flow Annotations<a class="headerlink" href="#flow-annotations" title="Permanent link">¶</a></h3>
 <p>Flows describe named request paths through your architecture (e.g., "User Login", "Data Ingestion"). Each flow is a sequence of steps that map to resources in your diagram.</p>
 <p><strong>Example <code>terravision.yml</code> with flows:</strong></p>
-<div class="language-yaml highlight"><pre><span></span><code><span id="__span-33-1"><a id="__codelineno-33-1" name="__codelineno-33-1" href="#__codelineno-33-1"></a><span class="nt">format</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.2</span>
-</span><span id="__span-33-2"><a id="__codelineno-33-2" name="__codelineno-33-2" href="#__codelineno-33-2"></a><span class="nt">title</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Payment Processing Architecture</span>
-</span><span id="__span-33-3"><a id="__codelineno-33-3" name="__codelineno-33-3" href="#__codelineno-33-3"></a>
-</span><span id="__span-33-4"><a id="__codelineno-33-4" name="__codelineno-33-4" href="#__codelineno-33-4"></a><span class="nt">flows</span><span class="p">:</span>
-</span><span id="__span-33-5"><a id="__codelineno-33-5" name="__codelineno-33-5" href="#__codelineno-33-5"></a><span class="w">  </span><span class="nt">payment_request</span><span class="p">:</span>
-</span><span id="__span-33-6"><a id="__codelineno-33-6" name="__codelineno-33-6" href="#__codelineno-33-6"></a><span class="w">    </span><span class="nt">description</span><span class="p">:</span><span class="w"> </span><span class="s">"Customer</span><span class="nv"> </span><span class="s">payment</span><span class="nv"> </span><span class="s">flow"</span>
-</span><span id="__span-33-7"><a id="__codelineno-33-7" name="__codelineno-33-7" href="#__codelineno-33-7"></a><span class="w">    </span><span class="nt">steps</span><span class="p">:</span>
-</span><span id="__span-33-8"><a id="__codelineno-33-8" name="__codelineno-33-8" href="#__codelineno-33-8"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">node</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Internet</span>
-</span><span id="__span-33-9"><a id="__codelineno-33-9" name="__codelineno-33-9" href="#__codelineno-33-9"></a><span class="w">        </span><span class="nt">label</span><span class="p">:</span><span class="w"> </span><span class="s">"1.</span><span class="nv"> </span><span class="s">Customer</span><span class="nv"> </span><span class="s">submits</span><span class="nv"> </span><span class="s">payment"</span>
-</span><span id="__span-33-10"><a id="__codelineno-33-10" name="__codelineno-33-10" href="#__codelineno-33-10"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">edge</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">Internet</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">aws_api_gateway_rest_api.payments</span><span class="p p-Indicator">]</span>
-</span><span id="__span-33-11"><a id="__codelineno-33-11" name="__codelineno-33-11" href="#__codelineno-33-11"></a><span class="w">        </span><span class="nt">label</span><span class="p">:</span><span class="w"> </span><span class="s">"2.</span><span class="nv"> </span><span class="s">HTTPS</span><span class="nv"> </span><span class="s">POST</span><span class="nv"> </span><span class="s">/pay"</span>
-</span><span id="__span-33-12"><a id="__codelineno-33-12" name="__codelineno-33-12" href="#__codelineno-33-12"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">node</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">aws_lambda_function.process_payment</span>
-</span><span id="__span-33-13"><a id="__codelineno-33-13" name="__codelineno-33-13" href="#__codelineno-33-13"></a><span class="w">        </span><span class="nt">label</span><span class="p">:</span><span class="w"> </span><span class="s">"3.</span><span class="nv"> </span><span class="s">Validate</span><span class="nv"> </span><span class="s">and</span><span class="nv"> </span><span class="s">process"</span>
-</span><span id="__span-33-14"><a id="__codelineno-33-14" name="__codelineno-33-14" href="#__codelineno-33-14"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">edge</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">aws_lambda_function.process_payment</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">aws_dynamodb_table.transactions</span><span class="p p-Indicator">]</span>
-</span><span id="__span-33-15"><a id="__codelineno-33-15" name="__codelineno-33-15" href="#__codelineno-33-15"></a><span class="w">        </span><span class="nt">label</span><span class="p">:</span><span class="w"> </span><span class="s">"4.</span><span class="nv"> </span><span class="s">Store</span><span class="nv"> </span><span class="s">transaction"</span>
-</span><span id="__span-33-16"><a id="__codelineno-33-16" name="__codelineno-33-16" href="#__codelineno-33-16"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">node</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">aws_sqs_queue.notifications</span>
-</span><span id="__span-33-17"><a id="__codelineno-33-17" name="__codelineno-33-17" href="#__codelineno-33-17"></a><span class="w">        </span><span class="nt">label</span><span class="p">:</span><span class="w"> </span><span class="s">"5.</span><span class="nv"> </span><span class="s">Queue</span><span class="nv"> </span><span class="s">confirmation"</span>
-</span><span id="__span-33-18"><a id="__codelineno-33-18" name="__codelineno-33-18" href="#__codelineno-33-18"></a>
-</span><span id="__span-33-19"><a id="__codelineno-33-19" name="__codelineno-33-19" href="#__codelineno-33-19"></a><span class="w">  </span><span class="nt">refund_flow</span><span class="p">:</span>
-</span><span id="__span-33-20"><a id="__codelineno-33-20" name="__codelineno-33-20" href="#__codelineno-33-20"></a><span class="w">    </span><span class="nt">description</span><span class="p">:</span><span class="w"> </span><span class="s">"Refund</span><span class="nv"> </span><span class="s">processing"</span>
-</span><span id="__span-33-21"><a id="__codelineno-33-21" name="__codelineno-33-21" href="#__codelineno-33-21"></a><span class="w">    </span><span class="nt">steps</span><span class="p">:</span>
-</span><span id="__span-33-22"><a id="__codelineno-33-22" name="__codelineno-33-22" href="#__codelineno-33-22"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">node</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">aws_lambda_function.process_refund</span>
-</span><span id="__span-33-23"><a id="__codelineno-33-23" name="__codelineno-33-23" href="#__codelineno-33-23"></a><span class="w">        </span><span class="nt">label</span><span class="p">:</span><span class="w"> </span><span class="s">"1.</span><span class="nv"> </span><span class="s">Initiate</span><span class="nv"> </span><span class="s">refund"</span>
-</span><span id="__span-33-24"><a id="__codelineno-33-24" name="__codelineno-33-24" href="#__codelineno-33-24"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">edge</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">aws_lambda_function.process_refund</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">aws_dynamodb_table.transactions</span><span class="p p-Indicator">]</span>
-</span><span id="__span-33-25"><a id="__codelineno-33-25" name="__codelineno-33-25" href="#__codelineno-33-25"></a><span class="w">        </span><span class="nt">label</span><span class="p">:</span><span class="w"> </span><span class="s">"2.</span><span class="nv"> </span><span class="s">Update</span><span class="nv"> </span><span class="s">transaction</span><span class="nv"> </span><span class="s">status"</span>
+<div class="language-yaml highlight"><pre><span></span><code><span id="__span-35-1"><a id="__codelineno-35-1" name="__codelineno-35-1" href="#__codelineno-35-1"></a><span class="nt">format</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.2</span>
+</span><span id="__span-35-2"><a id="__codelineno-35-2" name="__codelineno-35-2" href="#__codelineno-35-2"></a><span class="nt">title</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Payment Processing Architecture</span>
+</span><span id="__span-35-3"><a id="__codelineno-35-3" name="__codelineno-35-3" href="#__codelineno-35-3"></a>
+</span><span id="__span-35-4"><a id="__codelineno-35-4" name="__codelineno-35-4" href="#__codelineno-35-4"></a><span class="nt">flows</span><span class="p">:</span>
+</span><span id="__span-35-5"><a id="__codelineno-35-5" name="__codelineno-35-5" href="#__codelineno-35-5"></a><span class="w">  </span><span class="nt">payment_request</span><span class="p">:</span>
+</span><span id="__span-35-6"><a id="__codelineno-35-6" name="__codelineno-35-6" href="#__codelineno-35-6"></a><span class="w">    </span><span class="nt">description</span><span class="p">:</span><span class="w"> </span><span class="s">"Customer</span><span class="nv"> </span><span class="s">payment</span><span class="nv"> </span><span class="s">flow"</span>
+</span><span id="__span-35-7"><a id="__codelineno-35-7" name="__codelineno-35-7" href="#__codelineno-35-7"></a><span class="w">    </span><span class="nt">steps</span><span class="p">:</span>
+</span><span id="__span-35-8"><a id="__codelineno-35-8" name="__codelineno-35-8" href="#__codelineno-35-8"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">node</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Internet</span>
+</span><span id="__span-35-9"><a id="__codelineno-35-9" name="__codelineno-35-9" href="#__codelineno-35-9"></a><span class="w">        </span><span class="nt">label</span><span class="p">:</span><span class="w"> </span><span class="s">"1.</span><span class="nv"> </span><span class="s">Customer</span><span class="nv"> </span><span class="s">submits</span><span class="nv"> </span><span class="s">payment"</span>
+</span><span id="__span-35-10"><a id="__codelineno-35-10" name="__codelineno-35-10" href="#__codelineno-35-10"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">edge</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">Internet</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">aws_api_gateway_rest_api.payments</span><span class="p p-Indicator">]</span>
+</span><span id="__span-35-11"><a id="__codelineno-35-11" name="__codelineno-35-11" href="#__codelineno-35-11"></a><span class="w">        </span><span class="nt">label</span><span class="p">:</span><span class="w"> </span><span class="s">"2.</span><span class="nv"> </span><span class="s">HTTPS</span><span class="nv"> </span><span class="s">POST</span><span class="nv"> </span><span class="s">/pay"</span>
+</span><span id="__span-35-12"><a id="__codelineno-35-12" name="__codelineno-35-12" href="#__codelineno-35-12"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">node</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">aws_lambda_function.process_payment</span>
+</span><span id="__span-35-13"><a id="__codelineno-35-13" name="__codelineno-35-13" href="#__codelineno-35-13"></a><span class="w">        </span><span class="nt">label</span><span class="p">:</span><span class="w"> </span><span class="s">"3.</span><span class="nv"> </span><span class="s">Validate</span><span class="nv"> </span><span class="s">and</span><span class="nv"> </span><span class="s">process"</span>
+</span><span id="__span-35-14"><a id="__codelineno-35-14" name="__codelineno-35-14" href="#__codelineno-35-14"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">edge</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">aws_lambda_function.process_payment</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">aws_dynamodb_table.transactions</span><span class="p p-Indicator">]</span>
+</span><span id="__span-35-15"><a id="__codelineno-35-15" name="__codelineno-35-15" href="#__codelineno-35-15"></a><span class="w">        </span><span class="nt">label</span><span class="p">:</span><span class="w"> </span><span class="s">"4.</span><span class="nv"> </span><span class="s">Store</span><span class="nv"> </span><span class="s">transaction"</span>
+</span><span id="__span-35-16"><a id="__codelineno-35-16" name="__codelineno-35-16" href="#__codelineno-35-16"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">node</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">aws_sqs_queue.notifications</span>
+</span><span id="__span-35-17"><a id="__codelineno-35-17" name="__codelineno-35-17" href="#__codelineno-35-17"></a><span class="w">        </span><span class="nt">label</span><span class="p">:</span><span class="w"> </span><span class="s">"5.</span><span class="nv"> </span><span class="s">Queue</span><span class="nv"> </span><span class="s">confirmation"</span>
+</span><span id="__span-35-18"><a id="__codelineno-35-18" name="__codelineno-35-18" href="#__codelineno-35-18"></a>
+</span><span id="__span-35-19"><a id="__codelineno-35-19" name="__codelineno-35-19" href="#__codelineno-35-19"></a><span class="w">  </span><span class="nt">refund_flow</span><span class="p">:</span>
+</span><span id="__span-35-20"><a id="__codelineno-35-20" name="__codelineno-35-20" href="#__codelineno-35-20"></a><span class="w">    </span><span class="nt">description</span><span class="p">:</span><span class="w"> </span><span class="s">"Refund</span><span class="nv"> </span><span class="s">processing"</span>
+</span><span id="__span-35-21"><a id="__codelineno-35-21" name="__codelineno-35-21" href="#__codelineno-35-21"></a><span class="w">    </span><span class="nt">steps</span><span class="p">:</span>
+</span><span id="__span-35-22"><a id="__codelineno-35-22" name="__codelineno-35-22" href="#__codelineno-35-22"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">node</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">aws_lambda_function.process_refund</span>
+</span><span id="__span-35-23"><a id="__codelineno-35-23" name="__codelineno-35-23" href="#__codelineno-35-23"></a><span class="w">        </span><span class="nt">label</span><span class="p">:</span><span class="w"> </span><span class="s">"1.</span><span class="nv"> </span><span class="s">Initiate</span><span class="nv"> </span><span class="s">refund"</span>
+</span><span id="__span-35-24"><a id="__codelineno-35-24" name="__codelineno-35-24" href="#__codelineno-35-24"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">edge</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">aws_lambda_function.process_refund</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">aws_dynamodb_table.transactions</span><span class="p p-Indicator">]</span>
+</span><span id="__span-35-25"><a id="__codelineno-35-25" name="__codelineno-35-25" href="#__codelineno-35-25"></a><span class="w">        </span><span class="nt">label</span><span class="p">:</span><span class="w"> </span><span class="s">"2.</span><span class="nv"> </span><span class="s">Update</span><span class="nv"> </span><span class="s">transaction</span><span class="nv"> </span><span class="s">status"</span>
 </span></code></pre></div>
 <p><strong>How flows render on diagrams:</strong></p>
 <ul>
@@ -3924,7 +4080,7 @@ in an HTML page.</p>
 </ul>
 <p><strong>Generating flows with AI:</strong></p>
 <p>When you use <code>--ai-annotate &lt;backend&gt;</code>, TerraVision can generate flow sequences automatically based on the architecture:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-34-1"><a id="__codelineno-34-1" name="__codelineno-34-1" href="#__codelineno-34-1"></a>poetry<span class="w"> </span>run<span class="w"> </span>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--ai-annotate<span class="w"> </span>ollama
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-36-1"><a id="__codelineno-36-1" name="__codelineno-36-1" href="#__codelineno-36-1"></a>poetry<span class="w"> </span>run<span class="w"> </span>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--ai-annotate<span class="w"> </span>ollama
 </span></code></pre></div>
 <p>The AI writes its suggested flows to <code>terravision.ai.yml</code>. To override a specific flow, define a flow with the same name in your <code>terravision.yml</code> -- the user version entirely replaces the AI version for that flow name.</p>
 <p>See <a href="../annotations/">annotations.md</a> for the full annotation file format and precedence rules.</p>
@@ -3933,12 +4089,12 @@ in an HTML page.</p>
 <p>By default, TerraVision generates human-readable labels from the Terraform resource type and instance name (e.g. <code>aws_lambda_function.api</code> becomes "Lambda Function API"). Two flags let you switch to alternative labelling:</p>
 <h3 id="-use-resource-names"><code>--use-resource-names</code><a class="headerlink" href="#-use-resource-names" title="Permanent link">¶</a></h3>
 <p>Labels nodes with the actual deployed resource name from the Terraform plan — the <code>name</code> attribute as it would appear in your cloud console (e.g. <code>func-myapp-prod-weu-001</code>).</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-35-1"><a id="__codelineno-35-1" name="__codelineno-35-1" href="#__codelineno-35-1"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./infra<span class="w"> </span>--use-resource-names
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-37-1"><a id="__codelineno-37-1" name="__codelineno-37-1" href="#__codelineno-37-1"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./infra<span class="w"> </span>--use-resource-names
 </span></code></pre></div>
 <p>Resources without a <code>name</code> attribute (or where the name is only known after apply) fall back to the default human-readable label.</p>
 <h3 id="-use-tf-names"><code>--use-tf-names</code><a class="headerlink" href="#-use-tf-names" title="Permanent link">¶</a></h3>
 <p>Labels nodes with the full Terraform resource address (e.g. <code>module.vpc.aws_subnet.public[0]</code>). Useful for debugging or mapping diagram nodes back to specific <code>.tf</code> resources.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-36-1"><a id="__codelineno-36-1" name="__codelineno-36-1" href="#__codelineno-36-1"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./infra<span class="w"> </span>--use-tf-names
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-38-1"><a id="__codelineno-38-1" name="__codelineno-38-1" href="#__codelineno-38-1"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./infra<span class="w"> </span>--use-tf-names
 </span></code></pre></div>
 <hr>
 <h2 id="performance-tips">Performance Tips<a class="headerlink" href="#performance-tips" title="Permanent link">¶</a></h2>
@@ -3946,46 +4102,46 @@ in an HTML page.</p>
 <ol>
 <li>
 <p><strong>Use simplified mode</strong> for overview diagrams:
-   </p><div class="language-bash highlight"><pre><span></span><code><span id="__span-37-1"><a id="__codelineno-37-1" name="__codelineno-37-1" href="#__codelineno-37-1"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--simplified
+   </p><div class="language-bash highlight"><pre><span></span><code><span id="__span-39-1"><a id="__codelineno-39-1" name="__codelineno-39-1" href="#__codelineno-39-1"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--simplified
 </span></code></pre></div><p></p>
 </li>
 <li>
 <p><strong>Export to JSON first</strong>, then generate multiple variants:
-   </p><div class="language-bash highlight"><pre><span></span><code><span id="__span-38-1"><a id="__codelineno-38-1" name="__codelineno-38-1" href="#__codelineno-38-1"></a>terravision<span class="w"> </span>graphdata<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--outfile<span class="w"> </span>architecture.tvg.json
-</span><span id="__span-38-2"><a id="__codelineno-38-2" name="__codelineno-38-2" href="#__codelineno-38-2"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>architecture.tvg.json<span class="w"> </span>--format<span class="w"> </span>png
-</span><span id="__span-38-3"><a id="__codelineno-38-3" name="__codelineno-38-3" href="#__codelineno-38-3"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>architecture.tvg.json<span class="w"> </span>--format<span class="w"> </span>svg
+   </p><div class="language-bash highlight"><pre><span></span><code><span id="__span-40-1"><a id="__codelineno-40-1" name="__codelineno-40-1" href="#__codelineno-40-1"></a>terravision<span class="w"> </span>graphdata<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--outfile<span class="w"> </span>architecture.tvg.json
+</span><span id="__span-40-2"><a id="__codelineno-40-2" name="__codelineno-40-2" href="#__codelineno-40-2"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>architecture.tvg.json<span class="w"> </span>--format<span class="w"> </span>png
+</span><span id="__span-40-3"><a id="__codelineno-40-3" name="__codelineno-40-3" href="#__codelineno-40-3"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>architecture.tvg.json<span class="w"> </span>--format<span class="w"> </span>svg
 </span></code></pre></div><p></p>
 </li>
 <li>
 <p><strong>Use specific workspaces</strong> to reduce scope:
-   </p><div class="language-bash highlight"><pre><span></span><code><span id="__span-39-1"><a id="__codelineno-39-1" name="__codelineno-39-1" href="#__codelineno-39-1"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--workspace<span class="w"> </span>production
+   </p><div class="language-bash highlight"><pre><span></span><code><span id="__span-41-1"><a id="__codelineno-41-1" name="__codelineno-41-1" href="#__codelineno-41-1"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--workspace<span class="w"> </span>production
 </span></code></pre></div><p></p>
 </li>
 </ol>
 <h3 id="batch-processing">Batch Processing<a class="headerlink" href="#batch-processing" title="Permanent link">¶</a></h3>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-40-1"><a id="__codelineno-40-1" name="__codelineno-40-1" href="#__codelineno-40-1"></a><span class="c1"># Process multiple Terraform directories</span>
-</span><span id="__span-40-2"><a id="__codelineno-40-2" name="__codelineno-40-2" href="#__codelineno-40-2"></a><span class="k">for</span><span class="w"> </span>dir<span class="w"> </span><span class="k">in</span><span class="w"> </span>terraform/*<span class="p">;</span><span class="w"> </span><span class="k">do</span>
-</span><span id="__span-40-3"><a id="__codelineno-40-3" name="__codelineno-40-3" href="#__codelineno-40-3"></a><span class="w">  </span>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span><span class="nv">$dir</span><span class="w"> </span>--outfile<span class="w"> </span><span class="k">$(</span>basename<span class="w"> </span><span class="nv">$dir</span><span class="k">)</span>
-</span><span id="__span-40-4"><a id="__codelineno-40-4" name="__codelineno-40-4" href="#__codelineno-40-4"></a><span class="k">done</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-42-1"><a id="__codelineno-42-1" name="__codelineno-42-1" href="#__codelineno-42-1"></a><span class="c1"># Process multiple Terraform directories</span>
+</span><span id="__span-42-2"><a id="__codelineno-42-2" name="__codelineno-42-2" href="#__codelineno-42-2"></a><span class="k">for</span><span class="w"> </span>dir<span class="w"> </span><span class="k">in</span><span class="w"> </span>terraform/*<span class="p">;</span><span class="w"> </span><span class="k">do</span>
+</span><span id="__span-42-3"><a id="__codelineno-42-3" name="__codelineno-42-3" href="#__codelineno-42-3"></a><span class="w">  </span>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span><span class="nv">$dir</span><span class="w"> </span>--outfile<span class="w"> </span><span class="k">$(</span>basename<span class="w"> </span><span class="nv">$dir</span><span class="k">)</span>
+</span><span id="__span-42-4"><a id="__codelineno-42-4" name="__codelineno-42-4" href="#__codelineno-42-4"></a><span class="k">done</span>
 </span></code></pre></div>
 <hr>
 <h2 id="common-workflows">Common Workflows<a class="headerlink" href="#common-workflows" title="Permanent link">¶</a></h2>
 <h3 id="daily-development">Daily Development<a class="headerlink" href="#daily-development" title="Permanent link">¶</a></h3>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-41-1"><a id="__codelineno-41-1" name="__codelineno-41-1" href="#__codelineno-41-1"></a><span class="c1"># Quick check of current infrastructure</span>
-</span><span id="__span-41-2"><a id="__codelineno-41-2" name="__codelineno-41-2" href="#__codelineno-41-2"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--show
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-43-1"><a id="__codelineno-43-1" name="__codelineno-43-1" href="#__codelineno-43-1"></a><span class="c1"># Quick check of current infrastructure</span>
+</span><span id="__span-43-2"><a id="__codelineno-43-2" name="__codelineno-43-2" href="#__codelineno-43-2"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--show
 </span></code></pre></div>
 <h3 id="code-review">Code Review<a class="headerlink" href="#code-review" title="Permanent link">¶</a></h3>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-42-1"><a id="__codelineno-42-1" name="__codelineno-42-1" href="#__codelineno-42-1"></a><span class="c1"># Generate diagram for PR review</span>
-</span><span id="__span-42-2"><a id="__codelineno-42-2" name="__codelineno-42-2" href="#__codelineno-42-2"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--format<span class="w"> </span>svg<span class="w"> </span>--outfile<span class="w"> </span>pr-<span class="si">${</span><span class="nv">PR_NUMBER</span><span class="si">}</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-44-1"><a id="__codelineno-44-1" name="__codelineno-44-1" href="#__codelineno-44-1"></a><span class="c1"># Generate diagram for PR review</span>
+</span><span id="__span-44-2"><a id="__codelineno-44-2" name="__codelineno-44-2" href="#__codelineno-44-2"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--source<span class="w"> </span>./path-to-your-terraform<span class="w"> </span>--format<span class="w"> </span>svg<span class="w"> </span>--outfile<span class="w"> </span>pr-<span class="si">${</span><span class="nv">PR_NUMBER</span><span class="si">}</span>
 </span></code></pre></div>
 <h3 id="documentation-updates">Documentation Updates<a class="headerlink" href="#documentation-updates" title="Permanent link">¶</a></h3>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-43-1"><a id="__codelineno-43-1" name="__codelineno-43-1" href="#__codelineno-43-1"></a><span class="c1"># Generate all formats for documentation</span>
-</span><span id="__span-43-2"><a id="__codelineno-43-2" name="__codelineno-43-2" href="#__codelineno-43-2"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--format<span class="w"> </span>png<span class="w"> </span>--outfile<span class="w"> </span>docs/images/architecture
-</span><span id="__span-43-3"><a id="__codelineno-43-3" name="__codelineno-43-3" href="#__codelineno-43-3"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--format<span class="w"> </span>svg<span class="w"> </span>--outfile<span class="w"> </span>docs/images/architecture
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-45-1"><a id="__codelineno-45-1" name="__codelineno-45-1" href="#__codelineno-45-1"></a><span class="c1"># Generate all formats for documentation</span>
+</span><span id="__span-45-2"><a id="__codelineno-45-2" name="__codelineno-45-2" href="#__codelineno-45-2"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--format<span class="w"> </span>png<span class="w"> </span>--outfile<span class="w"> </span>docs/images/architecture
+</span><span id="__span-45-3"><a id="__codelineno-45-3" name="__codelineno-45-3" href="#__codelineno-45-3"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--format<span class="w"> </span>svg<span class="w"> </span>--outfile<span class="w"> </span>docs/images/architecture
 </span></code></pre></div>
 <h3 id="cicd-pipeline">CI/CD Pipeline<a class="headerlink" href="#cicd-pipeline" title="Permanent link">¶</a></h3>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-44-1"><a id="__codelineno-44-1" name="__codelineno-44-1" href="#__codelineno-44-1"></a><span class="c1"># Generate diagram with build number</span>
-</span><span id="__span-44-2"><a id="__codelineno-44-2" name="__codelineno-44-2" href="#__codelineno-44-2"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--format<span class="w"> </span>svg<span class="w"> </span>--outfile<span class="w"> </span>architecture-<span class="si">${</span><span class="nv">BUILD_NUMBER</span><span class="si">}</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-46-1"><a id="__codelineno-46-1" name="__codelineno-46-1" href="#__codelineno-46-1"></a><span class="c1"># Generate diagram with build number</span>
+</span><span id="__span-46-2"><a id="__codelineno-46-2" name="__codelineno-46-2" href="#__codelineno-46-2"></a>terravision<span class="w"> </span>draw<span class="w"> </span>--format<span class="w"> </span>svg<span class="w"> </span>--outfile<span class="w"> </span>architecture-<span class="si">${</span><span class="nv">BUILD_NUMBER</span><span class="si">}</span>
 </span></code></pre></div>
 <p>See <a href="../cicd-integration/">cicd-integration.md</a> for complete CI/CD examples.</p>
 <hr>
