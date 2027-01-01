@@ -7,6 +7,7 @@ diagram generation.
 """
 
 import copy
+import functools
 import importlib
 from typing import Dict, List, Any, Tuple, Generator, Optional, Set
 import re
@@ -405,6 +406,26 @@ def _get_provider_config(tfdata: Dict[str, Any]):
     """
     provider = get_primary_provider_or_default(tfdata)
     return config_loader.load_config(provider)
+
+
+@functools.lru_cache(maxsize=None)
+def _types_on_any_cloud(name: str) -> Tuple[str, ...]:
+    """A ``<PROVIDER>_<name>`` list from every provider's config, joined.
+
+    For what a resource type is, whichever provider it belongs to: a plan can
+    hold several providers' resources, and each type names its own. Keeps
+    provider types out of this module (constitution CO-003).
+    """
+    found: List[str] = []
+    for provider in ("aws", "azure", "gcp"):
+        config = config_loader.load_config(provider)
+        found += getattr(config, f"{provider.upper()}_{name}", [])
+    return tuple(found)
+
+
+def _is_type(node: str, name: str) -> bool:
+    """Whether the node's type starts with one of the types listed as ``name``."""
+    return helpers.get_no_module_name(node).startswith(_types_on_any_cloud(name))
 
 
 def _load_config_constants(tfdata: Dict[str, Any]) -> Dict[str, Any]:
@@ -1140,9 +1161,7 @@ def scan_module_relationships(
 
 def add_connection(graphdict: Dict, origin: str, dest: str) -> None:
     """Add connection between origin and dest nodes."""
-    if dest in graphdict[origin] or helpers.get_no_module_name(origin).startswith(
-        "aws_security_group"
-    ):
+    if dest in graphdict[origin] or _is_type(origin, "FIREWALL_GROUP_TYPES"):
         return
     click.echo(f"   {origin} --> {dest}")
     graphdict[origin].append(dest)
@@ -1196,7 +1215,7 @@ def _should_skip_node(node: str, nodename: str) -> bool:
     """Check if node should be skipped during relationship scanning."""
     return (
         helpers.get_no_module_name(nodename).startswith("random")
-        or helpers.get_no_module_name(node).startswith("aws_security_group")
+        or _is_type(node, "FIREWALL_GROUP_TYPES")
         or helpers.get_no_module_name(node).startswith("null")
     )
 
@@ -1228,9 +1247,7 @@ def _process_connection_pairs(
         dest = matching_result[i + 1]
         c_list = list(tfdata["graphdict"][origin])
         # Add connection if not exists and not security group
-        if dest not in c_list and not helpers.get_no_module_name(origin).startswith(
-            "aws_security_group"
-        ):
+        if dest not in c_list and not _is_type(origin, "FIREWALL_GROUP_TYPES"):
             click.echo(f"   {origin} --> {dest}")
             c_list.append(dest)
             # Replace unnumbered with numbered version
@@ -1288,44 +1305,8 @@ def inject_data_source_nodes(tfdata: Dict[str, Any]) -> Dict[str, Any]:
         return tfdata
 
     # Data source types that are purely for lookups and never represent
-    # infrastructure on a diagram (e.g. getting AZ names, current region,
-    # AMI IDs, IAM policy documents).
-    EXCLUDED_DATA_SOURCE_TYPES = {
-        # AWS - identity / metadata lookups
-        "aws_availability_zones",
-        "aws_region",
-        "aws_caller_identity",
-        "aws_partition",
-        "aws_ami",
-        "aws_arn",
-        "aws_ip_ranges",
-        "aws_prefix_list",
-        "aws_canonical_user_id",
-        "aws_billing_service_account",
-        "aws_elb_service_account",
-        # AWS - IAM policy helpers
-        "aws_iam_policy_document",
-        "aws_iam_policy",
-        # AWS - config/secret lookups (value retrieval, not infrastructure)
-        "aws_kms_key",
-        "aws_kms_alias",
-        "aws_ssm_parameter",
-        "aws_secretsmanager_secret",
-        "aws_secretsmanager_secret_version",
-        # Azure - identity / metadata lookups
-        "azurerm_client_config",
-        "azurerm_role_definition",
-        "azurerm_platform_image",
-        "azurerm_shared_image_version",
-        # GCP - identity / metadata lookups
-        "google_project",
-        "google_client_config",
-        "google_client_openid_userinfo",
-        "google_compute_zones",
-        "google_compute_image",
-        "google_container_engine_versions",
-        "google_iam_policy",
-    }
+    # infrastructure on a diagram (AZ names, the current region, AMI ids...)
+    EXCLUDED_DATA_SOURCE_TYPES = _types_on_any_cloud("LOOKUP_DATA_SOURCE_TYPES")
 
     # Build index of all data sources from prior_state with their full metadata
     data_source_meta: Dict[str, Dict[str, Any]] = {}
@@ -1384,14 +1365,8 @@ def inject_data_source_nodes(tfdata: Dict[str, Any]) -> Dict[str, Any]:
 
     # Re-run VPC→subnet linking since add_vpc_implied_relations in
     # setup_tfdata ran before data source nodes existed.
-    has_vpc = any(
-        helpers.get_no_module_name(k).startswith("aws_vpc.")
-        for k in tfdata["graphdict"]
-    )
-    has_subnet = any(
-        helpers.get_no_module_name(k).startswith("aws_subnet.")
-        for k in tfdata["graphdict"]
-    )
+    has_vpc = any(_is_type(k, "NETWORK_TYPES") for k in tfdata["graphdict"])
+    has_subnet = any(_is_type(k, "SUBNET_TYPES") for k in tfdata["graphdict"])
     if has_vpc and has_subnet:
         from modules.tfwrapper import add_vpc_implied_relations
 
@@ -1434,16 +1409,7 @@ def _create_data_source_edges(
     # VPC→resource relationships are mediated through subnets/AZs in the
     # diagram.  A ``vpc_id = data.aws_vpc.x.id`` reference is just an ID
     # lookup, not a parent-child relationship.
-    _SKIP_DS_TYPES = {
-        # VPC / virtual network — just vpc_id lookups
-        "aws_vpc",
-        "azurerm_virtual_network",
-        "google_compute_network",
-        # Subscription / account / project scope — scope lookups
-        "azurerm_subscription",
-        "azurerm_resource_group",
-        "google_project",
-    }
+    _SKIP_DS_TYPES = _types_on_any_cloud("UNLINKED_DATA_SOURCE_TYPES")
 
     # Build gvid → name lookup from graph objects
     gvid_names: Dict[int, str] = {}
@@ -1504,11 +1470,7 @@ def _synthesize_vpc_from_data_sources(tfdata: Dict[str, Any]) -> None:
         tfdata: Terraform data dictionary (modified in place)
     """
     # Check if any aws_vpc already exists
-    existing_vpcs = [
-        k
-        for k in tfdata["graphdict"]
-        if helpers.get_no_module_name(k).startswith("aws_vpc.")
-    ]
+    existing_vpcs = [k for k in tfdata["graphdict"] if _is_type(k, "NETWORK_TYPES")]
     if existing_vpcs:
         return
 
@@ -1520,8 +1482,7 @@ def _synthesize_vpc_from_data_sources(tfdata: Dict[str, Any]) -> None:
         vpc_id = meta.get("vpc_id", "")
         if not vpc_id or not isinstance(vpc_id, str):
             continue
-        node_type = node_name.split(".")[0] if "." in node_name else ""
-        if node_type == "aws_subnet":
+        if node_name.startswith(_types_on_any_cloud("SUBNET_TYPES")):
             vpc_subnets.setdefault(vpc_id, []).append(node_name)
 
     if not vpc_subnets:
@@ -1529,7 +1490,7 @@ def _synthesize_vpc_from_data_sources(tfdata: Dict[str, Any]) -> None:
 
     for vpc_id, subnets in vpc_subnets.items():
         # Create synthetic VPC node named after the vpc_id
-        vpc_node = f"aws_vpc.{vpc_id}"
+        vpc_node = f"{_types_on_any_cloud('NETWORK_TYPES')[0]}{vpc_id}"
         if vpc_node in tfdata["graphdict"]:
             continue
 
@@ -1596,7 +1557,7 @@ def _place_data_sources_in_subnets(
     # Build subnet_id → subnet_node lookup
     subnet_id_map: Dict[str, str] = {}
     for node_name in tfdata["graphdict"]:
-        if not helpers.get_no_module_name(node_name).startswith("aws_subnet."):
+        if not _is_type(node_name, "SUBNET_TYPES"):
             continue
         meta = tfdata.get("meta_data", {}).get(node_name, {})
         sid = meta.get("id", "")
@@ -1610,7 +1571,7 @@ def _place_data_sources_in_subnets(
         if node_name not in tfdata["graphdict"]:
             continue
         # Skip subnet nodes themselves
-        if helpers.get_no_module_name(node_name).startswith("aws_subnet."):
+        if _is_type(node_name, "SUBNET_TYPES"):
             continue
         meta = tfdata.get("meta_data", {}).get(node_name, {})
         # Collect candidate subnet IDs from metadata
@@ -1975,7 +1936,7 @@ def needs_multiple(resource: str, parent: str, tfdata: Dict[str, Any]) -> bool:
         or resource.split(".")[0] in GROUP_NODES
     )
     not_shared_service = resource.split(".")[0] not in SHARED_SERVICES
-    if helpers.get_no_module_name(resource).split(".")[0] == "aws_security_group":
+    if _is_type(resource, "FIREWALL_BOX_TYPES"):
         # parent may be a synthetic/consolidated node absent from original_metadata
         parent_count = tfdata["original_metadata"].get(parent, {}).get("count")
         security_group_with_count = (
@@ -1988,7 +1949,7 @@ def needs_multiple(resource: str, parent: str, tfdata: Dict[str, Any]) -> bool:
         if resource in tfdata["meta_data"]
         else False
     )
-    not_unique_resource = "aws_route_table." not in resource
+    not_unique_resource = not _is_type(resource, "NEVER_NUMBERED_TYPES")
     if (
         (
             (target_is_group and target_has_count)
@@ -2117,6 +2078,36 @@ def _annotation_groups(tfdata: Dict[str, Any], logical_types: Set[str]) -> List[
             ):
                 groups.append(name)
     return groups
+
+
+def handle_numbered_resources(tfdata: Dict[str, Any]) -> Dict[str, Any]:
+    """Apply the handler configs' ``numbered_transformations``.
+
+    The same transformers as ``transformations``, run once every resource is
+    numbered and in its subnet: for boxes that depend on which copy a
+    resource is, such as the availability zone of each Azure VM.
+    """
+    types = {helpers.get_no_module_name(k).split(".")[0] for k in tfdata["node_list"]}
+    for pattern, config in (_load_handler_configs(tfdata) or {}).items():
+        steps = config.get("numbered_transformations")
+        if steps and any(pattern in t for t in types):
+            tfdata = apply_transformation_pipeline(tfdata, steps)
+    return tfdata
+
+
+def drop_links_to_unnumbered_names(tfdata: Dict[str, Any]) -> Dict[str, Any]:
+    """Remove links to the name a resource had before it was numbered.
+
+    Once ``x.this`` is ``x.this[0]~1``, ``x.this[1]~2`` and so on, a link
+    still naming ``x.this`` points at no node. It is never drawn, but it stays
+    in exported graphs (issue #343). Runs after numbering and matching, which
+    use such links to pair each copy with its own counterpart.
+    """
+    graph = tfdata["graphdict"]
+    numbered = {helpers.without_own_index(node) for node in graph if "~" in node}
+    for node, targets in graph.items():
+        graph[node] = [t for t in targets if t in graph or t not in numbered]
+    return tfdata
 
 
 def group_repeated_types(tfdata: Dict[str, Any]) -> Dict[str, Any]:
@@ -2336,9 +2327,7 @@ def extend_sg_groups(tfdata: Dict[str, Any]) -> Dict[str, Any]:
         Updated tfdata with extended security groups
     """
     list_of_sgs = [
-        s
-        for s in tfdata["graphdict"]
-        if helpers.get_no_module_name(s).startswith("aws_security_group")
+        s for s in tfdata["graphdict"] if _is_type(s, "FIREWALL_GROUP_TYPES")
     ]
     for sg in list_of_sgs:
         expanded = False
@@ -2472,8 +2461,7 @@ def extend_sg_groups(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     all_sgs = [
         s
         for s in list(tfdata["graphdict"])
-        if helpers.get_no_module_name(s).startswith("aws_security_group")
-        and "rule" not in s
+        if _is_type(s, "FIREWALL_GROUP_TYPES") and "rule" not in s
     ]
     for sg in all_sgs:
         if sg not in tfdata["graphdict"]:
@@ -2517,10 +2505,10 @@ def add_multiples_to_parents(
                     suffixed_name = resource + "~" + existing_suffix
             else:
                 # For subnets without ~ suffix: only add the instance matching the subnet's position
-                if "aws_subnet" in parent:
+                if _is_type(parent, "SUBNET_TYPES"):
                     # Get all subnets sorted to determine position
                     all_subnets = sorted(
-                        [k for k in tfdata["graphdict"].keys() if "aws_subnet" in k]
+                        [k for k in tfdata["graphdict"] if _is_type(k, "SUBNET_TYPES")]
                     )
                     try:
                         subnet_position = all_subnets.index(parent) + 1
@@ -2542,10 +2530,10 @@ def add_multiples_to_parents(
                     not tfdata["meta_data"][parent.split("~")[0]].get("count")
                     or tfdata["meta_data"][parent.split("~")[0]].get("count") == 1
                 )
-                and not parent.startswith("aws_group.shared")
+                and not parent.startswith(_types_on_any_cloud("SHARED_GROUP_NAMES"))
                 and not suffixed_name in tfdata["graphdict"][parent]
                 and not ("cluster" in suffixed_name and "cluster" in parent)
-                and "aws_route_table." not in resource
+                and not _is_type(resource, "NEVER_NUMBERED_TYPES")
             ):
                 tfdata["graphdict"][parent].append(suffixed_name)
                 helpers.safe_remove_connection(tfdata, parent, resource)
@@ -2720,7 +2708,7 @@ def handle_singular_references(tfdata: Dict[str, Any]) -> Dict[str, Any]:
             if (
                 "~" in c
                 and helpers.consolidated_node_check(node, tfdata)
-                and "aws_subnet" not in node
+                and not _is_type(node, "SUBNET_TYPES")
             ):
                 # Check if connection should skip automatic expansion
                 should_skip = any(
@@ -2753,7 +2741,7 @@ def cleanup_cross_subnet_connections(tfdata: Dict[str, Any]) -> Dict[str, Any]:
         Updated tfdata with cross-subnet connections removed
     """
     # Get all subnets and build a map of which resources are in which subnet
-    subnets = helpers.list_of_dictkeys_containing(tfdata["graphdict"], "aws_subnet")
+    subnets = [n for n in tfdata["graphdict"] if _is_type(n, "SUBNET_TYPES")]
     resource_to_subnets = {}  # Maps resource name to list of subnets containing it
 
     for subnet in subnets:
@@ -2779,7 +2767,7 @@ def cleanup_cross_subnet_connections(tfdata: Dict[str, Any]) -> Dict[str, Any]:
                 continue
 
             # Skip if the connection is a special node (groups, shared services, etc.)
-            if connection.startswith("aws_group.") or connection.startswith("aws_az."):
+            if _is_type(connection, "ZONE_AND_GROUP_TYPES"):
                 continue
 
             # Get the subnets the target resource is in
@@ -2910,14 +2898,17 @@ def create_multiple_resources(tfdata: Dict[str, Any]) -> Dict[str, Any]:
         if resource not in tfdata["graphdict"]:
             parents_list = helpers.list_of_parents(tfdata["graphdict"], resource)
             for parent in parents_list:
-                if not parent.startswith("aws_group.shared") and "~" not in parent:
+                if (
+                    not parent.startswith(_types_on_any_cloud("SHARED_GROUP_NAMES"))
+                    and "~" not in parent
+                ):
                     helpers.safe_remove_connection(tfdata, parent, resource)
 
     # Clean up original security group nodes
     security_group_list = [
         k
         for k in tfdata["graphdict"]
-        if helpers.get_no_module_name(k).startswith("aws_security_group") and "~" in k
+        if _is_type(k, "FIREWALL_GROUP_TYPES") and "~" in k
     ]
     for security_group in security_group_list:
         check_original = security_group.split("~")[0]

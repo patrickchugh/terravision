@@ -334,6 +334,80 @@ def handle_module(
     return {"tf_file_paths": tf_file_paths, "module_source_dict": module_source_dict}
 
 
+def is_override_file(filename: str) -> bool:
+    """Whether Terraform merges this file over the others in its folder."""
+    name = os.path.basename(filename)
+    return name == "override.tf" or name.endswith("_override.tf")
+
+
+def _labelled_blocks(
+    parsed: Dict[str, Any], section: str
+) -> Dict[Tuple[str, ...], Dict[str, Any]]:
+    """Each block of a section by its labels: type and name, or name alone."""
+    blocks: Dict[Tuple[str, ...], Dict[str, Any]] = {}
+    for element in parsed.get(section) or []:
+        for label, body in element.items():
+            if section in ("resource", "data"):
+                for name, attrs in body.items():
+                    blocks[(label, name)] = attrs
+            else:
+                blocks[(label,)] = body
+    return blocks
+
+
+def apply_overrides(parsed: Dict[str, Any], overrides: List[Dict[str, Any]]) -> None:
+    """Merge a folder's override files into one parsed file, as Terraform does.
+
+    An argument in an override block replaces the same argument, or all
+    nested blocks of the same type, in the block with the same labels (issue
+    #311). Overrides apply in order, so the last one wins.
+    """
+    for override in overrides:
+        for section in ("module", "resource", "data", "variable", "output", "provider"):
+            originals = _labelled_blocks(parsed, section)
+            for labels, attrs in _labelled_blocks(override, section).items():
+                if labels in originals and isinstance(attrs, dict):
+                    originals[labels].update(attrs)
+        # locals have no labels: each name overrides the one of that name
+        values = {
+            k: v for block in override.get("locals") or [] for k, v in block.items()
+        }
+        for block in parsed.get("locals") or []:
+            block.update({k: v for k, v in values.items() if k in block})
+
+
+def _load_tf_file(filename: str, raw_content: str) -> Optional[Dict[str, Any]]:
+    """Parse one file's HCL, or warn and return None."""
+    try:
+        return helpers.load_hcl(io.StringIO(raw_content))
+    except Exception:
+        # Retry with preprocessed content to fix known parser limitations
+        try:
+            return helpers.load_hcl(io.StringIO(_preprocess_hcl(raw_content)))
+        except Exception as error:
+            click.echo(
+                click.style(
+                    f"    WARNING: HCL parsing error in {filename} ({error}); "
+                    "resources declared in this file will be skipped",
+                    fg="yellow",
+                )
+            )
+            return None
+
+
+def _folder_overrides(folder: str) -> List[Dict[str, Any]]:
+    """The folder's parsed override files, in the order Terraform reads them."""
+    found = []
+    for name in sorted(os.listdir(folder or ".")):
+        if is_override_file(name):
+            path = os.path.join(folder, name)
+            with open(path, "r", encoding="utf8") as f:
+                parsed = _load_tf_file(path, f.read())
+            if parsed:
+                found.append(parsed)
+    return found
+
+
 def iterative_parse(
     tf_file_paths: List[str],
     hcl_dict: Dict[str, Any],
@@ -375,6 +449,8 @@ def iterative_parse(
             f"{len(terraform_modules)} module(s)"
         )
 
+    overrides: Dict[str, List[Dict[str, Any]]] = {}
+
     # Parse each Terraform file
     for filename in tf_file_paths:
         filepath = Path(filename)
@@ -401,23 +477,18 @@ def iterative_parse(
         if unattached:
             tf_unattached_comments.extend(unattached)
 
-        # Attempt to parse HCL2 content
-        try:
-            hcl_dict[filename] = helpers.load_hcl(io.StringIO(raw_content))
-        except Exception:
-            # Retry with preprocessed content to fix known parser limitations
-            try:
-                preprocessed = _preprocess_hcl(raw_content)
-                hcl_dict[filename] = helpers.load_hcl(io.StringIO(preprocessed))
-            except Exception as error:
-                click.echo(
-                    click.style(
-                        f"    WARNING: HCL parsing error in {filename} ({error}); "
-                        "resources declared in this file will be skipped",
-                        fg="yellow",
-                    )
-                )
-                continue
+        # Override files are not sources of their own: Terraform merges them
+        # over the blocks they name in the folder's other files
+        if is_override_file(filename):
+            continue
+        parsed = _load_tf_file(filename, raw_content)
+        if parsed is None:
+            continue
+        folder = os.path.dirname(filename)
+        if folder not in overrides:
+            overrides[folder] = _folder_overrides(folder)
+        apply_overrides(parsed, overrides[folder])
+        hcl_dict[filename] = parsed
 
         # Extract specified sections from parsed HCL
         for section in extract_sections:

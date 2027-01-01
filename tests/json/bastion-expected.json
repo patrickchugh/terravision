@@ -62,12 +62,10 @@
     "module.private-vpc.aws_route_table.vpc_public_rt"
   ],
   "module.private-vpc.aws_route_table.vpc_private_rt": [
-    "module.private-vpc.aws_route.private_nat_gateway",
-    "module.private-vpc.aws_route_table_association.private"
+    "module.private-vpc.aws_route.private_nat_gateway"
   ],
   "module.private-vpc.aws_route_table.vpc_public_rt": [
-    "module.private-vpc.aws_route.public_internet_gateway",
-    "module.private-vpc.aws_route_table_association.public"
+    "module.private-vpc.aws_route.public_internet_gateway"
   ],
   "module.private-vpc.aws_route_table_association.private[0]~1": [
     "module.private-vpc.aws_route_table.vpc_private_rt"

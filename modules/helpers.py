@@ -549,6 +549,29 @@ def without_own_index(node: str) -> str:
     return ".".join(parts)
 
 
+def nodes_named_by(nodes: List[str], references: List[Any]) -> List[str]:
+    """Those of ``nodes`` whose resource address appears in the references.
+
+    On a plan against empty state no subnet has an id yet, so matching by id
+    makes every subnet a match, and an autoscaling group set to
+    ``aws_subnet.private[*].id`` was expanded into the public and data
+    subnets too. The HCL expression still names the resource:
+    ``aws_subnet.private[*].id``, ``[for s in aws_subnet.private : s.id]``
+    and ``[aws_subnet.private_a.id, aws_subnet.private_b.id]`` all name their
+    subnets. Returns an empty list when no such resource is named, for
+    example for a data source or a resolved list of ids.
+    """
+    addresses = {n: get_no_module_name(without_own_index(n)) for n in nodes}
+    types = {address.split(".")[0] for address in addresses.values()}
+    named = {
+        ".".join(found.split(".")[-2:])
+        for reference in references
+        for found in extract_terraform_resource(str(reference))
+        if found.split(".")[-2] in types
+    }
+    return sorted(n for n, address in addresses.items() if address in named)
+
+
 _CIDR_ATTRIBUTES = {
     "aws_vpc": "cidr_block",
     "aws_subnet": "cidr_block",

@@ -28,12 +28,7 @@ JUSTIFICATION = "Why not config-driven:"
 # Handler functions written before this test, still to be converted to
 # config or justified (the 0.60.0 audit). This list may only shrink: a new
 # function must carry its justification from the start.
-NOT_YET_JUSTIFIED = {
-    # Deferred to the next release: #342 (EKS), #343 (EFS); the WAF handler
-    # and GCP template move go with the 0.60 bug fixes
-    "aws:aws_handle_efs",
-    "aws:aws_handle_eks",
-}
+NOT_YET_JUSTIFIED: set = set()
 
 # CO-013: about 30 operations. Raise only with a reused pattern (CO-010).
 MAX_TRANSFORMERS = 30

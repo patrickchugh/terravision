@@ -5,7 +5,7 @@ professional cloud architecture diagrams. Each transformer is a pure function
 that can be composed via configuration.
 """
 
-from typing import Dict, List, Any, Callable, Optional
+from typing import Dict, List, Any, Callable, Optional, Set
 import copy
 import re
 import modules.helpers as helpers
@@ -18,6 +18,7 @@ def expand_to_numbered_instances(
     skip_if_numbered: bool = True,
     inherit_connections: bool = True,
     parent_pattern: str = "aws_subnet",
+    default_parent_name: str = "",
 ) -> Dict[str, Any]:
     """Expand single resource into numbered instances (~1, ~2, ~3) per subnet.
 
@@ -33,6 +34,8 @@ def expand_to_numbered_instances(
         parent_pattern: Group nodes to spread instances across. Defaults to
                         "aws_subnet" for the existing AWS handlers; Azure and GCP
                         pass their own subnet type.
+        default_parent_name: Word in the names of the subnets to use when the
+                        resource lists none, such as "private" (off when empty)
 
     Returns:
         Updated tfdata with numbered instances
@@ -41,6 +44,7 @@ def expand_to_numbered_instances(
         tfdata["graphdict"], resource_pattern
     )
     subnets = helpers.list_of_dictkeys_containing(tfdata["graphdict"], parent_pattern)
+    placed = set()
 
     for resource in list(resources):
         if skip_if_numbered and "~" in resource:
@@ -54,16 +58,21 @@ def expand_to_numbered_instances(
             # "known after apply" markers arrive as bool True
             subnet_ids = []
 
-        # Find matching subnets
-        matching_subnets = []
-        for subnet in subnets:
-            subnet_id = tfdata["meta_data"].get(subnet, {}).get("id", "")
-            if not isinstance(subnet_id, str):
-                # "known after apply" markers arrive as bool True; treat them
-                # like an unresolved (empty) id, which matches any reference
-                subnet_id = ""
-            if any(subnet_id in str(sid) for sid in subnet_ids):
-                matching_subnets.append(subnet)
+        # Find matching subnets: by the addresses the source names, since on a
+        # first deploy no subnet has an id yet and matching by id would put a
+        # resource for the private subnets in the public ones too (issue #342)
+        matching_subnets = helpers.nodes_named_by(subnets, subnet_ids)
+        if not matching_subnets:
+            for subnet in subnets:
+                subnet_id = tfdata["meta_data"].get(subnet, {}).get("id", "")
+                if not isinstance(subnet_id, str):
+                    # "known after apply" markers arrive as bool True; treat them
+                    # like an unresolved (empty) id, which matches any reference
+                    subnet_id = ""
+                if any(subnet_id in str(sid) for sid in subnet_ids):
+                    matching_subnets.append(subnet)
+        if not subnet_ids and default_parent_name:
+            matching_subnets = [s for s in subnets if default_parent_name in s.lower()]
 
         matching_subnets = sorted(matching_subnets)
 
@@ -71,6 +80,7 @@ def expand_to_numbered_instances(
         if len(matching_subnets) > 1:
             for i, subnet in enumerate(matching_subnets, start=1):
                 numbered = f"{resource}~{i}"
+                placed.add(numbered)
                 # Inherit connections based on parameter
                 if inherit_connections:
                     tfdata["graphdict"][numbered] = list(
@@ -123,8 +133,7 @@ def expand_to_numbered_instances(
         for connection in subnet_connections:
             # Check if this is a numbered instance
             match = re.search(r"(.+)~(\d+)$", connection)
-            if match:
-                base_resource = match.group(1)
+            if match and connection not in placed:
                 instance_num = int(match.group(2))
 
                 # If this numbered instance doesn't match the subnet's position, remove it
@@ -284,6 +293,8 @@ def move_into_group(
     group_name: str,
     detach_incoming: bool = False,
     skip_hidden: bool = False,
+    entry_patterns: Optional[List[str]] = None,
+    shared_patterns: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """Draw every resource matching a pattern inside one named box.
 
@@ -302,6 +313,12 @@ def move_into_group(
             those from TerraVision's own nodes (``tv_``), so the box is
             reached through one arrow
         skip_hidden: Leave out resources of hidden types
+        entry_patterns: Types a system is entered through, such as a load
+            balancer's forwarding rule. When resources linked to different
+            ones are not linked to each other they are separate systems, and
+            each gets a box: ``group_name``, ``group_name~2`` and so on
+        shared_patterns: With entry_patterns, types several systems may use
+            (a health check), which do not join them into one
 
     Returns:
         Updated tfdata with the resources inside the box
@@ -334,7 +351,60 @@ def move_into_group(
         for resource in resources:
             if resource in children:
                 children.remove(resource)
-    return create_group_node(tfdata, group_name, resources)
+    systems = [resources]
+    if entry_patterns:
+        found = _linked_sets(tfdata["graphdict"], resources, shared_patterns or [])
+        entries = tuple(entry_patterns)
+        entered = [
+            any(helpers.get_no_module_name(r).startswith(entries) for r in system)
+            for system in found
+        ]
+        # With one way in, parts the plan does not link to it are still its own
+        if sum(entered) > 1:
+            systems = found
+    for number, system in enumerate(systems, start=1):
+        name = group_name if number == 1 else f"{group_name}~{number}"
+        tfdata = create_group_node(tfdata, name, system)
+    return tfdata
+
+
+def _linked_sets(
+    graph: Dict[str, List[str]], nodes: List[str], shared_patterns: List[str]
+) -> List[List[str]]:
+    """Split ``nodes`` into sets linked to each other, in either direction.
+
+    Nodes of a shared type do not join sets; each goes with the first set it
+    is linked to, as a node is drawn in one box only.
+    """
+
+    def is_shared(node: str) -> bool:
+        return helpers.get_no_module_name(node).startswith(tuple(shared_patterns))
+
+    members = set(nodes)
+    linked: Dict[str, Set[str]] = {node: set() for node in nodes}
+    for node in nodes:
+        for target in members.intersection(graph[node]):
+            linked[node].add(target)
+            linked[target].add(node)
+
+    seen: Set[str] = set()
+    sets = []
+    # Shared nodes last, so one only starts a set when nothing uses it
+    for start in sorted(nodes, key=lambda n: (is_shared(n), n)):
+        if start in seen:
+            continue
+        found, queue = [], [start]
+        seen.add(start)
+        while queue:
+            node = queue.pop()
+            found.append(node)
+            if is_shared(node):
+                continue
+            for other in sorted(linked[node] - seen):
+                seen.add(other)
+                queue.append(other)
+        sets.append(sorted(found))
+    return sets
 
 
 def _group_node_types(tfdata: Dict[str, Any]) -> List[str]:
@@ -449,12 +519,16 @@ def _boxes_above(
 def redirect_to_security_group(
     tfdata: Dict[str, Any],
     resource_pattern: str,
+    network_pattern: str = "aws_vpc.",
+    firewall_pattern: str = "aws_security_group",
 ) -> Dict[str, Any]:
     """Redirect VPC connections to security group if resource has one.
 
     Args:
         tfdata: Terraform data dictionary
         resource_pattern: Pattern to match resources
+        network_pattern: The network box holding the resource
+        firewall_pattern: The firewall box to draw it in instead
 
     Returns:
         Updated tfdata with redirected connections
@@ -462,13 +536,13 @@ def redirect_to_security_group(
     resources = helpers.list_of_dictkeys_containing(
         tfdata["graphdict"], resource_pattern
     )
-    vpcs = helpers.list_of_dictkeys_containing(tfdata["graphdict"], "aws_vpc.")
+    vpcs = helpers.list_of_dictkeys_containing(tfdata["graphdict"], network_pattern)
 
     for resource in resources:
         for connection in tfdata["graphdict"].get(resource, []):
             # Check if connection has security group
             sg_parents = helpers.list_of_parents(tfdata["graphdict"], connection)
-            security_groups = [p for p in sg_parents if "aws_security_group" in p]
+            security_groups = [p for p in sg_parents if firewall_pattern in p]
 
             if security_groups:
                 # Replace resource with security group in VPC
@@ -706,8 +780,7 @@ def link_via_shared_child(
     Returns:
         Updated tfdata with direct links
     """
-    from modules.config.cloud_config_aws import AWS_GROUP_NODES
-
+    group_types = _group_node_types(tfdata)
     graphdict = tfdata["graphdict"]
     sources = sorted([s for s in graphdict.keys() if source_pattern in s])
     targets = sorted([s for s in graphdict.keys() if target_pattern in s])
@@ -735,7 +808,7 @@ def link_via_shared_child(
                                 parent_type = helpers.get_no_module_name(parent).split(
                                     "."
                                 )[0]
-                                if parent_type not in AWS_GROUP_NODES:
+                                if parent_type not in group_types:
                                     helpers.safe_remove_connection(
                                         tfdata, parent, target
                                     )
@@ -975,7 +1048,7 @@ def insert_intermediate_node(
     tfdata: Dict[str, Any],
     parent_pattern: str,
     child_pattern: str,
-    intermediate_node_generator: Callable[[str, Dict[str, Any]], str],
+    intermediate_node_generator: Callable[[str, Dict[str, Any]], Optional[str]],
     create_if_missing: bool = True,
     one_per_parent: bool = False,
     plan_metadata_keys: Optional[List[str]] = None,
@@ -989,7 +1062,8 @@ def insert_intermediate_node(
         parent_pattern: Pattern to match parent resources
         child_pattern: Pattern to match child resources
         intermediate_node_generator: Function that generates intermediate node name
-                                     from child resource and its metadata
+                                     from child resource and its metadata, or
+                                     None to leave that child where it is
         create_if_missing: Create intermediate node if it doesn't exist
         one_per_parent: Give each parent its own numbered copy of an
             intermediate node another parent already has (see
@@ -1009,7 +1083,9 @@ def insert_intermediate_node(
         child_parents = [p for p in parents if child in tfdata["graphdict"].get(p, [])]
 
         if plan_metadata_keys:
-            plan = (tfdata.get("original_metadata") or {}).get(child) or {}
+            originals = tfdata.get("original_metadata") or {}
+            # A copy TerraVision numbered itself has only its original's plan
+            plan = originals.get(child) or originals.get(child.split("~")[0]) or {}
             target = tfdata["meta_data"].setdefault(child, {})
             for key in plan_metadata_keys:
                 if key in plan:
@@ -1018,6 +1094,8 @@ def insert_intermediate_node(
         # Generate intermediate node name
         child_metadata = tfdata["meta_data"].get(child, {})
         intermediate = intermediate_node_generator(child, child_metadata)
+        if not intermediate:
+            continue
         if one_per_parent:
             intermediate = _copy_for_parents(
                 tfdata, intermediate, child_parents, parents

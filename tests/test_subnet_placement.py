@@ -17,6 +17,7 @@ handlers used to lose their way because of that:
 
 import pytest
 
+from modules import helpers
 from modules import resource_handlers_aws as aws
 from modules import resource_transformers as transformers
 
@@ -101,10 +102,10 @@ def test_subnets_named_by_matches_module_prefixed_nodes():
         "module.vpc.aws_subnet.private[0]~1",
         "module.vpc.aws_subnet.public[0]~1",
     ]
-    assert aws._subnets_named_by(
+    assert helpers.nodes_named_by(
         subnets, ["${module.vpc.aws_subnet.private[*].id}"]
     ) == ["module.vpc.aws_subnet.private[0]~1"]
-    assert aws._subnets_named_by(subnets, ["subnet-0123456789"]) == []
+    assert helpers.nodes_named_by(subnets, ["subnet-0123456789"]) == []
 
 
 @pytest.mark.parametrize(
