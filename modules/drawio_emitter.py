@@ -9,11 +9,13 @@ Replaces the ``graphviz2drawio`` library dependency.
 
 import base64
 import html
+import itertools
 import math
 import os
 import re
 import xml.etree.ElementTree as ET
-from typing import Dict, Optional, Set, Tuple
+from types import ModuleType
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
 import modules.helpers as helpers
 from modules.xdot_parser import XdotCluster, XdotEdge, XdotGraph, XdotNode
@@ -124,6 +126,33 @@ GROUP_CENTER_STYLE_MAP = {
 }
 
 
+# What the Terraform-style aliases in resource_classes start with
+_ALIAS_PREFIXES = ("aws_", "azurerm_", "azuread_", "google_", "tv_", "gcp_")
+
+
+def _provider_modules(provider: str) -> List[ModuleType]:
+    """A provider's resource_classes package and every module in it."""
+    import importlib
+    import pkgutil
+
+    pkg_name = f"resource_classes.{provider}"
+    try:
+        pkg = importlib.import_module(pkg_name)
+    except ModuleNotFoundError:
+        return []
+    pkg_path = getattr(pkg, "__path__", None)
+    if not pkg_path:
+        return []
+    modules = [pkg]
+    for _importer, modname, _ispkg in pkgutil.iter_modules(pkg_path):
+        try:
+            modules.append(importlib.import_module(f"{pkg_name}.{modname}"))
+        # Best effort: a module that fails to import has no icons to map
+        except Exception:  # noqa: S112
+            continue
+    return modules
+
+
 def _build_class_to_alias_map() -> Dict[str, str]:
     """Auto-generate ClassName → terraform_alias map from resource_classes.
 
@@ -131,49 +160,18 @@ def _build_class_to_alias_map() -> Dict[str, str]:
     assignments like ``aws_eip = ElasticIP`` and builds a reverse mapping
     so the emitter can resolve Graphviz node IDs to terraform resource types.
     """
-    import importlib
     import inspect
-    import pkgutil
 
     mapping: Dict[str, str] = {}
     for provider in ("aws", "azure", "gcp"):
-        pkg_name = f"resource_classes.{provider}"
-        try:
-            pkg = importlib.import_module(pkg_name)
-        except ModuleNotFoundError:
-            continue
-
-        # Scan all submodules in the provider package
-        pkg_path = getattr(pkg, "__path__", None)
-        if not pkg_path:
-            continue
-        modules_to_scan = [pkg]
-        for _importer, modname, _ispkg in pkgutil.iter_modules(pkg_path):
-            try:
-                modules_to_scan.append(importlib.import_module(f"{pkg_name}.{modname}"))
-            # Best effort: a module that fails to import has no icons to map
-            except Exception:  # noqa: S112
-                continue
-
-        for mod in modules_to_scan:
+        for mod in _provider_modules(provider):
             for attr_name in dir(mod):
-                # Skip private/dunder and non-alias names
-                if attr_name.startswith("_"):
-                    continue
-                # Alias names look like terraform types: aws_*, azurerm_*, google_*, tv_*
-                if not any(
-                    attr_name.startswith(p)
-                    for p in ("aws_", "azurerm_", "azuread_", "google_", "tv_", "gcp_")
-                ):
+                if not attr_name.startswith(_ALIAS_PREFIXES):
                     continue
                 obj = getattr(mod, attr_name, None)
-                if obj is None or not inspect.isclass(obj):
-                    continue
-                class_name = obj.__name__
-                # First alias wins (don't overwrite)
-                if class_name not in mapping:
-                    mapping[class_name] = attr_name
-
+                if inspect.isclass(obj):
+                    # First alias wins (don't overwrite)
+                    mapping.setdefault(obj.__name__, attr_name)
     return mapping
 
 
@@ -257,6 +255,502 @@ def _scaled_layout(xdot_graph: XdotGraph, scale: float) -> XdotGraph:
     return graph
 
 
+def _new_mx_model() -> Tuple[ET.Element, ET.Element]:
+    """An empty mxGraphModel, and its root element, which holds every cell."""
+    mx_model = ET.Element("mxGraphModel")
+    mx_model.set("dx", "1326")
+    mx_model.set("dy", "798")
+    mx_model.set("grid", "1")
+    mx_model.set("gridSize", "10")
+    mx_model.set("guides", "1")
+    mx_model.set("tooltips", "1")
+    mx_model.set("connect", "1")
+    mx_model.set("arrows", "1")
+    mx_model.set("fold", "1")
+    mx_model.set("page", "0")
+    mx_model.set("math", "0")
+    mx_model.set("shadow", "0")
+
+    root = ET.SubElement(mx_model, "root")
+
+    # Root cells required by draw.io
+    ET.SubElement(root, "mxCell", id="0")
+    ET.SubElement(root, "mxCell", id="1", parent="0")
+    return mx_model, root
+
+
+def _add_vertex(
+    root: ET.Element,
+    cell_id: str,
+    value: str,
+    style: str,
+    parent_id: str,
+    box: Tuple[float, float, float, float],
+) -> None:
+    """Add a shape; ``box`` is its x, y (within its parent), width and height."""
+    x, y, width, height = box
+    cell = ET.SubElement(
+        root,
+        "mxCell",
+        id=cell_id,
+        value=value,
+        style=style,
+        vertex="1",
+        parent=parent_id,
+    )
+    geo = ET.SubElement(
+        cell,
+        "mxGeometry",
+        x=f"{x:.1f}",
+        y=f"{y:.1f}",
+        width=f"{width:.1f}",
+        height=f"{height:.1f}",
+    )
+    geo.set("as", "geometry")
+
+
+def _flip_y(gv_y: float, xdot_graph: XdotGraph) -> float:
+    """Convert Graphviz Y (origin bottom-left) to draw.io Y (origin top-left)."""
+    _, bottom, _, top = xdot_graph.bounding_box
+    return (top - bottom) - gv_y
+
+
+def _centred_box(
+    node: XdotNode, width: float, height: float, xdot_graph: XdotGraph
+) -> Tuple[float, float, float, float]:
+    """A box of this size in draw.io coordinates, centred where the node is."""
+    cx, cy = node.pos
+    return cx - width / 2, _flip_y(cy, xdot_graph) - height / 2, width, height
+
+
+def _within(
+    parent: Optional[str],
+    box: Tuple[float, float, float, float],
+    cluster_abs_pos: Dict[str, Tuple[float, float]],
+) -> Tuple[float, float, float, float]:
+    """A box measured from its parent cluster's corner, as draw.io expects."""
+    x, y, width, height = box
+    px, py = cluster_abs_pos.get(parent, (0.0, 0.0))
+    return x - px, y - py, width, height
+
+
+def _is_cluster_label(node: XdotNode) -> bool:
+    """Whether a node is the caption of a box rather than a resource."""
+    return node.attrs.get("_clusterlabel") == "1"
+
+
+# ── Clusters ──────────────────────────────────────────────────────────
+
+
+def _cluster_box(
+    cluster: XdotCluster, xdot_graph: XdotGraph, inset: float
+) -> Tuple[float, float, float, float]:
+    """A cluster's box on the page: its bounding box shrunk by ``inset``."""
+    x1, y1, x2, y2 = cluster.bb
+    x1 += inset
+    y1 += inset
+    x2 -= inset
+    y2 -= inset
+    width = x2 - x1
+    height = y2 - y1
+
+    # Add bottom padding for clusters that have label nodes (icons
+    # at bottom) so child containers don't obscure them.
+    has_label_node = any(
+        _is_cluster_label(n) and n.attrs.get("_clusterid") == cluster.name
+        for n in xdot_graph.nodes.values()
+    )
+    if has_label_node:
+        height += 30
+        # A box around a single icon can be narrower than its own label
+        # once the layout is pulled together; widen it to the right, so
+        # the icons inside keep their place
+        width = max(width, _label_width(xdot_graph, cluster.name) + 20)
+    return x1, _flip_y(y2, xdot_graph), width, height
+
+
+def _aws_group_style(class_name: str) -> Optional[str]:
+    """Style of draw.io's own shape for an AWS group, when it has one."""
+    if class_name in GROUP_CENTER_STYLE_MAP:
+        # groupCenter — exact raw style from Sidebar-AWS4.js
+        return GROUP_CENTER_STYLE_MAP[class_name]
+    if class_name in GROUP_SHAPE_MAP:
+        gr_icon, stroke_c, fill_c, font_c = GROUP_SHAPE_MAP[class_name]
+        return (
+            "sketch=0;outlineConnect=0;gradientColor=none;html=1;whiteSpace=wrap;"
+            "fontSize=12;fontStyle=0;shape=mxgraph.aws4.group;"
+            f"grIcon=mxgraph.aws4.{gr_icon};strokeColor={stroke_c};"
+            f"fillColor={fill_c};verticalAlign=top;align=left;spacingLeft=30;"
+            f"fontColor={font_c};dashed=0;container=1;collapsible=0;"
+            "recursiveResize=0;pointerEvents=0;"
+        )
+    if class_name in SIMPLE_GROUP_STYLE_MAP:
+        stroke_c, fill_c, font_c, is_dashed = SIMPLE_GROUP_STYLE_MAP[class_name]
+        return (
+            f"fillColor={fill_c};strokeColor={stroke_c};"
+            f"dashed={'1' if is_dashed else '0'};verticalAlign=top;fontStyle=0;"
+            f"fontColor={font_c};whiteSpace=wrap;html=1;container=1;collapsible=0;"
+        )
+    return None
+
+
+def _drawn_group_style(cluster: XdotCluster) -> str:
+    """Style of a plain box in the colours the cluster was drawn with."""
+    raw_style = cluster.style.get("style", "")
+    stroke = cluster.style.get("color", cluster.style.get("pencolor", "#666666"))
+    fill = cluster.style.get("fillcolor", cluster.style.get("bgcolor", "none"))
+    if "invis" in raw_style:
+        stroke = "none"
+        fill = "none"
+    style = (
+        "rounded=1;arcSize=3;whiteSpace=wrap;html=1;"
+        f"fillColor={fill};strokeColor={stroke};"
+        f"dashed={'1' if 'dashed' in raw_style else '0'};"
+        "verticalAlign=top;align=left;spacingLeft=10;spacingTop=5;"
+        "fontStyle=1;fontSize=14;container=1;collapsible=0;"
+    )
+    # The title's own colour: a GCP VPC is transparent on the blue
+    # cloud box, so its title is white, as in the PNG
+    if cluster.style.get("fontcolor"):
+        style += f"fontColor={cluster.style['fontcolor']};"
+    return style
+
+
+def _cluster_style(cluster: XdotCluster, provider: str) -> str:
+    """draw.io style of a cluster: its native group shape if there is one.
+
+    The native shapes are AWS's; other providers use a generic style with
+    colors from the DOT file (set by resource_classes group definitions).
+    """
+    # e.g., "cluster_VPCgroup.123" → "VPCgroup"
+    class_name = cluster.name.replace("cluster_", "").split(".")[0]
+    native = _aws_group_style(class_name) if provider == "aws" else None
+    return native or _drawn_group_style(cluster)
+
+
+def _cluster_title(cluster: XdotCluster, provider: str) -> str:
+    """The text on a cluster's box.
+
+    For non-AWS providers, if the label is an HTML table with only an image
+    (cloud provider logo), there is no text: _emit_cluster_logos() adds the
+    logo as a separate child cell after all clusters.
+    AWS keeps its cluster label text ("AWS Cloud") as-is.
+    """
+    raw_label = cluster.label or ""
+    if provider != "aws" and "<IMG" in raw_label.upper():
+        return ""
+    return _sanitize_label(raw_label)
+
+
+def _emit_clusters(
+    root: ET.Element,
+    xdot_graph: XdotGraph,
+    inset: float,
+    provider: str,
+    next_id: Callable[[], str],
+) -> Tuple[Dict[str, str], Dict[str, Tuple[float, float]]]:
+    """Add a cell for every cluster, parents before children.
+
+    Returns each cluster's cell id, and its absolute top-left position in
+    draw.io so its child clusters and nodes can compute relative offsets.
+    """
+    cluster_cell_ids: Dict[str, str] = {}
+    cluster_abs_pos: Dict[str, Tuple[float, float]] = {}
+    for cluster_name in _topo_sort_clusters(xdot_graph.clusters):
+        cluster = xdot_graph.clusters[cluster_name]
+        cid = next_id()
+        cluster_cell_ids[cluster_name] = cid
+        box = _cluster_box(cluster, xdot_graph, inset)
+        cluster_abs_pos[cluster_name] = box[:2]
+        _add_vertex(
+            root,
+            cid,
+            _cluster_title(cluster, provider),
+            _cluster_style(cluster, provider),
+            cluster_cell_ids.get(cluster.parent, "1"),
+            # draw.io geometry is relative to immediate parent only
+            _within(cluster.parent, box, cluster_abs_pos),
+        )
+    return cluster_cell_ids, cluster_abs_pos
+
+
+def _emit_cluster_logos(
+    root: ET.Element,
+    xdot_graph: XdotGraph,
+    provider: str,
+    cluster_cell_ids: Dict[str, str],
+    next_id: Callable[[], str],
+) -> None:
+    """Add the provider's logo to the cloud box. AWS has no logo in its box."""
+    if provider == "aws":
+        return
+    for cluster_name, parent_cid in cluster_cell_ids.items():
+        # Extract image path from HTML label
+        img_match = re.search(
+            r'<img\b[^>]*?\bsrc="([^"]+)"',
+            xdot_graph.clusters[cluster_name].label or "",
+            re.IGNORECASE,
+        )
+        if not img_match or not helpers.is_bundled_image(img_match.group(1)):
+            continue
+        icon_path = img_match.group(1)
+        w_px, h_px = _LOGO_ICON_SIZES.get(os.path.basename(icon_path), (180, 32))
+        logo_style = (
+            f"shape=image;imageAspect=0;aspect=fixed;"
+            f"verticalLabelPosition=bottom;verticalAlign=top;"
+            f"image=data:image/png,{_encode_icon_base64(icon_path)};"
+        )
+        # Top-left of the cloud box, as in the PNG. It was placed at the
+        # bottom, measured from the box before it is shrunk for draw.io,
+        # which put the white "Google Cloud" wordmark below the blue box,
+        # invisible on the white page.
+        margin = 15
+        _add_vertex(
+            root, next_id(), "", logo_style, parent_cid, (margin, margin, w_px, h_px)
+        )
+
+
+def _cluster_label_xy(
+    cluster: XdotCluster,
+    label_pos: str,
+    size: Tuple[float, float],
+    inset: float,
+    xdot_graph: XdotGraph,
+) -> Tuple[float, float]:
+    """Where a box's caption goes, for a ``_labelposition`` such as bottom-left.
+
+    Measured from the box as it is drawn: the Graphviz box shrunk by the inset
+    on every side, plus the 30px added at the bottom of boxes that
+    have a label. Measuring from the unshrunk box put the label
+    50px left of its box and below its bottom edge.
+    """
+    w_px, h_px = size
+    x1, y1, x2, _ = cluster.bb
+    box_left = x1 + inset
+    box_right = x2 - inset
+    box_bottom = _flip_y(y1, xdot_graph) - inset + 30
+    margin = 10
+    if "left" in label_pos:
+        x = box_left + margin
+    elif "right" in label_pos:
+        x = box_right - w_px - margin
+    else:  # center
+        x = (box_left + box_right - w_px) / 2
+    if h_px > 40:
+        # A provider logo is taller than the label strip: hang it
+        # below the box, as in the PNG
+        return x, box_bottom + margin
+    return x, box_bottom - h_px - margin
+
+
+def _emit_cluster_labels(
+    root: ET.Element,
+    xdot_graph: XdotGraph,
+    shape_map: dict,
+    inset: float,
+    next_id: Callable[[], str],
+) -> Dict[str, str]:
+    """Add the caption of every box, and return each one's cell id.
+
+    Called after all other shapes so they render on top (z-order = XML order
+    in draw.io). Positions are absolute (parent "1") for the same reason:
+    placed inside clusters, icons are obscured by overlapping child
+    containers.
+    """
+    cell_ids: Dict[str, str] = {}
+    for node_name, node in xdot_graph.nodes.items():
+        if not _is_cluster_label(node):
+            continue
+        cell_ids[node_name] = next_id()
+        style, label, w_px, h_px = _build_cluster_label_style(node, shape_map)
+        cluster = xdot_graph.clusters.get(node.attrs.get("_clusterid", ""))
+        if cluster:
+            label_pos = node.attrs.get("_labelposition", "bottom-left")
+            xy = _cluster_label_xy(cluster, label_pos, (w_px, h_px), inset, xdot_graph)
+            box = (*xy, w_px, h_px)
+            # The name goes beside the icon, away from the box's edge
+            if "right" in label_pos:
+                style = style.replace(_LABEL_BESIDE_ICON, _LABEL_BESIDE_ICON_LEFT)
+        else:
+            box = _centred_box(node, w_px, h_px, xdot_graph)
+        _add_vertex(root, cell_ids[node_name], label, style, "1", box)
+    return cell_ids
+
+
+# ── Nodes ─────────────────────────────────────────────────────────────
+
+
+def _type_from_class(node_name: str, shape_map: dict) -> str:
+    """The Terraform type of a node known only by its Graphviz ID.
+
+    The ID is "provider.category.ClassName.uuid", such as
+    "aws.compute.ElasticIP.xxx" for an aws_eip.
+    """
+    parts = node_name.split(".")
+    if len(parts) < 3:
+        return node_name
+    class_name = parts[-2]
+    # Map Python class name to terraform alias using
+    # auto-generated mapping from resource_classes.
+    resource_type = _get_class_to_alias().get(class_name, class_name)
+    if resource_type != class_name:
+        return resource_type
+    # Try automated match
+    for alias in shape_map:
+        stripped = alias.replace("aws_", "").replace("tv_aws_", "")
+        if stripped.replace("_", "").lower() == class_name.lower():
+            return alias
+    return class_name
+
+
+def _resource_type(node_name: str, node_id_map: Dict[str, str], shape_map: dict) -> str:
+    """The Terraform type a node stands for, from its address if it has one."""
+    resource_name = node_id_map.get(node_name, "")
+    if resource_name:
+        no_module = helpers.get_no_module_name(resource_name) or resource_name
+        resource_type = no_module.split(".")[0]
+    else:
+        resource_type = _type_from_class(node_name, shape_map)
+    return resource_type.split("~")[0]
+
+
+def _emit_page_text(
+    root: ET.Element, cell_id: str, node: XdotNode, xdot_graph: XdotGraph
+) -> None:
+    """Add the title or the legend, which belong to the page, not to a box."""
+    # The drawn legend's circles are local images; _legendhtml has
+    # the same legend with CSS circles.
+    label = node.attrs.get("_legendhtml") or _sanitize_label(node.label)
+    box = _centred_box(node, node.width * DPI, node.height * DPI, xdot_graph)
+    _add_vertex(root, cell_id, label, _build_special_node_style(node), "1", box)
+
+
+def _emit_footer(
+    root: ET.Element, xdot_graph: XdotGraph, next_id: Callable[[], str]
+) -> None:
+    """Add the footer's text as a subtitle, just below the title."""
+    nodes = xdot_graph.nodes.values()
+    title = next((n for n in nodes if n.attrs.get("_titlenode") == "1"), None)
+    footer = next((n for n in nodes if n.attrs.get("_footernode") == "1"), None)
+    if not title or not footer:
+        return
+    # The drawn footer is an HTML table; _footertext has its text in
+    # record syntax.
+    footer_label = _sanitize_label(footer.attrs.get("_footertext") or footer.label)
+    if not footer_label:
+        return
+    # Convert record syntax to one-line subtitle
+    subtitle_text = _convert_record_to_html(footer_label)
+    # Replace <br> with " | " for a compact single line
+    subtitle_text = subtitle_text.replace("<b>", "").replace("</b>", "")
+    subtitle_text = subtitle_text.replace("<br>", " &nbsp;|&nbsp; ")
+    tcx, tcy = title.pos
+    sub_y = _flip_y(tcy, xdot_graph) + title.height * DPI / 2 + 5
+    sub_x = tcx - 300
+    subtitle_style = (
+        "text;html=1;align=center;verticalAlign=top;"
+        "resizable=0;points=[];autosize=1;strokeColor=none;"
+        "fillColor=none;fontSize=16;fontColor=#999999;"
+    )
+    sub_cell = ET.SubElement(
+        root,
+        "mxCell",
+        id=next_id(),
+        value=subtitle_text,
+        style=subtitle_style,
+        vertex="1",
+        parent="1",
+    )
+    sub_geo = ET.SubElement(
+        sub_cell,
+        "mxGeometry",
+        x=f"{sub_x:.1f}",
+        y=f"{sub_y:.1f}",
+        width="600",
+        height="30",
+    )
+    sub_geo.set("as", "geometry")
+
+
+def _emit_node_badges(
+    root: ET.Element,
+    xdot_graph: XdotGraph,
+    cell_ids: Dict[str, str],
+    next_id: Callable[[], str],
+) -> None:
+    """Add the flow step badges of each node.
+
+    Children of the node's cell, on its top-left corner, so they move with
+    it. The drawn badges are images; draw.io gets its own circles.
+    """
+    for node_name, node in xdot_graph.nodes.items():
+        steps = node.attrs.get("_flowsteps")
+        if steps:
+            _emit_step_badges(
+                root,
+                cell_ids[node_name],
+                steps,
+                0.0,
+                0.0,
+                next_id,
+                node.attrs.get("_flowcolors", ""),
+            )
+
+
+# ── Edges ─────────────────────────────────────────────────────────────
+
+
+def _edge_style(edge: XdotEdge) -> str:
+    """draw.io style of an arrow: one- or two-way, solid or dashed."""
+    style = (
+        "html=1;edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;"
+        "jettySize=auto;strokeColor=#7B8894;endArrow=classic;endFill=1;"
+    )
+    if edge.is_bidirectional:
+        style += "startArrow=classic;startFill=1;"
+    if edge.is_dashed:
+        style += "dashed=1;"
+    return style
+
+
+def _emit_edges(
+    root: ET.Element,
+    xdot_graph: XdotGraph,
+    cell_ids: Dict[str, str],
+    next_id: Callable[[], str],
+) -> None:
+    """Add every arrow whose two ends have a cell, with its step badges."""
+    for edge in xdot_graph.edges:
+        eid = next_id()
+        source_cid = cell_ids.get(edge.source)
+        target_cid = cell_ids.get(edge.target)
+        if not source_cid or not target_cid:
+            continue
+
+        edge_cell = ET.SubElement(
+            root,
+            "mxCell",
+            id=eid,
+            value=_sanitize_label(edge.label),
+            style=_edge_style(edge),
+            edge="1",
+            parent="1",
+            source=source_cid,
+            target=target_cid,
+        )
+        # Let draw.io's orthogonalEdgeStyle handle routing natively.
+        # Graphviz spline waypoints caused edges to cross through containers.
+        geo = ET.SubElement(edge_cell, "mxGeometry", relative="1")
+        geo.set("as", "geometry")
+
+        # Flow step badges ride on the edge, a little before its middle so
+        # they clear any label there.
+        if edge.flow_steps:
+            _emit_step_badges(
+                root, eid, edge.flow_steps, -0.4, 0.0, next_id, edge.flow_colors
+            )
+
+
 def emit_drawio(
     xdot_graph: XdotGraph,
     shape_map: dict,
@@ -287,597 +781,64 @@ def emit_drawio(
     xdot_graph = _scaled_layout(xdot_graph, scale)
     inset = CLUSTER_INSET * scale
 
-    bb = xdot_graph.bounding_box
-    graph_height = bb[3] - bb[1]
+    mx_model, root = _new_mx_model()
+    # 0 and 1 are the root cells
+    counter = itertools.count(2)
 
-    # Build mxGraphModel XML
-    mx_model = ET.Element("mxGraphModel")
-    mx_model.set("dx", "1326")
-    mx_model.set("dy", "798")
-    mx_model.set("grid", "1")
-    mx_model.set("gridSize", "10")
-    mx_model.set("guides", "1")
-    mx_model.set("tooltips", "1")
-    mx_model.set("connect", "1")
-    mx_model.set("arrows", "1")
-    mx_model.set("fold", "1")
-    mx_model.set("page", "0")
-    mx_model.set("math", "0")
-    mx_model.set("shadow", "0")
+    def next_id() -> str:
+        return str(next(counter))
 
-    root = ET.SubElement(mx_model, "root")
-
-    # Root cells required by draw.io
-    ET.SubElement(root, "mxCell", id="0")
-    ET.SubElement(root, "mxCell", id="1", parent="0")
+    cluster_cell_ids, cluster_abs_pos = _emit_clusters(
+        root, xdot_graph, inset, provider, next_id
+    )
+    _emit_cluster_logos(root, xdot_graph, provider, cluster_cell_ids, next_id)
 
     # Track generated cell IDs for edge wiring
     cell_ids: Dict[str, str] = {}
-    # Map cluster names to their cell IDs
-    cluster_cell_ids: Dict[str, str] = {}
-
-    cell_counter = [2]  # mutable counter for unique IDs
-
-    def _next_id() -> str:
-        cid = str(cell_counter[0])
-        cell_counter[0] += 1
-        return cid
-
-    def _flip_y(gv_y: float) -> float:
-        """Convert Graphviz Y (origin bottom-left) to draw.io Y (origin top-left)."""
-        return graph_height - gv_y
-
-    def _pts_to_px(inches: float) -> float:
-        """Convert inches to pixels (at 72 DPI, 1 inch = 72 px)."""
-        return inches * DPI
-
-    # ── Clusters ──────────────────────────────────────────────────────
-    # Sort clusters so parents are emitted before children.
-    sorted_clusters = _topo_sort_clusters(xdot_graph.clusters)
-
-    # Store absolute draw.io top-left position of each cluster
-    # so child clusters and nodes can compute relative offsets.
-    cluster_abs_pos: Dict[str, Tuple[float, float]] = {}
-
-    for cluster_name in sorted_clusters:
-        cluster = xdot_graph.clusters[cluster_name]
-        cid = _next_id()
-        cluster_cell_ids[cluster_name] = cid
-
-        # Determine parent cell
-        parent_id = "1"
-        if cluster.parent and cluster.parent in cluster_cell_ids:
-            parent_id = cluster_cell_ids[cluster.parent]
-
-        # Bounding box → absolute draw.io coords, shrunk by CLUSTER_INSET
-        x1, y1, x2, y2 = cluster.bb
-        x1 += inset
-        y1 += inset
-        x2 -= inset
-        y2 -= inset
-        abs_x = x1
-        abs_y = _flip_y(y2)  # top-left in draw.io coords
-        dx_w = x2 - x1
-        dx_h = y2 - y1
-
-        # Add bottom padding for clusters that have label nodes (icons
-        # at bottom) so child containers don't obscure them.
-        has_label_node = any(
-            n.attrs.get("_clusterlabel") == "1"
-            and n.attrs.get("_clusterid") == cluster_name
-            for n in xdot_graph.nodes.values()
-        )
-        if has_label_node:
-            dx_h += 30
-            # A box around a single icon can be narrower than its own label
-            # once the layout is pulled together; widen it to the right, so
-            # the icons inside keep their place
-            dx_w = max(dx_w, _label_width(xdot_graph, cluster_name) + 20)
-
-        cluster_abs_pos[cluster_name] = (abs_x, abs_y)
-
-        # draw.io geometry is relative to immediate parent only
-        dx_x = abs_x
-        dx_y = abs_y
-        if cluster.parent and cluster.parent in cluster_abs_pos:
-            px, py = cluster_abs_pos[cluster.parent]
-            dx_x = abs_x - px
-            dx_y = abs_y - py
-
-        # Cluster style — use native draw.io group shape if available
-        # Extract class name from cluster name (e.g., "cluster_VPCgroup.123" → "VPCgroup")
-        class_name = cluster_name.replace("cluster_", "").split(".")[0]
-        # AWS-specific group shapes; non-AWS providers use generic dashed style
-        # with colors from the DOT file (set by resource_classes group definitions)
-        group_shape = GROUP_SHAPE_MAP.get(class_name) if provider == "aws" else None
-        center_style = (
-            GROUP_CENTER_STYLE_MAP.get(class_name) if provider == "aws" else None
-        )
-        simple_style = (
-            SIMPLE_GROUP_STYLE_MAP.get(class_name) if provider == "aws" else None
-        )
-
-        if center_style:
-            # groupCenter — exact raw style from Sidebar-AWS4.js
-            style_str = center_style
-        elif group_shape:
-            gr_icon, stroke_c, fill_c, font_c = group_shape
-            style_parts = [
-                "sketch=0",
-                "outlineConnect=0",
-                "gradientColor=none",
-                "html=1",
-                "whiteSpace=wrap",
-                "fontSize=12",
-                "fontStyle=0",
-                "shape=mxgraph.aws4.group",
-                f"grIcon=mxgraph.aws4.{gr_icon}",
-                f"strokeColor={stroke_c}",
-                f"fillColor={fill_c}",
-                "verticalAlign=top",
-                "align=left",
-                "spacingLeft=30",
-                f"fontColor={font_c}",
-                "dashed=0",
-                "container=1",
-                "collapsible=0",
-                "recursiveResize=0",
-                "pointerEvents=0",
-            ]
-        elif simple_style:
-            stroke_c, fill_c, font_c, is_dashed = simple_style
-            style_parts = [
-                f"fillColor={fill_c}",
-                f"strokeColor={stroke_c}",
-                f"dashed={'1' if is_dashed else '0'}",
-                "verticalAlign=top",
-                "fontStyle=0",
-                f"fontColor={font_c}",
-                "whiteSpace=wrap",
-                "html=1",
-                "container=1",
-                "collapsible=0",
-            ]
-        else:
-            raw_style = cluster.style.get("style", "")
-            is_invisible = "invis" in raw_style
-            stroke = cluster.style.get(
-                "color", cluster.style.get("pencolor", "#666666")
-            )
-            fill = cluster.style.get("fillcolor", cluster.style.get("bgcolor", "none"))
-            is_dashed = "dashed" in raw_style
-            if is_invisible:
-                stroke = "none"
-                fill = "none"
-            style_parts = [
-                "rounded=1",
-                "arcSize=3",
-                "whiteSpace=wrap",
-                "html=1",
-                f"fillColor={fill}",
-                f"strokeColor={stroke}",
-                f"dashed={'1' if is_dashed else '0'}",
-                "verticalAlign=top",
-                "align=left",
-                "spacingLeft=10",
-                "spacingTop=5",
-                "fontStyle=1",
-                "fontSize=14",
-                "container=1",
-                "collapsible=0",
-            ]
-            # The title's own colour: a GCP VPC is transparent on the blue
-            # cloud box, so its title is white, as in the PNG
-            if cluster.style.get("fontcolor"):
-                style_parts.append(f"fontColor={cluster.style['fontcolor']}")
-
-        if not center_style:
-            style_str = ";".join(style_parts) + ";"
-
-        # Handle cluster labels — for non-AWS providers, if the label is an
-        # HTML table with only an image (cloud provider logo), clear the text
-        # and emit the logo as a separate child cell after all clusters.
-        # AWS keeps its cluster label text ("AWS Cloud") as-is.
-        raw_label = cluster.label or ""
-        if provider != "aws" and ("<IMG" in raw_label.upper() or "<img" in raw_label):
-            label = ""
-        else:
-            label = _sanitize_label(raw_label)
-
-        cell = ET.SubElement(
-            root,
-            "mxCell",
-            id=cid,
-            value=label,
-            style=style_str,
-            vertex="1",
-            parent=parent_id,
-        )
-        geo = ET.SubElement(
-            cell,
-            "mxGeometry",
-            x=f"{dx_x:.1f}",
-            y=f"{dx_y:.1f}",
-            width=f"{dx_w:.1f}",
-            height=f"{dx_h:.1f}",
-        )
-        geo.set("as", "geometry")
-
-    # ── Cluster logo images (provider logos at bottom of cloud group) ──
-    # AWS doesn't use provider logos in clusters.
-    if provider != "aws":
-        for cluster_name in sorted_clusters:
-            cluster = xdot_graph.clusters[cluster_name]
-            raw_label = cluster.label or ""
-            if "<IMG" not in raw_label.upper() and "<img" not in raw_label:
-                continue
-            # Extract image path from HTML label
-            img_match = re.search(
-                r'<img\b[^>]*?\bsrc="([^"]+)"', raw_label, re.IGNORECASE
-            )
-            if not img_match or not helpers.is_bundled_image(img_match.group(1)):
-                continue
-            icon_path = img_match.group(1)
-            icon_basename = os.path.basename(icon_path)
-            logo_size = _LOGO_ICON_SIZES.get(icon_basename, (180, 32))
-
-            b64 = _encode_icon_base64(icon_path)
-            logo_id = _next_id()
-            logo_style = (
-                f"shape=image;imageAspect=0;aspect=fixed;"
-                f"verticalLabelPosition=bottom;verticalAlign=top;"
-                f"image=data:image/png,{b64};"
-            )
-            # Top-left of the cloud box, as in the PNG. It was placed at the
-            # bottom, measured from the box before it is shrunk for draw.io,
-            # which put the white "Google Cloud" wordmark below the blue box,
-            # invisible on the white page.
-            w_px, h_px = logo_size
-            margin = 15
-            logo_x = margin
-            logo_y = margin
-
-            parent_cid = cluster_cell_ids.get(cluster_name, "1")
-            logo_cell = ET.SubElement(
-                root,
-                "mxCell",
-                id=logo_id,
-                value="",
-                style=logo_style,
-                vertex="1",
-                parent=parent_cid,
-            )
-            logo_geo = ET.SubElement(
-                logo_cell,
-                "mxGeometry",
-                x=f"{logo_x:.1f}",
-                y=f"{logo_y:.1f}",
-                width=f"{w_px:.1f}",
-                height=f"{h_px:.1f}",
-            )
-            logo_geo.set("as", "geometry")
-
-    # ── Nodes ─────────────────────────────────────────────────────────
-    footer_label = ""
-    _title_cell_id = None
-    _title_node = None
-
     for node_name, node in xdot_graph.nodes.items():
-        cid = _next_id()
+        cid = next_id()
         cell_ids[node_name] = cid
-
-        # Determine if this is a special node
-        is_title = node.attrs.get("_titlenode") == "1"
-        is_footer = node.attrs.get("_footernode") == "1"
-        is_legend = node.attrs.get("_legendnode") == "1"
-        is_cluster_label = node.attrs.get("_clusterlabel") == "1"
-
-        # Find innermost parent cluster (smallest area that contains node)
-        parent_id = "1"
-        parent_cluster = None
-        if not (is_title or is_footer or is_legend):
-            parent_cluster = _find_innermost_cluster(node, xdot_graph.clusters)
-            if parent_cluster and parent_cluster.name in cluster_cell_ids:
-                parent_id = cluster_cell_ids[parent_cluster.name]
-
-        # Node center in Graphviz coords
-        cx, cy = node.pos
-
-        if is_footer:
-            # Skip footer — its content is merged into the title as a subtitle.
-            # The drawn footer is an HTML table; _footertext has its text in
-            # record syntax.
-            footer_label = _sanitize_label(node.attrs.get("_footertext") or node.label)
+        if node.attrs.get("_footernode") == "1" or _is_cluster_label(node):
+            # Added below: the footer as a subtitle, the labels on top of all
             continue
-        elif is_title:
-            # Title node — will have footer subtitle appended below
-            style_str = _build_special_node_style(node)
-            label = _sanitize_label(node.label)
-            # Store title cell ID so we can append footer subtitle later
-            _title_cell_id = cid
-            _title_node = node
-            parent_id = "1"
-            w_px = _pts_to_px(node.width)
-            h_px = _pts_to_px(node.height)
-        elif is_legend:
-            style_str = _build_special_node_style(node)
-            # The drawn legend's circles are local images; _legendhtml has
-            # the same legend with CSS circles.
-            label = node.attrs.get("_legendhtml") or _sanitize_label(node.label)
-            parent_id = "1"
-            w_px = _pts_to_px(node.width)
-            h_px = _pts_to_px(node.height)
-        elif is_cluster_label:
-            # Defer cluster labels to emit AFTER all other cells
-            # so they render on top (z-order = XML order in draw.io)
+        if "1" in (node.attrs.get("_titlenode"), node.attrs.get("_legendnode")):
+            _emit_page_text(root, cid, node, xdot_graph)
             continue
-        else:
-            # Regular resource node — extract terraform resource type.
-            # First try node_id_map (Graphviz ID → terraform address).
-            # If not found, try the Python class alias from the Graphviz
-            # node name (e.g., "aws.compute.ElasticIP.xxx" → "aws_eip").
-            resource_name = node_id_map.get(node_name, "")
-            if resource_name:
-                no_module = helpers.get_no_module_name(resource_name) or resource_name
-                resource_type = (
-                    no_module.split(".")[0] if "." in no_module else no_module
-                )
-            else:
-                # Fallback: extract class alias from Graphviz node ID
-                # Format: "provider.category.ClassName.uuid"
-                parts = node_name.split(".")
-                if len(parts) >= 3:
-                    class_name = parts[-2]  # e.g., "ElasticIP"
-                    # Map Python class name to terraform alias using
-                    # auto-generated mapping from resource_classes.
-                    class_alias_map = _get_class_to_alias()
-                    resource_type = class_alias_map.get(class_name, class_name)
-                    if resource_type == class_name:
-                        # Try automated match
-                        class_lower = class_name.lower()
-                        for alias in shape_map:
-                            stripped = alias.replace("aws_", "").replace("tv_aws_", "")
-                            compact = stripped.replace("_", "").lower()
-                            if class_lower == compact:
-                                resource_type = alias
-                                break
-                else:
-                    resource_type = node_name
-            if "~" in resource_type:
-                resource_type = resource_type.split("~")[0]
 
+        # Innermost parent cluster (smallest area that contains node)
+        cluster = _find_innermost_cluster(node, xdot_graph.clusters)
+        parent = cluster.name if cluster else None
+        parent_id = cluster_cell_ids.get(parent, "1")
+        resource_type = _resource_type(node_name, node_id_map, shape_map)
+        if provider == "gcp":
             # GCP table card: bordered card with PNG icon left, text right
-            if provider == "gcp":
-                _emit_gcp_card(
-                    root,
-                    cid,
-                    node,
-                    resource_type,
-                    node.label or "",
-                    parent_id,
-                    parent_cluster,
-                    cluster_abs_pos,
-                    _flip_y,
-                )
-                continue
-
-            style_str, w_px, h_px = _build_node_style(
-                resource_type, node, shape_map, provider
-            )
-            label = _sanitize_label(node.label)
-
-        # Compute absolute draw.io position (top-left of node)
-        dx_x = cx - w_px / 2
-        dx_y = _flip_y(cy) - h_px / 2
-
-        # Convert to coordinates relative to immediate parent container
-        if parent_cluster and parent_cluster.name in cluster_abs_pos:
-            px, py = cluster_abs_pos[parent_cluster.name]
-            dx_x -= px
-            dx_y -= py
-
-        cell = ET.SubElement(
-            root,
-            "mxCell",
-            id=cid,
-            value=label,
-            style=style_str,
-            vertex="1",
-            parent=parent_id,
-        )
-        geo = ET.SubElement(
-            cell,
-            "mxGeometry",
-            x=f"{dx_x:.1f}",
-            y=f"{dx_y:.1f}",
-            width=f"{w_px:.1f}",
-            height=f"{h_px:.1f}",
-        )
-        geo.set("as", "geometry")
-
-    # ── Footer subtitle (below title) ────────────────────────────────
-    if footer_label and _title_node:
-        subtitle_id = _next_id()
-        # Convert record syntax to one-line subtitle
-        subtitle_text = _convert_record_to_html(footer_label)
-        # Replace <br> with " | " for a compact single line
-        subtitle_text = subtitle_text.replace("<b>", "").replace("</b>", "")
-        subtitle_text = subtitle_text.replace("<br>", " &nbsp;|&nbsp; ")
-        # Position just below the title
-        tcx, tcy = _title_node.pos
-        sub_y = _flip_y(tcy) + _pts_to_px(_title_node.height) / 2 + 5
-        sub_x = tcx - 300
-        subtitle_style = (
-            "text;html=1;align=center;verticalAlign=top;"
-            "resizable=0;points=[];autosize=1;strokeColor=none;"
-            "fillColor=none;fontSize=16;fontColor=#999999;"
-        )
-        sub_cell = ET.SubElement(
-            root,
-            "mxCell",
-            id=subtitle_id,
-            value=subtitle_text,
-            style=subtitle_style,
-            vertex="1",
-            parent="1",
-        )
-        sub_geo = ET.SubElement(
-            sub_cell,
-            "mxGeometry",
-            x=f"{sub_x:.1f}",
-            y=f"{sub_y:.1f}",
-            width="600",
-            height="30",
-        )
-        sub_geo.set("as", "geometry")
-
-    # ── Cluster labels (emitted last for z-order — on top of children) ──
-    for node_name, node in xdot_graph.nodes.items():
-        if node.attrs.get("_clusterlabel") != "1":
-            continue
-        cid = _next_id()
-        cell_ids[node_name] = cid
-
-        style_str, label, w_px, h_px = _build_cluster_label_style(node, shape_map)
-        # Use absolute positioning (parent="1") so icons render on top of
-        # all child containers.  Relative positioning inside clusters
-        # causes icons to be obscured by overlapping child containers.
-        parent_id = "1"
-        clid = node.attrs.get("_clusterid", "")
-
-        # Position based on _labelposition relative to parent cluster bounds
-        label_pos = node.attrs.get("_labelposition", "bottom-left")
-        parent_cluster = None
-        if clid:
-            for cname, cl in xdot_graph.clusters.items():
-                if cname == clid:
-                    parent_cluster = cl
-                    break
-
-        if parent_cluster:
-            # The box as it is drawn: the Graphviz box shrunk by the inset
-            # on every side, plus the 30px added at the bottom of boxes that
-            # have a label. Measuring from the unshrunk box put the label
-            # 50px left of its box and below its bottom edge.
-            x1, y1, x2, y2 = parent_cluster.bb
-            box_left = x1 + inset
-            box_right = x2 - inset
-            box_bottom = _flip_y(y1) - inset + 30
-            margin = 10
-            if "left" in label_pos:
-                dx_x = box_left + margin
-            elif "right" in label_pos:
-                dx_x = box_right - w_px - margin
-            else:  # center
-                dx_x = (box_left + box_right - w_px) / 2
-            if h_px > 40:
-                # A provider logo is taller than the label strip: hang it
-                # below the box, as in the PNG
-                dx_y = box_bottom + margin
-            else:
-                dx_y = box_bottom - h_px - margin
-            # The name goes beside the icon, away from the box's edge
-            if "right" in label_pos:
-                style_str = style_str.replace(
-                    _LABEL_BESIDE_ICON, _LABEL_BESIDE_ICON_LEFT
-                )
-        else:
-            cx, cy = node.pos
-            dx_x = cx - w_px / 2
-            dx_y = _flip_y(cy) - h_px / 2
-
-        cell = ET.SubElement(
-            root,
-            "mxCell",
-            id=cid,
-            value=label,
-            style=style_str,
-            vertex="1",
-            parent=parent_id,
-        )
-        geo = ET.SubElement(
-            cell,
-            "mxGeometry",
-            x=f"{dx_x:.1f}",
-            y=f"{dx_y:.1f}",
-            width=f"{w_px:.1f}",
-            height=f"{h_px:.1f}",
-        )
-        geo.set("as", "geometry")
-
-    # ── Edges ─────────────────────────────────────────────────────────
-    for edge in xdot_graph.edges:
-        eid = _next_id()
-        source_cid = cell_ids.get(edge.source)
-        target_cid = cell_ids.get(edge.target)
-        if not source_cid or not target_cid:
-            continue
-
-        # Use the edge color from the DOT if available, else default
-        style_parts = [
-            "html=1",
-            "edgeStyle=orthogonalEdgeStyle",
-            "rounded=0",
-            "orthogonalLoop=1",
-            "jettySize=auto",
-            "strokeColor=#7B8894",
-            "endArrow=classic",
-            "endFill=1",
-        ]
-        if edge.is_bidirectional:
-            style_parts.append("startArrow=classic")
-            style_parts.append("startFill=1")
-        if edge.is_dashed:
-            style_parts.append("dashed=1")
-        style_str = ";".join(style_parts) + ";"
-
-        label = _sanitize_label(edge.label) if edge.label else ""
-
-        edge_cell = ET.SubElement(
-            root,
-            "mxCell",
-            id=eid,
-            value=label,
-            style=style_str,
-            edge="1",
-            parent="1",
-            source=source_cid,
-            target=target_cid,
-        )
-        geo = ET.SubElement(edge_cell, "mxGeometry", relative="1")
-        geo.set("as", "geometry")
-
-        # Let draw.io's orthogonalEdgeStyle handle routing natively.
-        # Graphviz spline waypoints caused edges to cross through containers.
-
-        # Flow step badges ride on the edge, a little before its middle so
-        # they clear any label there.
-        if edge.flow_steps:
-            _emit_step_badges(
-                root, eid, edge.flow_steps, -0.4, 0.0, _next_id, edge.flow_colors
-            )
-
-    # ── Flow step badges on nodes ────────────────────────────────────
-    # Children of the node's cell, on its top-left corner, so they move with
-    # it. The drawn badges are images; draw.io gets its own circles.
-    for node_name, node in xdot_graph.nodes.items():
-        steps = node.attrs.get("_flowsteps")
-        if steps and node_name in cell_ids:
-            _emit_step_badges(
+            _emit_gcp_card(
                 root,
-                cell_ids[node_name],
-                steps,
-                0.0,
-                0.0,
-                _next_id,
-                node.attrs.get("_flowcolors", ""),
+                cid,
+                node,
+                resource_type,
+                node.label or "",
+                parent_id,
+                cluster,
+                cluster_abs_pos,
+                lambda gv_y: _flip_y(gv_y, xdot_graph),
             )
+            continue
+        style, w_px, h_px = _build_node_style(resource_type, node, shape_map, provider)
+        box = _centred_box(node, w_px, h_px, xdot_graph)
+        box = _within(parent, box, cluster_abs_pos)
+        _add_vertex(root, cid, _sanitize_label(node.label), style, parent_id, box)
+
+    _emit_footer(root, xdot_graph, next_id)
+    cell_ids.update(_emit_cluster_labels(root, xdot_graph, shape_map, inset, next_id))
+    _emit_edges(root, xdot_graph, cell_ids, next_id)
+    _emit_node_badges(root, xdot_graph, cell_ids, next_id)
 
     # Wrap in draw.io's <mxfile><diagram> structure for full compatibility
     ET.indent(mx_model, space="      ")
     graph_xml = ET.tostring(mx_model, encoding="unicode")
 
-    xml_str = (
+    return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<mxfile host="TerraVision" agent="TerraVision" version="1.0">\n'
         '  <diagram id="terravision" name="Architecture">\n'
@@ -885,7 +846,6 @@ def emit_drawio(
         "  </diagram>\n"
         "</mxfile>\n"
     )
-    return xml_str
 
 
 # Circle size and gap for draw.io step badges, in pixels.
@@ -1561,6 +1521,24 @@ def _extract_text_from_html(html: str) -> str:
     return text
 
 
+def _record_fields(record: str) -> List[str]:
+    """Split record syntax on the ``|`` outside any ``{ }``."""
+    groups: List[str] = []
+    current = ""
+    depth = 0
+    for ch in record:
+        if ch == "|" and depth == 0:
+            groups.append(current.strip())
+            current = ""
+            continue
+        if ch in "{}":
+            depth += 1 if ch == "{" else -1
+        current += ch
+    if current.strip():
+        groups.append(current.strip())
+    return groups
+
+
 def _convert_record_to_html(record: str) -> str:
     """Convert Graphviz record label syntax to HTML for draw.io.
 
@@ -1593,23 +1571,7 @@ def _convert_record_to_html(record: str) -> str:
         return re.sub("\ue000(\\d+)\ue001", literal, text)
 
     # Split into top-level groups by matching { ... } blocks
-    groups: list = []
-    current = ""
-    depth = 0
-    for ch in record:
-        if ch == "{":
-            depth += 1
-            current += ch
-        elif ch == "}":
-            depth -= 1
-            current += ch
-        elif ch == "|" and depth == 0:
-            groups.append(current.strip())
-            current = ""
-        else:
-            current += ch
-    if current.strip():
-        groups.append(current.strip())
+    groups = _record_fields(record)
 
     # First group is the title
     if not groups:

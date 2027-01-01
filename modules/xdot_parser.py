@@ -145,92 +145,78 @@ def parse_xdot(json_text: str) -> XdotGraph:
     return graph
 
 
-def _parse_object(obj, graph, gvid_to_name, parent):
+# Attributes of a cluster, and of a node, that the draw.io emitter needs
+_CLUSTER_STYLE_KEYS = (
+    "color",
+    "fillcolor",
+    "style",
+    "pencolor",
+    "penwidth",
+    "bgcolor",
+    "fontcolor",
+)
+_NODE_ATTR_KEYS = (
+    "_titlenode",
+    "_footernode",
+    "_footertext",
+    "_flowsteps",
+    "_flowcolors",
+    "_legendnode",
+    "_legendhtml",
+    "_clusterlabel",
+    "_edgenode",
+    "_clusterid",
+    "_clustertype",
+    "_labelposition",
+)
+
+
+def _parse_object(
+    obj: dict, graph: XdotGraph, gvid_to_name: Dict[int, str], parent: Optional[str]
+) -> None:
     """Parse a single object from the Graphviz JSON objects array.
 
     Objects can be subgraphs (clusters) that contain node references,
     or leaf nodes with position data.
     """
-    gvid = obj.get("_gvid")
     name = obj.get("name", "")
+    if "nodes" not in obj and "subgraphs" not in obj:
+        if obj.get("_gvid") is not None:
+            gvid_to_name[obj["_gvid"]] = name
+        if obj.get("pos"):
+            graph.nodes[name] = _parse_node(obj, name)
+        return
 
-    is_subgraph = "nodes" in obj or "subgraphs" in obj
+    if name.startswith("cluster_"):
+        graph.clusters[name] = _parse_cluster(obj, name, parent)
+        parent = name
+    for sub_obj in obj.get("objects", []):
+        _parse_object(sub_obj, graph, gvid_to_name, parent=parent)
 
-    if is_subgraph:
-        if name.startswith("cluster_"):
-            bb_str = obj.get("bb")
-            if bb_str:
-                bb = _parse_bb(bb_str)
-            else:
-                bb = (0.0, 0.0, 100.0, 100.0)
 
-            style_attrs = {}
-            for k in (
-                "color",
-                "fillcolor",
-                "style",
-                "pencolor",
-                "penwidth",
-                "bgcolor",
-                "fontcolor",
-            ):
-                if k in obj:
-                    style_attrs[k] = obj[k]
+def _parse_cluster(obj: dict, name: str, parent: Optional[str]) -> XdotCluster:
+    """A cluster's box, label and style."""
+    return XdotCluster(
+        name=name,
+        bb=_parse_bb(obj.get("bb") or "0,0,100,100"),
+        label=obj.get("label", ""),
+        parent=parent,
+        style={k: obj[k] for k in _CLUSTER_STYLE_KEYS if k in obj},
+    )
 
-            cluster = XdotCluster(
-                name=name,
-                bb=bb,
-                label=obj.get("label", ""),
-                parent=parent,
-                style=style_attrs,
-            )
-            graph.clusters[name] = cluster
 
-        current_parent = name if name.startswith("cluster_") else parent
-
-        for sub_obj in obj.get("objects", []):
-            _parse_object(sub_obj, graph, gvid_to_name, parent=current_parent)
-    else:
-        if gvid is not None:
-            gvid_to_name[gvid] = name
-
-        pos_str = obj.get("pos")
-        if not pos_str:
-            return
-
-        pos = _parse_pos(pos_str)
-        width = float(obj.get("width", "1.0"))
-        height = float(obj.get("height", "1.0"))
-
-        custom_attrs = {}
-        for key in (
-            "_titlenode",
-            "_footernode",
-            "_footertext",
-            "_flowsteps",
-            "_flowcolors",
-            "_legendnode",
-            "_legendhtml",
-            "_clusterlabel",
-            "_edgenode",
-            "_clusterid",
-            "_clustertype",
-            "_labelposition",
-        ):
-            if key in obj:
-                custom_attrs[key] = obj[key]
-
-        node = XdotNode(
-            id=name,
-            pos=pos,
-            width=width,
-            height=height,
-            label=obj.get("label", name),
-            image=obj.get("image"),
-            label_pos=_parse_pos(obj["lp"]) if "lp" in obj else None,
-            attrs=custom_attrs,
-        )
-        graph.nodes[name] = node
+def _parse_node(obj: dict, name: str) -> XdotNode:
+    """A placed node's position, size, label and TerraVision attributes."""
+    return XdotNode(
+        id=name,
+        pos=_parse_pos(obj["pos"]),
+        width=float(obj.get("width", "1.0")),
+        height=float(obj.get("height", "1.0")),
+        label=obj.get("label", name),
+        image=obj.get("image"),
+        label_pos=_parse_pos(obj["lp"]) if "lp" in obj else None,
+        attrs={k: obj[k] for k in _NODE_ATTR_KEYS if k in obj},
+    )
 
 
 def _parse_bb(bb_str: str) -> Tuple[float, float, float, float]:
