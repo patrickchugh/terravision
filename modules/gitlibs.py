@@ -6,6 +6,7 @@ Terraform Enterprise. Supports SSH, HTTPS, and registry URL formats.
 """
 
 import os
+import re
 import shutil
 import stat
 import tarfile
@@ -899,18 +900,66 @@ def _check_git_ref(ref: str, sourceURL: str) -> None:
         exit(1)
 
 
+def _terraform_package(module_dir: str) -> str:
+    """Folder of the whole package Terraform downloaded *module_dir* in.
+
+    Terraform keeps each download in its own folder beside modules.json, and a
+    module in a subfolder of it may call its siblings with a relative path.
+    """
+    for folder in (Path(module_dir), *Path(module_dir).parents):
+        if (folder.parent / "modules.json").is_file():
+            return str(folder)
+    return module_dir
+
+
+def _use_terraform_module(
+    module_dir: str, sourceURL: str, tempdir: str, module: str, module_key: str
+) -> str:
+    """Read a module where Terraform downloaded it, without copying it.
+
+    Files of a remote module are recognised by ';name;' in their path, so the
+    package is linked under such a name in this run's temporary folder. Where
+    links are not allowed (Windows without developer mode) it is copied there.
+
+    Args:
+        module_dir: The module's folder, from modules.json
+        sourceURL: Source of the module, used to name the link
+        tempdir: Temporary directory of this run
+        module: Name of the module call
+        module_key: Its full name in modules.json, e.g. "network.subnets"
+
+    Returns:
+        Path of the module's folder, through the link
+    """
+    package = _terraform_package(module_dir)
+    label = re.sub(r"[^\w.-]", "_", sourceURL)[:100]
+    link = os.path.join(tempdir, "modules-in-use", module_key, f"{label};{module};")
+    # A server process reuses its temporary folder for the next project
+    if os.path.islink(link):
+        os.remove(link)
+    elif os.path.isdir(link):
+        shutil.rmtree(link)
+    os.makedirs(os.path.dirname(link), exist_ok=True)
+    try:
+        os.symlink(os.path.abspath(package), link, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        shutil.copytree(package, link, ignore=shutil.ignore_patterns(".git"))
+    return os.path.normpath(os.path.join(link, os.path.relpath(module_dir, package)))
+
+
 def clone_files(
     sourceURL: str,
     tempdir: str,
     module: str = "main",
     version: str = "",
     terraform_modules: Optional[Dict[str, str]] = None,
+    module_key: str = "",
 ) -> str:
-    """Clone git repository or retrieve from cache.
+    """Find a module's code, downloading it only when Terraform has not.
 
-    Main entry point for retrieving Terraform module code. Checks cache first,
-    then checks terraform's downloaded modules (from terraform init), and finally
-    clones from remote source if needed. Handles both URL and local paths.
+    Main entry point for retrieving Terraform module code. Uses the modules
+    Terraform downloaded (from terraform init) where they are, then
+    TerraVision's own cache, and finally clones from the remote source.
 
     Args:
         sourceURL: Source URL of the module (git URL, registry URL, or local path)
@@ -919,11 +968,21 @@ def clone_files(
         version: Terraform version constraint (e.g., "~> 5.0")
         terraform_modules: Dict mapping module name to local directory from
             terraform's .terraform/modules/modules.json (optional)
+        module_key: The module's full name there, e.g. "network.subnets"
+            (default: the module name)
 
     Returns:
         Path to cloned module code directory
     """
     click.echo(click.style("\nLoading Sources..", fg="white", bold=True))
+
+    module_key = module_key or module
+    tf_module_dir = (terraform_modules or {}).get(module_key, "")
+    if tf_module_dir and os.path.isdir(tf_module_dir):
+        click.echo(f"  Using Terraform's copy of module '{module}': {tf_module_dir}")
+        return _use_terraform_module(
+            tf_module_dir, sourceURL, tempdir, module, module_key
+        )
 
     # Parse the URL to extract subfolder before sanitizing
     # This is needed to handle registry modules with subfolders (e.g., module//subfolder)
@@ -984,17 +1043,6 @@ def clone_files(
     # Return cached module if it exists
     if os.path.exists(codepath):
         return _handle_cached_module(codepath, tempdir, module, reponame, subfolder)
-
-    # Use terraform's already-downloaded module if available (from terraform init)
-    if terraform_modules and module in terraform_modules:
-        tf_cached_dir = terraform_modules[module]
-        if os.path.isdir(tf_cached_dir):
-            click.echo(
-                f"  Using Terraform-cached module for '{module}': {tf_cached_dir}"
-            )
-            target_dir = os.path.join(codepath, subfolder) if subfolder else codepath
-            shutil.copytree(tf_cached_dir, target_dir)
-            return os.path.join(codepath, subfolder)
 
     # Clone new module
     if module != "main":

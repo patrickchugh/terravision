@@ -453,7 +453,7 @@ terravision draw --planfile plan.json --graphfile graph.dot --source ./path-to-y
   --format svg --outfile my-architecture --annotate custom.yml
 ```
 
-**Modules from your own `terraform init`.** To read module code, TerraVision uses the modules Terraform downloaded: those of its own `terraform init` run, or, with `--planfile`, those in the source folder's `.terraform/modules` from your `terraform init`. Modules from private registries and Git hosts, fetched with your `.terraformrc` or Git credentials, are therefore read without TerraVision needing access to them. Only a module neither has is downloaded again, into `~/.terravision`.
+**Modules from your own `terraform init`.** To read module code, TerraVision uses the modules Terraform downloaded: those of its own `terraform init` run, or, with `--planfile`, those in the source folder's `.terraform/modules` from your `terraform init`. Modules from private registries and Git hosts, fetched with your `.terraformrc` or Git credentials, are therefore read without TerraVision needing access to them, and they are read in place, not copied. Only a module neither has is downloaded again, into `~/.terravision`.
 
 **Requirements**:
 - `--planfile` must be a JSON file from `terraform show -json` (not a binary `.tfplan` file)

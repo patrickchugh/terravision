@@ -199,6 +199,7 @@ def find_tf_files(
     recursive: bool = False,
     version: str = "",
     terraform_modules: Optional[Dict[str, str]] = None,
+    module_key: str = "",
 ) -> List[str]:
     """Discover Terraform files in local directory or Git repository.
 
@@ -213,6 +214,7 @@ def find_tf_files(
         version: Terraform version constraint (e.g., "~> 5.0")
         terraform_modules: Dict mapping module name to local directory from
             terraform's .terraform/modules/modules.json (optional)
+        module_key: The module's full name there, e.g. "network.subnets"
 
     Returns:
         List of absolute paths to discovered Terraform files
@@ -228,7 +230,7 @@ def find_tf_files(
     # Clone Git repository or use local directory
     if not os.path.isdir(source):
         source_location = gitlibs.clone_files(
-            source, temp_dir.name, mod, version, terraform_modules
+            source, temp_dir.name, mod, version, terraform_modules, module_key
         )
     else:
         source_location = source.strip()
@@ -450,6 +452,9 @@ def iterative_parse(
         )
 
     overrides: Dict[str, List[Dict[str, Any]]] = {}
+    # Full name of the module each file belongs to, as modules.json has it
+    # ("network.subnets"); files of the root module are not listed
+    module_keys: Dict[str, str] = {}
 
     # Parse each Terraform file
     for filename in tf_file_paths:
@@ -514,14 +519,22 @@ def iterative_parse(
 
                         # Handle relative module paths
                         if sourcemod.startswith("."):
-                            curdir = os.getcwd()
-                            os.chdir(os.path.dirname(filename))
-                            modpath = os.path.abspath(sourcemod)
-                            os.chdir(curdir)
+                            # As written first, like Terraform, so a sibling
+                            # stays under its package's link (issue #383)
+                            modpath = os.path.abspath(os.path.join(folder, sourcemod))
+                            if not os.path.isdir(modpath):
+                                modpath = os.path.realpath(
+                                    os.path.join(folder, sourcemod)
+                                )
 
                         # Fallback to source if module directory doesn't exist
                         if not os.path.isdir(modpath):
                             modpath = mod_dict[module_name]["source"]
+
+                        parent_key = module_keys.get(filename, "")
+                        module_key = (
+                            f"{parent_key}.{module_name}" if parent_key else module_name
+                        )
 
                         # Recursively find files in module directory
                         source_files_list = find_tf_files(
@@ -530,7 +543,10 @@ def iterative_parse(
                             module_name,
                             version=version_constraint,
                             terraform_modules=terraform_modules,
+                            module_key=module_key,
                         )
+                        for path in source_files_list:
+                            module_keys.setdefault(path, module_key)
                         existing_files = list(tf_file_paths)
                         tf_file_paths.extend(
                             x for x in source_files_list if x not in existing_files
