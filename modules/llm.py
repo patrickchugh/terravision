@@ -31,7 +31,7 @@ import os
 import re
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import click
 import ollama
@@ -503,6 +503,79 @@ def _build_actors_block(config: Any, provider: str) -> str:
     return "\n".join(lines)
 
 
+def _readme_section(source_dir: Optional[str]) -> str:
+    """The first README in the source directory that has text, if any."""
+    if not source_dir or not os.path.isdir(source_dir):
+        return ""
+    for candidate in _README_CANDIDATES:
+        candidate_path = Path(source_dir) / candidate
+        if not candidate_path.is_file():
+            continue
+        try:
+            text = candidate_path.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            continue
+        if text:
+            return f"### Project README ({candidate})\n{text}"
+    return ""
+
+
+def _resource_comments_section(resource_comments: Any) -> str:
+    """Per-resource comments harvested from raw .tf files.
+
+    These are the highest-signal source of human intent in the codebase — a
+    developer who wrote "# Processes incoming order events from SQS" above a
+    Lambda is telling the LLM exactly what to put on the edge label.
+    """
+    if not isinstance(resource_comments, dict) or not resource_comments:
+        return ""
+    comment_lines = [
+        f"{resource}: {comment}"
+        for resource, comment in list(resource_comments.items())[:200]
+    ]
+    return "### Resource Comments\n" + "\n".join(comment_lines)
+
+
+def _project_comments_section(unattached_comments: Any) -> str:
+    """File / module level comments, not bound to a specific resource.
+
+    They are the developer's explanation of WHAT this stack does and WHY.
+    """
+    if not isinstance(unattached_comments, list):
+        return ""
+    # Dedupe while preserving order so identical file headers across
+    # modules don't crowd out unique commentary.
+    unique_lines = list(dict.fromkeys(line for line in unattached_comments if line))
+    if not unique_lines:
+        return ""
+    return "### Project Comments\n" + "\n".join(unique_lines[:100])
+
+
+def _tags_text(attrs: Any) -> str:
+    """One resource's tags as "tag=val tag=val", or "" when it has none."""
+    tags = attrs.get("tags") if isinstance(attrs, dict) else None
+    if not isinstance(tags, dict):
+        return ""
+    return " ".join(f"{k}={v}" for k, v in tags.items() if isinstance(k, str))
+
+
+def _tags_section(meta: Any) -> str:
+    """Tags from meta_data — flat list of "resource: tag=val tag=val".
+
+    We focus on tags only because they're compact and high-signal.
+    """
+    if not isinstance(meta, dict):
+        return ""
+    tag_lines: List[str] = []
+    for resource_name, attrs in meta.items():
+        rendered = _tags_text(attrs)
+        if rendered:
+            tag_lines.append(f"{resource_name}: {rendered}")
+    if not tag_lines:
+        return ""
+    return "### Resource Tags\n" + "\n".join(tag_lines[:200])
+
+
 def _extract_context_block(
     tfdata: Dict[str, Any],
     source_dir: Optional[str],
@@ -523,68 +596,13 @@ def _extract_context_block(
     Hard-capped at ``max_chars`` characters so a giant repo cannot blow
     up the prompt budget.
     """
-    parts: List[str] = []
-
-    # Single README from the source directory, if present.
-    if source_dir and os.path.isdir(source_dir):
-        for candidate in _README_CANDIDATES:
-            candidate_path = Path(source_dir) / candidate
-            if candidate_path.is_file():
-                try:
-                    text = candidate_path.read_text(
-                        encoding="utf-8", errors="replace"
-                    ).strip()
-                    if text:
-                        parts.append(f"### Project README ({candidate})\n{text}")
-                        break
-                except OSError:
-                    pass
-
-    # Per-resource comments harvested from raw .tf files. These are the
-    # highest-signal source of human intent in the codebase — a developer
-    # who wrote "# Processes incoming order events from SQS" above a
-    # Lambda is telling the LLM exactly what to put on the edge label.
-    resource_comments = tfdata.get("tf_comments") or {}
-    if isinstance(resource_comments, dict) and resource_comments:
-        comment_lines = [
-            f"{resource}: {comment}"
-            for resource, comment in list(resource_comments.items())[:200]
-        ]
-        parts.append("### Resource Comments\n" + "\n".join(comment_lines))
-
-    # File / module level comments — the developer's explanation of
-    # WHAT this stack does and WHY, not bound to a specific resource.
-    unattached_comments = tfdata.get("tf_unattached_comments") or []
-    if isinstance(unattached_comments, list) and unattached_comments:
-        # Dedupe while preserving order so identical file headers across
-        # modules don't crowd out unique commentary.
-        seen = set()
-        unique_lines = []
-        for line in unattached_comments:
-            if line and line not in seen:
-                seen.add(line)
-                unique_lines.append(line)
-        if unique_lines:
-            parts.append("### Project Comments\n" + "\n".join(unique_lines[:100]))
-
-    # Tags from meta_data — flat list of "resource: tag=val tag=val".
-    # We focus on tags only because they're compact and high-signal.
-    meta = tfdata.get("meta_data") or {}
-    if isinstance(meta, dict):
-        tag_lines: List[str] = []
-        for resource_name, attrs in meta.items():
-            if not isinstance(attrs, dict):
-                continue
-            tags = attrs.get("tags")
-            if isinstance(tags, dict) and tags:
-                rendered = " ".join(
-                    f"{k}={v}" for k, v in tags.items() if isinstance(k, str)
-                )
-                if rendered:
-                    tag_lines.append(f"{resource_name}: {rendered}")
-        if tag_lines:
-            parts.append("### Resource Tags\n" + "\n".join(tag_lines[:200]))
-
+    sections = (
+        _readme_section(source_dir),
+        _resource_comments_section(tfdata.get("tf_comments")),
+        _project_comments_section(tfdata.get("tf_unattached_comments")),
+        _tags_section(tfdata.get("meta_data")),
+    )
+    parts = [section for section in sections if section]
     if not parts:
         return "(no additional context available)"
 
@@ -716,6 +734,57 @@ def _raise_with_body(response: Any) -> None:
         ) from None
 
 
+def _post_restapi(url: str, api_key: str, payload: Dict[str, Any]) -> Any:
+    """Send a streaming chat completion request."""
+    return requests.post(
+        url,
+        json=payload,
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {api_key}",
+            "Accept": "text/event-stream",
+        },
+        stream=True,
+        timeout=300,
+    )
+
+
+def _replace_refused_setting(payload: Dict[str, Any], refusal: Optional[str]) -> bool:
+    """Change the setting in *payload* the model's 400 reply says it refuses.
+
+    Returns whether anything changed, so whether a retry is worthwhile.
+    """
+    if "temperature" in payload and _rejects_temperature(refusal):
+        _note_temperature_dropped()
+        payload.pop("temperature")
+        return True
+    if "max_tokens" in payload and "max_completion_tokens" in (refusal or ""):
+        click.echo(
+            click.style(
+                "  The model takes max_completion_tokens instead of "
+                "max_tokens; retrying with it.",
+                fg="yellow",
+            )
+        )
+        payload["max_completion_tokens"] = payload.pop("max_tokens")
+        return True
+    return False
+
+
+def _chunk_text(data: str) -> str:
+    """The token text in one streamed chunk, or "" when it carries none."""
+    try:
+        chunk = json.loads(data)
+    except json.JSONDecodeError:
+        # Malformed chunk; skip rather than abort the whole stream.
+        return ""
+    choices = chunk.get("choices") or []
+    if not choices:
+        return ""
+    delta = choices[0].get("delta") or {}
+    return delta.get("content") or ""
+
+
 def _stream_restapi_text(prompt: str) -> str:
     """Stream a chat completion from any OpenAI-compatible endpoint.
 
@@ -738,66 +807,28 @@ def _stream_restapi_text(prompt: str) -> str:
     if temperature is not None:
         payload["temperature"] = temperature
 
-    def _post():
-        return requests.post(
-            url,
-            json=payload,
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {api_key}",
-                "Accept": "text/event-stream",
-            },
-            stream=True,
-            timeout=300,
-        )
-
-    response = _post()
+    response = _post_restapi(url, api_key, payload)
     # A model can refuse the temperature and max_tokens one at a time, so
     # allow a retry for each. OpenAI's GPT-5 and o-series models take
     # max_completion_tokens instead of max_tokens (issue #289).
     for _ in range(2):
         if response.status_code != 400:
             break
-        if "temperature" in payload and _rejects_temperature(response.text):
-            _note_temperature_dropped()
-            payload.pop("temperature")
-        elif "max_tokens" in payload and "max_completion_tokens" in (
-            response.text or ""
-        ):
-            click.echo(
-                click.style(
-                    "  The model takes max_completion_tokens instead of "
-                    "max_tokens; retrying with it.",
-                    fg="yellow",
-                )
-            )
-            payload["max_completion_tokens"] = payload.pop("max_tokens")
-        else:
+        if not _replace_refused_setting(payload, response.text):
             break
-        response = _post()
+        response = _post_restapi(url, api_key, payload)
     _raise_with_body(response)
 
     full_response = ""
     for raw_line in response.iter_lines(decode_unicode=True):
-        if not raw_line:
-            continue
         # SSE lines start with "data: "; ignore other field types
         # (event:, id:, retry:) — none of them carry token text.
-        if not raw_line.startswith("data:"):
+        if not raw_line or not raw_line.startswith("data:"):
             continue
         data = raw_line[len("data:") :].strip()
         if data == "[DONE]":
             break
-        try:
-            chunk = json.loads(data)
-        except json.JSONDecodeError:
-            # Malformed chunk; skip rather than abort the whole stream.
-            continue
-        choices = chunk.get("choices") or []
-        if not choices:
-            continue
-        delta = choices[0].get("delta") or {}
-        content = delta.get("content") or ""
+        content = _chunk_text(data)
         if content:
             print(content, end="", flush=True)
             full_response += content
@@ -826,6 +857,16 @@ _TOP_LEVEL_KEYS = (
 )
 
 
+def _top_level_key_positions(lines: List[str]) -> List[Tuple[int, int]]:
+    """The line number and column of every top-level key."""
+    positions: List[Tuple[int, int]] = []
+    for i, line in enumerate(lines):
+        stripped = line.lstrip()
+        if stripped.startswith(_TOP_LEVEL_KEYS):
+            positions.append((i, len(line) - len(stripped)))
+    return positions
+
+
 def _normalize_yaml_indentation(payload: str) -> str:
     """Repair inconsistent top-level indentation produced by some models.
 
@@ -848,14 +889,7 @@ def _normalize_yaml_indentation(payload: str) -> str:
         return payload
     lines = payload.splitlines()
 
-    # Locate every top-level key and its column.
-    key_positions: List[Tuple[int, int]] = []
-    for i, line in enumerate(lines):
-        stripped = line.lstrip()
-        if any(stripped.startswith(k) for k in _TOP_LEVEL_KEYS):
-            indent = len(line) - len(stripped)
-            key_positions.append((i, indent))
-
+    key_positions = _top_level_key_positions(lines)
     if not key_positions:
         return payload
     indents = {ind for _, ind in key_positions}
@@ -867,21 +901,14 @@ def _normalize_yaml_indentation(payload: str) -> str:
     # Walk each block (top-level key → next top-level key) and dedent
     # over-indented blocks down to the canonical column.
     fixed = list(lines)
-    for pos_idx, (line_idx, indent) in enumerate(key_positions):
-        delta = indent - canonical
-        if delta <= 0:
-            continue
-        end_idx = (
-            key_positions[pos_idx + 1][0]
-            if pos_idx + 1 < len(key_positions)
-            else len(lines)
-        )
+    block_ends = [line_idx for line_idx, _ in key_positions[1:]] + [len(lines)]
+    for (line_idx, indent), end_idx in zip(key_positions, block_ends):
+        margin = " " * (indent - canonical)
         for j in range(line_idx, end_idx):
-            line = fixed[j]
-            if line.startswith(" " * delta):
-                fixed[j] = line[delta:]
-            # else: blank or under-indented → leave alone, can't safely
-            # dedent without risking corrupting the structure.
+            # A line without the margin is blank or under-indented → leave
+            # alone, can't safely dedent without risking corrupting the
+            # structure.
+            fixed[j] = fixed[j].removeprefix(margin)
 
     return "\n".join(fixed)
 
@@ -911,6 +938,169 @@ def _extract_yaml_payload(raw: str) -> str:
 _TOP_LEVEL_REF_KEYS = ("connect", "disconnect", "update")
 
 
+def _added_nodes(add_section: Any) -> set:
+    """Node names an ``add`` section introduces, in either of its shapes."""
+    if isinstance(add_section, dict):
+        return set(add_section.keys())
+    if isinstance(add_section, list):
+        return {x for x in add_section if isinstance(x, str)}
+    return set()
+
+
+def _arrow_exists_or_is_new(
+    source: str, target: str, drawn_targets: Iterable[str], added_nodes: set
+) -> bool:
+    """Whether an annotation may refer to the arrow from *source* to *target*.
+
+    The AI's job is to attach LABELS and badges to existing edges, not to
+    invent new connections that the deterministic graph never had. The one
+    carved-out exception is when either endpoint is in the AI's ``add``
+    section: that is a legitimate "external actor connects to entry point"
+    pattern (e.g. tv_aws_users -> aws_cloudfront_distribution.this).
+    """
+    return target in drawn_targets or source in added_nodes or target in added_nodes
+
+
+def _known_targets(
+    key: str,
+    source_node: str,
+    targets: Optional[List[Any]],
+    graphdict: Dict[str, Any],
+    added_nodes: set,
+    warnings: List[str],
+) -> List[Any]:
+    """The connect / disconnect targets of one source node worth keeping.
+
+    Each target name must exist in graphdict OR have been introduced by
+    ``add``, and a ``connect`` label needs an arrow to sit on.
+    """
+    drawn_targets = set(graphdict.get(source_node, []))
+    kept = []
+    for target in targets or []:
+        target_name = next(iter(target)) if isinstance(target, dict) else target
+        if target_name not in added_nodes and target_name not in graphdict:
+            warnings.append(
+                f"AI {key}: dropping unknown target '{target_name}'"
+                f" under '{source_node}'"
+            )
+        elif key == "connect" and not _arrow_exists_or_is_new(
+            source_node, target_name, drawn_targets, added_nodes
+        ):
+            warnings.append(
+                f"AI connect: dropping label for non-existent edge "
+                f"'{source_node}' -> '{target_name}' "
+                f"(graphdict has no such connection)"
+            )
+        else:
+            kept.append(target)
+    return kept
+
+
+def _known_references(
+    key: str,
+    section: Dict[str, Any],
+    graphdict: Dict[str, Any],
+    added_nodes: set,
+    warnings: List[str],
+) -> Dict[str, Any]:
+    """The entries of a connect / disconnect / update section worth keeping.
+
+    Only entries whose keys *and* target nodes (if applicable) exist in
+    graphdict OR were introduced via the ``add`` section.
+    """
+    kept: Dict[str, Any] = {}
+    for source_node, value in section.items():
+        if source_node not in added_nodes and source_node not in graphdict:
+            warnings.append(
+                f"AI {key}: dropping unknown source resource '{source_node}'"
+            )
+        elif key == "update":
+            kept[source_node] = value
+        else:
+            targets = _known_targets(
+                key, source_node, value, graphdict, added_nodes, warnings
+            )
+            if targets:
+                kept[source_node] = targets
+    return kept
+
+
+def _known_removals(
+    nodes: List[Any], graphdict: Dict[str, Any], warnings: List[str]
+) -> List[str]:
+    """The ``remove`` names that exist; wildcards are kept as they are."""
+    kept = []
+    for node in nodes:
+        if not isinstance(node, str):
+            continue
+        # Allow wildcards (existing modify_nodes supports them)
+        if "*" in node or node in graphdict:
+            kept.append(node)
+        else:
+            warnings.append(f"AI remove: dropping unknown node '{node}'")
+    return kept
+
+
+def _flow_step_problem(
+    resource: Any, graphdict: Dict[str, Any], added_nodes: set
+) -> Optional[str]:
+    """Why a flow step naming *resource* is dropped, or None to keep it.
+
+    For edge-form steps ("src -> tgt") the (source, target) pair must be an
+    existing edge in graphdict (or involve a node from `add`) — same rule as
+    connect entries — otherwise the badge has nothing to attach to.
+    """
+    if "->" not in str(resource):
+        if resource in added_nodes or resource in graphdict:
+            return None
+        return f"dropping step with unknown resource '{resource}'"
+    src, tgt = (s.strip() for s in resource.split("->", 1))
+    if not all(end in graphdict or end in added_nodes for end in (src, tgt)):
+        return f"dropping edge step with unknown endpoints '{resource}'"
+    if not _arrow_exists_or_is_new(src, tgt, graphdict.get(src) or [], added_nodes):
+        return f"dropping edge step '{resource}' (graphdict has no such connection)"
+    return None
+
+
+def _known_flow_steps(
+    flow_name: str,
+    steps: List[Any],
+    graphdict: Dict[str, Any],
+    added_nodes: set,
+    warnings: List[str],
+) -> List[Dict[str, Any]]:
+    """The steps of one flow whose node or arrow exists."""
+    kept = []
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        problem = _flow_step_problem(step.get("resource", ""), graphdict, added_nodes)
+        if problem:
+            warnings.append(f"AI flow '{flow_name}': {problem}")
+        else:
+            kept.append(step)
+    return kept
+
+
+def _known_flows(
+    flows: Dict[str, Any],
+    graphdict: Dict[str, Any],
+    added_nodes: set,
+    warnings: List[str],
+) -> Dict[str, Any]:
+    """The flows that still have steps once the unknown ones are dropped."""
+    kept: Dict[str, Any] = {}
+    for flow_name, flow_def in flows.items():
+        if not isinstance(flow_def, dict):
+            continue
+        steps = _known_flow_steps(
+            flow_name, flow_def.get("steps") or [], graphdict, added_nodes, warnings
+        )
+        if steps:
+            kept[flow_name] = {**flow_def, "steps": steps}
+    return kept
+
+
 def _validate_against_graphdict(
     annotations: Dict[str, Any],
     graphdict: Dict[str, Any],
@@ -933,7 +1123,6 @@ def _validate_against_graphdict(
     if not isinstance(annotations, dict):
         return {}, ["AI response was not a YAML mapping; ignoring entirely"]
 
-    valid_nodes = set(graphdict.keys())
     cleaned: Dict[str, Any] = {}
 
     # Pass-through scalar / safe sections.
@@ -946,129 +1135,22 @@ def _validate_against_graphdict(
     if annotations.get("add"):
         cleaned["add"] = annotations["add"]
 
-    # connect / disconnect / update — only keep entries whose keys *and*
-    # target nodes (if applicable) exist in graphdict OR were introduced
-    # via the `add` section.
-    added_nodes = set()
-    add_section = annotations.get("add") or {}
-    if isinstance(add_section, dict):
-        added_nodes = set(add_section.keys())
-    elif isinstance(add_section, list):
-        added_nodes = {x for x in add_section if isinstance(x, str)}
+    added_nodes = _added_nodes(annotations.get("add"))
 
-    allowed = valid_nodes | added_nodes
-
+    kept: Dict[str, Any] = {}
     for key in _TOP_LEVEL_REF_KEYS:
         section = annotations.get(key)
-        if not isinstance(section, dict):
-            continue
-        kept: Dict[str, Any] = {}
-        for source_node, value in section.items():
-            if source_node not in allowed:
-                warnings.append(
-                    f"AI {key}: dropping unknown source resource '{source_node}'"
-                )
-                continue
-            if key == "update":
-                kept[source_node] = value
-                continue
-            # connect/disconnect: targets list. Each target name must
-            # exist in graphdict OR have been introduced by `add`. For
-            # `connect` specifically we ALSO require the (source,target)
-            # pair to be an existing edge in graphdict — the AI's job
-            # is to attach LABELS to existing edges, not to invent new
-            # connections that the deterministic graph never had. The
-            # one carved-out exception is when either endpoint is in
-            # the AI's `add` section: that is a legitimate "external
-            # actor connects to entry point" pattern (e.g. tv_aws_users
-            # -> aws_cloudfront_distribution.this).
-            existing_targets_for_source = set(graphdict.get(source_node, []))
-            kept_targets = []
-            for target in value or []:
-                target_name = next(iter(target)) if isinstance(target, dict) else target
-                if target_name not in allowed:
-                    warnings.append(
-                        f"AI {key}: dropping unknown target '{target_name}'"
-                        f" under '{source_node}'"
-                    )
-                    continue
-                if key == "connect":
-                    pair_is_existing_edge = target_name in existing_targets_for_source
-                    pair_involves_new_actor = (
-                        source_node in added_nodes or target_name in added_nodes
-                    )
-                    if not pair_is_existing_edge and not pair_involves_new_actor:
-                        warnings.append(
-                            f"AI connect: dropping label for non-existent edge "
-                            f"'{source_node}' -> '{target_name}' "
-                            f"(graphdict has no such connection)"
-                        )
-                        continue
-                kept_targets.append(target)
-            if kept_targets:
-                kept[source_node] = kept_targets
-        if kept:
-            cleaned[key] = kept
-
-    # remove: list of node names; keep only those that exist
+        if isinstance(section, dict):
+            kept[key] = _known_references(
+                key, section, graphdict, added_nodes, warnings
+            )
     if annotations.get("remove"):
-        kept_remove = []
-        for node in annotations["remove"]:
-            if not isinstance(node, str):
-                continue
-            # Allow wildcards (existing modify_nodes supports them)
-            if "*" in node or node in valid_nodes:
-                kept_remove.append(node)
-            else:
-                warnings.append(f"AI remove: dropping unknown node '{node}'")
-        if kept_remove:
-            cleaned["remove"] = kept_remove
-
-    # flows: validate each step's resource (or "src -> tgt" edge form).
-    # For edge-form steps the (source, target) pair must be an existing
-    # edge in graphdict (or involve a node from `add`) — same rule as
-    # connect entries — otherwise the badge has nothing to attach to.
+        kept["remove"] = _known_removals(annotations["remove"], graphdict, warnings)
     if isinstance(annotations.get("flows"), dict):
-        kept_flows: Dict[str, Any] = {}
-        for flow_name, flow_def in annotations["flows"].items():
-            if not isinstance(flow_def, dict):
-                continue
-            steps = flow_def.get("steps") or []
-            kept_steps = []
-            for step in steps:
-                if not isinstance(step, dict):
-                    continue
-                resource = step.get("resource", "")
-                if "->" in str(resource):
-                    src, tgt = (s.strip() for s in resource.split("->", 1))
-                    if src not in allowed or tgt not in allowed:
-                        warnings.append(
-                            f"AI flow '{flow_name}': dropping edge step "
-                            f"with unknown endpoints '{resource}'"
-                        )
-                        continue
-                    edge_exists = tgt in (graphdict.get(src) or [])
-                    pair_involves_new_actor = src in added_nodes or tgt in added_nodes
-                    if not edge_exists and not pair_involves_new_actor:
-                        warnings.append(
-                            f"AI flow '{flow_name}': dropping edge step "
-                            f"'{resource}' (graphdict has no such connection)"
-                        )
-                        continue
-                    kept_steps.append(step)
-                elif resource in allowed:
-                    kept_steps.append(step)
-                else:
-                    warnings.append(
-                        f"AI flow '{flow_name}': dropping step with "
-                        f"unknown resource '{resource}'"
-                    )
-            if kept_steps:
-                new_flow = dict(flow_def)
-                new_flow["steps"] = kept_steps
-                kept_flows[flow_name] = new_flow
-        if kept_flows:
-            cleaned["flows"] = kept_flows
+        kept["flows"] = _known_flows(
+            annotations["flows"], graphdict, added_nodes, warnings
+        )
+    cleaned.update({key: section for key, section in kept.items() if section})
 
     return cleaned, warnings
 
@@ -1134,6 +1216,36 @@ def _count_section_entries(section: Any) -> int:
     return 1
 
 
+def _count_flow_steps(flows: Optional[Dict[str, Any]]) -> int:
+    """How many steps a ``flows`` section has, across all its flows."""
+    return sum(
+        len(flow.get("steps") or [])
+        for flow in (flows or {}).values()
+        if isinstance(flow, dict)
+    )
+
+
+def _summarize_section(
+    name: str, raw_parsed: Dict[str, Any], cleaned: Dict[str, Any]
+) -> Optional[str]:
+    """How much of one section was kept, or None when the AI left it empty."""
+    raw_section, kept_section = raw_parsed.get(name), cleaned.get(name)
+    raw_total = _count_section_entries(raw_section)
+    kept_total = _count_section_entries(kept_section)
+    if raw_total == 0 and kept_total == 0:
+        return None
+    if name != "flows":
+        return f"{name}: {kept_total}/{raw_total} kept"
+    # For flows, also count steps inside kept flows because a flow
+    # may survive with fewer steps than the LLM proposed.
+    raw_steps = _count_flow_steps(raw_section)
+    kept_steps = _count_flow_steps(kept_section)
+    return (
+        f"flows: {len(kept_section or {})}/{len(raw_section or {})} kept "
+        f"({kept_steps}/{raw_steps} steps)"
+    )
+
+
 def _summarize_validation(
     raw_parsed: Any,
     cleaned: Dict[str, Any],
@@ -1153,36 +1265,126 @@ def _summarize_validation(
         raw_parsed = {}
     if not isinstance(cleaned, dict):
         cleaned = {}
-    parts: List[str] = []
     sections = ("connect", "disconnect", "update", "remove", "flows", "add")
-    for name in sections:
-        raw_total = _count_section_entries(raw_parsed.get(name))
-        kept_total = _count_section_entries(cleaned.get(name))
-        if raw_total == 0 and kept_total == 0:
-            continue
-        # For flows, also count steps inside kept flows because a flow
-        # may survive with fewer steps than the LLM proposed.
-        if name == "flows":
-            raw_steps = sum(
-                len((f or {}).get("steps") or [])
-                for f in (raw_parsed.get("flows") or {}).values()
-                if isinstance(f, dict)
-            )
-            kept_steps = sum(
-                len((f or {}).get("steps") or [])
-                for f in (cleaned.get("flows") or {}).values()
-                if isinstance(f, dict)
-            )
-            parts.append(
-                f"flows: {len(cleaned.get('flows') or {})}/"
-                f"{len(raw_parsed.get('flows') or {})} kept "
-                f"({kept_steps}/{raw_steps} steps)"
-            )
-            continue
-        parts.append(f"{name}: {kept_total}/{raw_total} kept")
+    summaries = [_summarize_section(name, raw_parsed, cleaned) for name in sections]
+    parts = [summary for summary in summaries if summary]
     if raw_parsed.get("title"):
         parts.append("title: applied" if cleaned.get("title") else "title: dropped")
     return "; ".join(parts) if parts else "nothing to apply"
+
+
+def _warn(message: str) -> None:
+    """Print a warning in yellow."""
+    click.echo(click.style(message, fg="yellow"))
+
+
+def _build_prompt(
+    tfdata: Dict[str, Any], provider: str, config: Any, source_dir: Optional[str]
+) -> str:
+    """The annotation prompt, filled in for this graph and provider."""
+    graphdict = tfdata["graphdict"]
+    context_block = _extract_context_block(tfdata, source_dir)
+    # Build the two allow-lists shown directly to the LLM. The graphdict
+    # is NOT included separately — inventory + edges already encode all
+    # of its information, and the duplicate would only give the model a
+    # third format to potentially copy from instead of the strict
+    # allow-lists.
+    inventory_block = "\n".join(sorted(graphdict.keys()))
+    edge_lines = [
+        f"{src} -> {tgt}"
+        for src in sorted(graphdict.keys())
+        for tgt in graphdict[src] or []
+    ]
+    edges_block = "\n".join(edge_lines) if edge_lines else "(graph has no edges)"
+    # Build the external actor identifier list dynamically from the
+    # provider's AUTO_ANNOTATIONS config. This is the single source of
+    # truth — adding or removing a tv_* entry in cloud_config_<provider>.py
+    # automatically updates what the LLM is allowed to use.
+    actors_block = _build_actors_block(config, provider)
+    # Use plain replace, not str.format(), because the YAML schema example
+    # baked into ANNOTATION_PROMPT contains literal "{}" tokens that
+    # str.format() would misinterpret as positional placeholders.
+    return (
+        ANNOTATION_PROMPT.replace("{inventory}", inventory_block)
+        .replace("{edges}", edges_block)
+        .replace("{actors}", actors_block)
+        .replace("{context}", context_block)
+    )
+
+
+def _ask_backend(
+    backend: str, prompt: str, config: Any, ollama_model: str
+) -> Optional[str]:
+    """The backend's reply, or None after a warning when it cannot be had."""
+    try:
+        if backend == "ollama":
+            client = create_ollama_client(config.OLLAMA_HOST)
+            return _stream_ollama_text(client, prompt, ollama_model) or ""
+        if backend == "bedrock":
+            return _stream_bedrock_text(prompt) or ""
+        return _stream_restapi_text(prompt) or ""
+    except (
+        requests.exceptions.RequestException,
+        ConnectionError,
+        ConnectionRefusedError,
+        TimeoutError,
+        OSError,
+    ) as exc:
+        _warn(
+            f"\n  WARNING: AI backend '{backend}' unreachable: {exc}. "
+            f"Falling back to non-AI rendering."
+        )
+    except Exception as exc:  # noqa: BLE001 — never propagate to user
+        # Catches botocore exceptions (BotoCoreError / ClientError /
+        # NoCredentialsError) for the bedrock path, RuntimeError from
+        # missing restapi env vars, malformed JSON in SSE chunks, etc.
+        _warn(
+            f"\n  WARNING: AI backend '{backend}' raised {type(exc).__name__}: "
+            f"{exc}. Falling back to non-AI rendering."
+        )
+    return None
+
+
+def _parse_response(raw_response: str) -> Any:
+    """The YAML in the AI's reply, or None after a warning when it has none.
+
+    YAML that holds nothing gives an empty dict.
+    """
+    payload = _extract_yaml_payload(raw_response)
+    if not payload:
+        _warn(
+            "\n  WARNING: AI backend returned an empty response. "
+            "Falling back to non-AI rendering."
+        )
+        return None
+    try:
+        return yaml.safe_load(payload) or {}
+    except yaml.YAMLError as exc:
+        _warn(
+            f"\n  WARNING: AI response was not valid YAML ({exc}). "
+            f"Falling back to non-AI rendering."
+        )
+        return None
+
+
+def _write_ai_file(annotations: Dict[str, Any], output_dir: Optional[str]) -> None:
+    """Save the annotations as ``terravision.ai.yml``, or warn when it fails."""
+    out_path = Path(output_dir or os.getcwd()) / "terravision.ai.yml"
+    try:
+        with open(out_path, "w") as fh:
+            yaml.safe_dump(annotations, fh, sort_keys=False, default_flow_style=False)
+        click.echo(
+            click.style(
+                f"\n  Wrote AI annotations: {out_path}",
+                fg="cyan",
+                bold=True,
+            )
+        )
+    except OSError as exc:
+        _warn(
+            f"\n  WARNING: Could not write {out_path}: {exc}. "
+            f"AI annotations will be applied in-memory only."
+        )
 
 
 def generate_ai_annotations(
@@ -1222,53 +1424,18 @@ def generate_ai_annotations(
     """
     graphdict = tfdata.get("graphdict") or {}
     if not graphdict:
-        click.echo(
-            click.style(
-                "  AI annotation skipped: empty graphdict.",
-                fg="yellow",
-            )
-        )
+        _warn("  AI annotation skipped: empty graphdict.")
         return None
 
     backend_lower = backend.lower()
     if backend_lower not in ("ollama", "bedrock", "restapi"):
-        click.echo(
-            click.style(
-                f"  AI annotation skipped: unknown backend '{backend}'.",
-                fg="yellow",
-            )
-        )
+        _warn(f"  AI annotation skipped: unknown backend '{backend}'.")
         return None
 
     provider = get_primary_provider_or_default(tfdata)
     config = load_config(provider)
 
-    context_block = _extract_context_block(tfdata, source_dir)
-    # Build the two allow-lists shown directly to the LLM. The graphdict
-    # is NOT included separately — inventory + edges already encode all
-    # of its information, and the duplicate would only give the model a
-    # third format to potentially copy from instead of the strict
-    # allow-lists.
-    inventory_block = "\n".join(sorted(graphdict.keys()))
-    edge_lines: List[str] = []
-    for src in sorted(graphdict.keys()):
-        for tgt in graphdict[src] or []:
-            edge_lines.append(f"{src} -> {tgt}")
-    edges_block = "\n".join(edge_lines) if edge_lines else "(graph has no edges)"
-    # Build the external actor identifier list dynamically from the
-    # provider's AUTO_ANNOTATIONS config. This is the single source of
-    # truth — adding or removing a tv_* entry in cloud_config_<provider>.py
-    # automatically updates what the LLM is allowed to use.
-    actors_block = _build_actors_block(config, provider)
-    # Use plain replace, not str.format(), because the YAML schema example
-    # baked into ANNOTATION_PROMPT contains literal "{}" tokens that
-    # str.format() would misinterpret as positional placeholders.
-    prompt = (
-        ANNOTATION_PROMPT.replace("{inventory}", inventory_block)
-        .replace("{edges}", edges_block)
-        .replace("{actors}", actors_block)
-        .replace("{context}", context_block)
-    )
+    prompt = _build_prompt(tfdata, provider, config, source_dir)
 
     click.echo(
         click.style(
@@ -1282,75 +1449,22 @@ def generate_ai_annotations(
     # value flows into the streamer and the provenance block.
     ollama_model = getattr(config, "OLLAMA_MODEL", "llama3")
 
-    raw_response = ""
-    try:
-        if backend_lower == "ollama":
-            client = create_ollama_client(config.OLLAMA_HOST)
-            raw_response = _stream_ollama_text(client, prompt, ollama_model)
-        elif backend_lower == "bedrock":
-            raw_response = _stream_bedrock_text(prompt)
-        else:  # restapi
-            raw_response = _stream_restapi_text(prompt)
-    except (
-        requests.exceptions.RequestException,
-        ConnectionError,
-        ConnectionRefusedError,
-        TimeoutError,
-        OSError,
-    ) as exc:
-        click.echo(
-            click.style(
-                f"\n  WARNING: AI backend '{backend_lower}' unreachable: {exc}. "
-                f"Falling back to non-AI rendering.",
-                fg="yellow",
-            )
-        )
+    raw_response = _ask_backend(backend_lower, prompt, config, ollama_model)
+    if raw_response is None:
         return None
-    except Exception as exc:  # noqa: BLE001 — never propagate to user
-        # Catches botocore exceptions (BotoCoreError / ClientError /
-        # NoCredentialsError) for the bedrock path, RuntimeError from
-        # missing restapi env vars, malformed JSON in SSE chunks, etc.
-        click.echo(
-            click.style(
-                f"\n  WARNING: AI backend '{backend_lower}' raised {type(exc).__name__}: "
-                f"{exc}. Falling back to non-AI rendering.",
-                fg="yellow",
-            )
-        )
+    parsed = _parse_response(raw_response)
+    if parsed is None:
         return None
 
-    payload = _extract_yaml_payload(raw_response)
-    if not payload:
-        click.echo(
-            click.style(
-                "\n  WARNING: AI backend returned an empty response. "
-                "Falling back to non-AI rendering.",
-                fg="yellow",
-            )
-        )
-        return None
-
-    try:
-        parsed = yaml.safe_load(payload)
-    except yaml.YAMLError as exc:
-        click.echo(
-            click.style(
-                f"\n  WARNING: AI response was not valid YAML ({exc}). "
-                f"Falling back to non-AI rendering.",
-                fg="yellow",
-            )
-        )
-        return None
-
-    cleaned, warnings = _validate_against_graphdict(parsed or {}, graphdict)
+    cleaned, warnings = _validate_against_graphdict(parsed, graphdict)
     for w in warnings:
-        click.echo(click.style(f"    - {w}", fg="yellow"))
+        _warn(f"    - {w}")
 
     # One-line accept/drop summary so users can immediately tell how
     # much of the AI's output was hallucinated. Without this you have
     # to scroll through individual warnings to figure out why a
     # diagram "looks unchanged".
-    summary = _summarize_validation(parsed or {}, cleaned)
+    summary = _summarize_validation(parsed, cleaned)
     drop_color = "yellow" if warnings else "cyan"
     click.echo(
         click.style(
@@ -1361,12 +1475,9 @@ def generate_ai_annotations(
     )
 
     if not cleaned or set(cleaned.keys()) <= {"format"}:
-        click.echo(
-            click.style(
-                "\n  WARNING: No usable AI annotations after validation. "
-                "Falling back to non-AI rendering.",
-                fg="yellow",
-            )
+        _warn(
+            "\n  WARNING: No usable AI annotations after validation. "
+            "Falling back to non-AI rendering."
         )
         return None
 
@@ -1377,24 +1488,6 @@ def generate_ai_annotations(
         "timestamp": _utc_timestamp(),
     }
 
-    out_path = Path(output_dir or os.getcwd()) / "terravision.ai.yml"
-    try:
-        with open(out_path, "w") as fh:
-            yaml.safe_dump(cleaned, fh, sort_keys=False, default_flow_style=False)
-        click.echo(
-            click.style(
-                f"\n  Wrote AI annotations: {out_path}",
-                fg="cyan",
-                bold=True,
-            )
-        )
-    except OSError as exc:
-        click.echo(
-            click.style(
-                f"\n  WARNING: Could not write {out_path}: {exc}. "
-                f"AI annotations will be applied in-memory only.",
-                fg="yellow",
-            )
-        )
+    _write_ai_file(cleaned, output_dir)
 
     return cleaned
