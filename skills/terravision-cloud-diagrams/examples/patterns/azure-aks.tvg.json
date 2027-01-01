@@ -1,6 +1,6 @@
 {
   "azurerm_container_registry.acr": [],
-  "azurerm_group.shared_services": [
+  "tv_azurerm_group.shared_services": [
     "azurerm_container_registry.acr",
     "azurerm_log_analytics_workspace.aks",
     "azurerm_storage_account.aks"

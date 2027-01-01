@@ -30,15 +30,15 @@
         "aws_appautoscaling_policy.scale_up",
         "tv_aws_fargate.ecs~3"
     ],
-    "aws_az.availability_zone_us_east_1a~1": [
+    "tv_aws_az.availability_zone_us_east_1a~1": [
         "module.vpc.aws_subnet.private[0]~1",
         "module.vpc.aws_subnet.public[0]~1"
     ],
-    "aws_az.availability_zone_us_east_1b~2": [
+    "tv_aws_az.availability_zone_us_east_1b~2": [
         "module.vpc.aws_subnet.private[1]~2",
         "module.vpc.aws_subnet.public[1]~2"
     ],
-    "aws_az.availability_zone_us_east_1c~3": [
+    "tv_aws_az.availability_zone_us_east_1c~3": [
         "module.vpc.aws_subnet.private[2]~3",
         "module.vpc.aws_subnet.public[2]~3"
     ],
@@ -84,15 +84,15 @@
     "aws_eip.elastic_ip": [
         "aws_internet_gateway.igw"
     ],
-    "aws_group.iam_policies": [
+    "tv_aws_group.iam_policies": [
         "aws_iam_policy.task_execution_policy",
         "aws_iam_policy.task_policy"
     ],
-    "aws_group.iam_roles": [
+    "tv_aws_group.iam_roles": [
         "aws_iam_role.task_execution_role",
         "aws_iam_role.task_role"
     ],
-    "aws_group.shared_services": [
+    "tv_aws_group.shared_services": [
         "aws_acm_certificate.acm",
         "aws_cloudwatch_log_group.cloudwatch",
         "aws_ecr_repository.ecr",
@@ -233,9 +233,9 @@
         "module.vpc.aws_route_table_association.public[2]~3"
     ],
     "module.vpc.aws_vpc.this[0]~1": [
-        "aws_az.availability_zone_us_east_1a~1",
-        "aws_az.availability_zone_us_east_1b~2",
-        "aws_az.availability_zone_us_east_1c~3",
+        "tv_aws_az.availability_zone_us_east_1a~1",
+        "tv_aws_az.availability_zone_us_east_1b~2",
+        "tv_aws_az.availability_zone_us_east_1c~3",
         "aws_internet_gateway.igw",
         "module.vpc.aws_default_network_acl.this[0]~1",
         "module.vpc.aws_default_route_table.default[0]~1",

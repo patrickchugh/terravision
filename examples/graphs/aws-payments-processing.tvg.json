@@ -24,8 +24,8 @@
   ],
   "aws_subnet.app~1": [
     "tv_aws_nlb.payments~1",
-    "aws_ecs_fargate.authorisation~1",
-    "aws_ecs_fargate.settlement~1"
+    "tv_aws_ecs_fargate.authorisation~1",
+    "tv_aws_ecs_fargate.settlement~1"
   ],
   "aws_subnet.data~1": [
     "tv_aws_rds_aurora_postgres.ledger~1"
@@ -39,9 +39,9 @@
     "aws_vpc_endpoint.card_network~1"
   ],
   "tv_aws_nlb.payments~1": [
-    "aws_ecs_fargate.authorisation~1"
+    "tv_aws_ecs_fargate.authorisation~1"
   ],
-  "aws_ecs_fargate.authorisation~1": [
+  "tv_aws_ecs_fargate.authorisation~1": [
     "aws_vpc_endpoint.dynamodb_gateway",
     "aws_cloudhsm_v2_hsm.card_keys~1",
     "aws_vpc_endpoint.card_network~1",
@@ -49,7 +49,7 @@
     "aws_vpc_endpoint.sqs~1",
     "aws_vpc_endpoint.secrets_manager~1"
   ],
-  "aws_ecs_fargate.settlement~1": [
+  "tv_aws_ecs_fargate.settlement~1": [
     "tv_aws_rds_aurora_postgres.ledger~1"
   ],
   "aws_vpc_endpoint.sqs~1": [
@@ -69,8 +69,8 @@
   ],
   "aws_subnet.app~2": [
     "tv_aws_nlb.payments~2",
-    "aws_ecs_fargate.authorisation~2",
-    "aws_ecs_fargate.settlement~2"
+    "tv_aws_ecs_fargate.authorisation~2",
+    "tv_aws_ecs_fargate.settlement~2"
   ],
   "aws_subnet.data~2": [
     "tv_aws_rds_aurora_postgres.ledger~2"
@@ -84,9 +84,9 @@
     "aws_vpc_endpoint.card_network~2"
   ],
   "tv_aws_nlb.payments~2": [
-    "aws_ecs_fargate.authorisation~2"
+    "tv_aws_ecs_fargate.authorisation~2"
   ],
-  "aws_ecs_fargate.authorisation~2": [
+  "tv_aws_ecs_fargate.authorisation~2": [
     "aws_vpc_endpoint.dynamodb_gateway",
     "aws_cloudhsm_v2_hsm.card_keys~2",
     "aws_vpc_endpoint.card_network~2",
@@ -94,7 +94,7 @@
     "aws_vpc_endpoint.sqs~2",
     "aws_vpc_endpoint.secrets_manager~2"
   ],
-  "aws_ecs_fargate.settlement~2": [
+  "tv_aws_ecs_fargate.settlement~2": [
     "tv_aws_rds_aurora_postgres.ledger~1"
   ],
   "aws_vpc_endpoint.sqs~2": [
@@ -114,8 +114,8 @@
   ],
   "aws_subnet.app~3": [
     "tv_aws_nlb.payments~3",
-    "aws_ecs_fargate.authorisation~3",
-    "aws_ecs_fargate.settlement~3"
+    "tv_aws_ecs_fargate.authorisation~3",
+    "tv_aws_ecs_fargate.settlement~3"
   ],
   "aws_subnet.data~3": [
     "tv_aws_rds_aurora_postgres.ledger~3"
@@ -129,9 +129,9 @@
     "aws_vpc_endpoint.card_network~3"
   ],
   "tv_aws_nlb.payments~3": [
-    "aws_ecs_fargate.authorisation~3"
+    "tv_aws_ecs_fargate.authorisation~3"
   ],
-  "aws_ecs_fargate.authorisation~3": [
+  "tv_aws_ecs_fargate.authorisation~3": [
     "aws_vpc_endpoint.dynamodb_gateway",
     "aws_cloudhsm_v2_hsm.card_keys~3",
     "aws_vpc_endpoint.card_network~3",
@@ -139,7 +139,7 @@
     "aws_vpc_endpoint.sqs~3",
     "aws_vpc_endpoint.secrets_manager~3"
   ],
-  "aws_ecs_fargate.settlement~3": [
+  "tv_aws_ecs_fargate.settlement~3": [
     "tv_aws_rds_aurora_postgres.ledger~1"
   ],
   "aws_vpc_endpoint.sqs~3": [
@@ -152,18 +152,18 @@
     "aws_vpc_endpoint_service.card_network"
   ],
   "aws_sqs_queue.settlement": [
-    "aws_ecs_fargate.settlement~1",
-    "aws_ecs_fargate.settlement~2",
-    "aws_ecs_fargate.settlement~3",
+    "tv_aws_ecs_fargate.settlement~1",
+    "tv_aws_ecs_fargate.settlement~2",
+    "tv_aws_ecs_fargate.settlement~3",
     "aws_sqs_queue.settlement_dlq"
   ],
   "aws_vpc_endpoint.dynamodb_gateway": [
     "aws_dynamodb_table.idempotency_keys"
   ],
-  "aws_account.card_network": [
+  "tv_aws_account.card_network": [
     "aws_vpc_endpoint_service.card_network"
   ],
-  "aws_group.shared_services": [
+  "tv_aws_group.shared_services": [
     "aws_kms_key.payments",
     "aws_cloudwatch_log_group.payments",
     "aws_ecr_repository.payments"

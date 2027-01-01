@@ -28,10 +28,10 @@ AWS_GRAPH = {
     "aws_vpc.main": ["aws_subnet.public~1", "aws_subnet.public~2"],
     "aws_subnet.public~1": ["aws_alb.api~1"],
     "aws_subnet.public~2": ["aws_alb.api~2"],
-    "aws_alb.api~1": ["aws_ecs_fargate.app~1"],
-    "aws_alb.api~2": ["aws_ecs_fargate.app~2"],
-    "aws_ecs_fargate.app~1": ["aws_dynamodb_table.orders"],
-    "aws_ecs_fargate.app~2": ["aws_dynamodb_table.orders"],
+    "aws_alb.api~1": ["tv_aws_ecs_fargate.app~1"],
+    "aws_alb.api~2": ["tv_aws_ecs_fargate.app~2"],
+    "tv_aws_ecs_fargate.app~1": ["aws_dynamodb_table.orders"],
+    "tv_aws_ecs_fargate.app~2": ["aws_dynamodb_table.orders"],
 }
 AZURE_GRAPH = {
     "azurerm_virtual_network.hub": ["azurerm_subnet.app~1"],
@@ -260,7 +260,7 @@ def test_labels_never_add_an_arrow(tmp_path, monkeypatch):
         "update": {
             "aws_alb.api~1": {
                 "edge_labels": [
-                    {"aws_ecs_fargate.app~1": "Routes"},
+                    {"tv_aws_ecs_fargate.app~1": "Routes"},
                     {"aws_dynamodb_table.orders": "Nope either"},
                 ]
             }
@@ -268,7 +268,7 @@ def test_labels_never_add_an_arrow(tmp_path, monkeypatch):
     }
     tfdata = _compile(tmp_path, AWS_GRAPH, annotations)
     assert tfdata["graphdict"]["tv_aws_users.users"] == AWS_GRAPH["tv_aws_users.users"]
-    assert tfdata["graphdict"]["aws_alb.api~1"] == AWS_GRAPH["aws_alb.api~1"]
+    assert tfdata["graphdict"]["aws_alb.api~1"] == ["aws_ecs_fargate.app~1"]
 
     result, dot = _draw(tmp_path, monkeypatch, AWS_GRAPH, annotations)
     assert result.exit_code == 0, result.output

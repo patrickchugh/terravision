@@ -23,15 +23,15 @@ update:
     cidr_block: 10.10.65.0/24
 connect:
   aws_alb.api~1:
-  - aws_ecs_fargate.api~1: HTTP 8080
-  aws_ecs_fargate.api~1:
+  - tv_aws_ecs_fargate.api~1: HTTP 8080
+  tv_aws_ecs_fargate.api~1:
   - tv_aws_rds_aurora_postgres.orders~1: PostgreSQL 5432
   - aws_elasticache_replication_group.cache~1: Redis TLS 6379
   aws_vpc_endpoint.sqs~1:
   - aws_sqs_queue.jobs: SendMessage
   aws_alb.api~2:
-  - aws_ecs_fargate.api~2: HTTP 8080
-  aws_ecs_fargate.api~2:
+  - tv_aws_ecs_fargate.api~2: HTTP 8080
+  tv_aws_ecs_fargate.api~2:
   - tv_aws_rds_aurora_postgres.orders~2: PostgreSQL 5432
   - aws_elasticache_replication_group.cache~2: Redis TLS 6379
   aws_vpc_endpoint.sqs~2:
@@ -52,28 +52,28 @@ flows:
     - resource: aws_route53_zone.api -> aws_alb.api~1
       xlabel: HTTPS
       detail: and reaches the Application Load Balancer, where AWS WAF filters the request
-    - resource: aws_alb.api~1 -> aws_ecs_fargate.api~1
+    - resource: aws_alb.api~1 -> tv_aws_ecs_fargate.api~1
       xlabel: Forward
       detail: The load balancer sends it to an API task on Fargate in a private subnet
-    - resource: aws_ecs_fargate.api~1 -> aws_elasticache_replication_group.cache~1
+    - resource: tv_aws_ecs_fargate.api~1 -> aws_elasticache_replication_group.cache~1
       xlabel: Cache
       detail: The task checks ElastiCache
-    - resource: aws_ecs_fargate.api~1 -> tv_aws_rds_aurora_postgres.orders~1
+    - resource: tv_aws_ecs_fargate.api~1 -> tv_aws_rds_aurora_postgres.orders~1
       xlabel: Query
       detail: and reads or writes the order in Aurora PostgreSQL
-    - resource: aws_ecs_fargate.api~1 -> aws_vpc_endpoint.sqs~1
+    - resource: tv_aws_ecs_fargate.api~1 -> aws_vpc_endpoint.sqs~1
       xlabel: Queue
       detail: Slow work, such as a confirmation email, goes on SQS through the interface endpoint
   Background job:
     description: A worker processes the queue
     steps:
-    - resource: aws_sqs_queue.jobs -> aws_ecs_fargate.worker~2
+    - resource: aws_sqs_queue.jobs -> tv_aws_ecs_fargate.worker~2
       xlabel: Poll
       detail: A worker task polls the queue; messages that fail five times move to the dead-letter queue
-    - resource: aws_ecs_fargate.worker~2 -> tv_aws_rds_aurora_postgres.orders~2
+    - resource: tv_aws_ecs_fargate.worker~2 -> tv_aws_rds_aurora_postgres.orders~2
       xlabel: Update
       detail: The worker updates the order
-    - resource: aws_ecs_fargate.worker~2 -> aws_nat_gateway.egress~2
+    - resource: tv_aws_ecs_fargate.worker~2 -> aws_nat_gateway.egress~2
       xlabel: Egress
       detail: and calls the email provider through the NAT gateway
     - resource: aws_internet_gateway.igw -> tv_aws_internet.email_provider

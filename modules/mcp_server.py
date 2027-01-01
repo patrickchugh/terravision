@@ -105,8 +105,8 @@ _GRAPH_DOC = (
     "tv_aws_internet, tv_azurerm_users, tv_gcp_users_icon and others. Leaf "
     "nodes may be omitted as keys. One cloud provider per graph. Drawn as "
     "written: arrows to containers or to shared services (log groups, ECR, "
-    "Key Vault) are not drawn; list those in aws_group.shared_services or "
-    'azurerm_group.shared_services. Example: {"tv_aws_users.users": '
+    "Key Vault) are not drawn; list those in tv_aws_group.shared_services or "
+    'tv_azurerm_group.shared_services. Example: {"tv_aws_users.users": '
     '["aws_cloudfront_distribution.cdn"], "aws_vpc.main": ["aws_subnet.app"], '
     '"aws_subnet.app": ["aws_lambda_function.api"], "aws_lambda_function.api": '
     '["aws_dynamodb_table.orders"]}'
@@ -138,7 +138,7 @@ _FLOWS_DOC = (
     'Keyed by flow name: {"order_request": {"description": "A customer places '
     'an order", "steps": [{"resource": "tv_aws_users.users", "detail": '
     '"Customer opens the app"}, {"resource": "aws_alb.api~1 -> '
-    'aws_ecs_fargate.app~1", "detail": "Request routed to a task"}]}}. A step '
+    'tv_aws_ecs_fargate.app~1", "detail": "Request routed to a task"}]}}. A step '
     'names a node, or an arrow as "<node> -> <node>" in either direction; use '
     "the numbered copy (aws_alb.api~1), not the bare name. Steps are "
     "numbered across flows. Add flows when the user asks how requests or data "
@@ -147,7 +147,7 @@ _FLOWS_DOC = (
 )
 _EDGE_LABELS_DOC = (
     "Optional text on arrows the graph already has, to say what each "
-    'connection does: {"aws_ecs_fargate.app~1 -> tv_aws_rds_sqlserver.db": '
+    'connection does: {"tv_aws_ecs_fargate.app~1 -> tv_aws_rds_sqlserver.db": '
     '"Reads orders"}. Either direction names the arrow; a label never adds '
     "one. Keep labels to a few words; offer them with the flows rather than "
     "adding them unasked."
@@ -329,7 +329,7 @@ def build_server() -> MCPServer:
         Mermaid. Call diagram_guide first for the rules, examples and node
         types. Each resource is drawn with the official icon inside the VPC,
         subnet, zone or resource group it is nested in. Use the most
-        specific types: aws_ecs_fargate, aws_rds_sqlserver, aws_alb (not
+        specific types: tv_aws_ecs_fargate, tv_aws_rds_sqlserver, aws_alb (not
         aws_ecs_service, aws_db_instance, aws_lb).
 
         Returns the saved files (PNG, SVG, draw.io, .tvg.json graph, and

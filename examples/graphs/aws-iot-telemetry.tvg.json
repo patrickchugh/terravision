@@ -11,7 +11,7 @@
     "aws_iot_topic_rule.archive",
     "aws_iot_topic_rule.alarms"
   ],
-  "aws_group.device_registry": [
+  "tv_aws_group.device_registry": [
     "aws_iot_thing.turbines",
     "aws_iot_certificate.devices",
     "aws_iot_policy.telemetry"
@@ -80,7 +80,7 @@
   "aws_grafana_workspace.operations": [
     "aws_timestreamwrite_database.telemetry"
   ],
-  "aws_group.shared_services": [
+  "tv_aws_group.shared_services": [
     "aws_cloudwatch_log_group.iot",
     "aws_kms_key.telemetry"
   ]

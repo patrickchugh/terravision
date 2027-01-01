@@ -2,7 +2,7 @@
   "aws_cloudfront_distribution.this~1": [
     "aws_s3_bucket.this~1"
   ],
-  "aws_group.shared_services": [
+  "tv_aws_group.shared_services": [
     "aws_iam_group.of_services"
   ],
   "aws_s3_bucket.this~1": [],

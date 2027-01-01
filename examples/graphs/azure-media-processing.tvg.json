@@ -84,7 +84,7 @@
   "azurerm_public_ip.egress": [
     "azurerm_video_indexer_account.insights"
   ],
-  "azurerm_group.shared_services": [
+  "tv_azurerm_group.shared_services": [
     "azurerm_container_registry.encoders",
     "azurerm_key_vault.signing_keys",
     "azurerm_log_analytics_workspace.media",

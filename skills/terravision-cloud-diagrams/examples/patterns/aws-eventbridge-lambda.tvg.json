@@ -4,7 +4,7 @@
     "aws_lambda_permission.allow_eventbridge"
   ],
   "aws_cloudwatch_log_group.cloudwatch": [],
-  "aws_group.shared_services": [
+  "tv_aws_group.shared_services": [
     "aws_cloudwatch_log_group.cloudwatch",
     "aws_iam_group.of_services"
   ],

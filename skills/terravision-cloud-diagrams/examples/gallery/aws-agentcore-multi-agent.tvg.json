@@ -3,7 +3,7 @@
     "aws_cognito_user_pool.workforce",
     "aws_bedrockagentcore_workload_identity.this"
   ],
-  "aws_group.bedrock_agentcore": [
+  "tv_aws_group.bedrock_agentcore": [
     "aws_bedrockagentcore_workload_identity.this",
     "aws_bedrockagentcore_agent_runtime.supervisor",
     "aws_bedrockagentcore_memory.sessions",
@@ -107,7 +107,7 @@
   "aws_internet_gateway.igw": [
     "tv_aws_internet.market_data"
   ],
-  "aws_group.shared_services": [
+  "tv_aws_group.shared_services": [
     "aws_cloudwatch_log_group.agent_traces",
     "aws_secretsmanager_secret.warehouse"
   ],

@@ -1,7 +1,7 @@
 {
   "aws_alb.elb~1": [],
   "aws_alb.elb~2": [],
-  "aws_group.shared_services": [
+  "tv_aws_group.shared_services": [
     "aws_iam_group.of_services"
   ],
   "aws_internet_gateway.igw": [

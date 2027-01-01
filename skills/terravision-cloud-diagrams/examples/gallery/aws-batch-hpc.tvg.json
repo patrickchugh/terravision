@@ -74,7 +74,7 @@
   "aws_vpc_endpoint.s3_gateway": [
     "aws_s3_bucket.results"
   ],
-  "aws_group.shared_services": [
+  "tv_aws_group.shared_services": [
     "aws_ecr_repository.pipeline_images",
     "aws_cloudwatch_log_group.batch_jobs",
     "aws_kms_key.genomics"

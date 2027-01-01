@@ -14,7 +14,7 @@
     "aws_s3_bucket.scripts",
     "aws_s3_object.etl_script"
   ],
-  "aws_group.shared_services": [
+  "tv_aws_group.shared_services": [
     "aws_cloudwatch_log_group.cloudwatch",
     "aws_iam_group.of_services"
   ],

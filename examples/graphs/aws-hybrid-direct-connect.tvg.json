@@ -148,7 +148,7 @@
   "aws_storagegateway_smb_file_share.finance": [
     "aws_s3_bucket.file_shares"
   ],
-  "aws_group.shared_services": [
+  "tv_aws_group.shared_services": [
     "aws_kms_key.erp",
     "aws_cloudwatch_log_group.erp"
   ]

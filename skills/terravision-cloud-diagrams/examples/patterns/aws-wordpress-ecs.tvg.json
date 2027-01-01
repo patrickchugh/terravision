@@ -80,7 +80,7 @@
     "tv_aws_rds_aurora_mysql.this",
     "aws_ssm_parameter.ssmparam"
   ],
-  "aws_group.shared_services": [
+  "tv_aws_group.shared_services": [
     "aws_acm_certificate.acm",
     "aws_cloudwatch_log_group.cloudwatch",
     "aws_ecr_repository.ecr",

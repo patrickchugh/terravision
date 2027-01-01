@@ -1,5 +1,5 @@
 {
-    "aws_group.shared_services": [
+    "tv_aws_group.shared_services": [
         "aws_iam_group.of_services"
     ],
     "module.other_call.aws_s3_bucket.this": [

@@ -85,7 +85,7 @@
     "azurerm_communication_service.email",
     "tv_azurerm_internet.erp"
   ],
-  "azurerm_group.shared_services": [
+  "tv_azurerm_group.shared_services": [
     "azurerm_key_vault.secrets",
     "azurerm_application_insights.orders",
     "azurerm_log_analytics_workspace.orders",

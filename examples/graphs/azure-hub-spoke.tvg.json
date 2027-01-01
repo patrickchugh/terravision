@@ -38,5 +38,5 @@
   "azurerm_private_endpoint.hr_postgres": ["azurerm_postgresql_flexible_server.hr"],
   "azurerm_bastion_host.admin": ["azurerm_windows_virtual_machine.hr_app"],
 
-  "azurerm_group.shared_services": ["azurerm_log_analytics_workspace.platform", "azurerm_key_vault.platform", "azurerm_monitor.platform"]
+  "tv_azurerm_group.shared_services": ["azurerm_log_analytics_workspace.platform", "azurerm_key_vault.platform", "azurerm_monitor.platform"]
 }

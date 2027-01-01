@@ -312,17 +312,17 @@ Draw related resources together in a dashed box of your own, such as one workflo
 ```yaml
 format: 0.2
 add:
-  aws_group.order_workflow: {}
+  tv_aws_group.order_workflow: {}
 
 connect:
-  aws_group.order_workflow:
+  tv_aws_group.order_workflow:
     - aws_sfn_state_machine.order_workflow
     - aws_lambda_function.validate
     - aws_lambda_function.process
     - aws_lambda_function.notify
 ```
 
-The box is labelled from its name ("Order Workflow Group" here). Use `aws_group.<name>` on AWS, `azurerm_group.<name>` on Azure and `tv_gcp_logical_group.<name>` on Google Cloud.
+The box is labelled from its name ("Order Workflow Group" here). Use `tv_aws_group.<name>` on AWS, `tv_azurerm_group.<name>` on Azure and `tv_gcp_logical_group.<name>` on Google Cloud.
 
 - Your groups take precedence over TerraVision's automatic ones. The Lambda functions above leave the automatic Lambda Function group, and an automatic group left empty is not drawn.
 - The group is placed inside the innermost box that already holds all its members: an Azure resource group, a VPC, or the top level when its members are in no box.

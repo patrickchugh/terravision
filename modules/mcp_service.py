@@ -531,7 +531,10 @@ def run_architecture_graph(
             simplified,
             mockcreds=mockcreds,
         )
-        graphdict = tfdata.get("graphdict", {})
+        from modules import graphmaker
+
+        # As `terravision graphdata` writes it, public tv_ names included
+        graphdict = graphmaker.innermost_listings({"graphdict": {}, **tfdata})
         provider = _provider_of(tfdata)
 
         if services_only:

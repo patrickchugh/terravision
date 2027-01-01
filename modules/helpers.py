@@ -1739,6 +1739,15 @@ def public_name(node: str) -> str:
     return _rename_type(node, _renamed_types())
 
 
+def public_text(message: str) -> str:
+    """A message with the nodes it mentions under their public names."""
+    return re.sub(
+        r"(?<![\w])[a-z][a-z0-9_]*(?=\.)",
+        lambda kind: _renamed_types().get(kind.group(), kind.group()),
+        message,
+    )
+
+
 def internal_name(node: str) -> str:
     """The pipeline's name for a node a graph names with a tv_ type."""
     return _rename_type(node, {v: k for k, v in _renamed_types().items()})

@@ -1,5 +1,5 @@
 {
-  "aws_account.eks_control_plane_main": [
+  "tv_aws_account.eks_control_plane_main": [
     "aws_eks_cluster.main"
   ],
   "aws_cloudwatch_log_group.cloudwatch": [],
@@ -26,10 +26,10 @@
   "aws_eks_node_group.main~4": [
     "aws_eks_cluster.main"
   ],
-  "aws_eks_service.eks": [
+  "tv_aws_eks_service.eks": [
     "aws_eks_cluster.main"
   ],
-  "aws_group.shared_services": [
+  "tv_aws_group.shared_services": [
     "aws_cloudwatch_log_group.cloudwatch",
     "aws_ecr_repository.ecr",
     "aws_eip.elastic_ip",

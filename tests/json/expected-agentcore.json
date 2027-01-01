@@ -1,8 +1,8 @@
 {
-  "aws_az.availability_zone_euw1_az1": [
+  "tv_aws_az.availability_zone_euw1_az1": [
     "module.sandbox.aws_subnet.sandbox[\"euw1-az1\"]~1"
   ],
-  "aws_az.availability_zone_euw1_az2": [
+  "tv_aws_az.availability_zone_euw1_az2": [
     "module.sandbox.aws_subnet.sandbox[\"euw1-az2\"]~1"
   ],
   "aws_bedrockagentcore_agent_runtime.agent": [
@@ -56,7 +56,7 @@
   "aws_dynamodb_table.sessions": [
     "aws_lambda_function.orders"
   ],
-  "aws_group.bedrock_agentcore": [
+  "tv_aws_group.bedrock_agentcore": [
     "aws_bedrockagentcore_agent_runtime.agent",
     "aws_bedrockagentcore_agent_runtime_endpoint.live",
     "aws_bedrockagentcore_api_key_credential_provider.search_api",
@@ -72,13 +72,13 @@
     "aws_bedrockagentcore_token_vault_cmk.default",
     "aws_bedrockagentcore_workload_identity.agent"
   ],
-  "aws_group.iam_roles": [
+  "tv_aws_group.iam_roles": [
     "aws_iam_role.evaluation",
     "aws_iam_role.gateway",
     "aws_iam_role.runtime",
     "aws_iam_role.tools"
   ],
-  "aws_group.shared_services": [
+  "tv_aws_group.shared_services": [
     "aws_cloudwatch_log_group.cloudwatch",
     "aws_iam_group.of_services",
     "aws_kms_key.kms"
@@ -123,7 +123,7 @@
     "module.sandbox.aws_security_group.sandbox~2"
   ],
   "module.sandbox.aws_vpc.sandbox": [
-    "aws_az.availability_zone_euw1_az1",
-    "aws_az.availability_zone_euw1_az2"
+    "tv_aws_az.availability_zone_euw1_az1",
+    "tv_aws_az.availability_zone_euw1_az2"
   ]
 }

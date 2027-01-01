@@ -69,7 +69,7 @@
   "azurerm_dashboard_grafana.operations": [
     "azurerm_kusto_cluster.telemetry"
   ],
-  "azurerm_group.shared_services": [
+  "tv_azurerm_group.shared_services": [
     "azurerm_key_vault.secrets",
     "azurerm_log_analytics_workspace.platform",
     "azurerm_application_insights.functions",

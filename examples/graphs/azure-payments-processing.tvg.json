@@ -116,7 +116,7 @@
   "azurerm_bastion_host.admin": [
     "azurerm_kubernetes_cluster.payments"
   ],
-  "azurerm_group.shared_services": [
+  "tv_azurerm_group.shared_services": [
     "azurerm_log_analytics_workspace.security",
     "azurerm_security_center_subscription_pricing.defender",
     "azurerm_policy_assignment.pci_dss",

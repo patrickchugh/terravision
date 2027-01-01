@@ -16,7 +16,7 @@
     "aws_ecs_cluster.ecs",
     "aws_elasticache_cluster.redis~2"
   ],
-  "aws_group.shared_services": [
+  "tv_aws_group.shared_services": [
     "aws_ecr_repository.ecr",
     "aws_iam_group.of_services"
   ],

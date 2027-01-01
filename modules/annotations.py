@@ -848,7 +848,7 @@ def _update_not_applied(name: str, known_nodes=()) -> str:
     type, so the hint always names something the graph actually has.
     """
     if "*" in name:
-        return (
+        return helpers.public_text(
             f"The update for {name} is not applied: it matches no node in the "
             "graph. Check the pattern against the node names."
         )
@@ -856,7 +856,7 @@ def _update_not_applied(name: str, known_nodes=()) -> str:
     suggestion = _closest_node(name, known_nodes)
     if suggestion:
         message += f" Did you mean {suggestion}?"
-    return message
+    return helpers.public_text(message)
 
 
 def _closest_node(name: str, known_nodes) -> str:
@@ -1079,7 +1079,7 @@ def flow_warnings(flows: Dict[str, Any], graph: Dict[str, List[str]]) -> List[st
             reason = _undrawn_reason(step["resource"], graph, nodes, containers)
             if reason:
                 found.append(f"Step {number} of flow {name!r} draws no badge: {reason}")
-    return found
+    return [helpers.public_text(message) for message in found]
 
 
 def edge_labels_to_connect(labels: Any) -> Dict[str, List[Dict[str, str]]]:
@@ -1124,7 +1124,8 @@ def _label_arrow(
     tfdata: Dict[str, Any], src: str, dst: str, label: Any, containers: set
 ) -> Optional[str]:
     """Label the arrow between two nodes, or return why it is not drawn."""
-    where = f"The label {label!r} on {src} -> {dst} is not drawn:"
+    ends = f"{helpers.public_name(src)} -> {helpers.public_name(dst)}"
+    where = f"The label {label!r} on {ends} is not drawn:"
     arrow = _arrow_as_drawn(tfdata.get("graphdict", {}), src, dst)
     if not arrow:
         return (

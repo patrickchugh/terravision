@@ -132,7 +132,7 @@
   "azurerm_bastion_host.admin": [
     "azurerm_linux_virtual_machine_scale_set.web~1"
   ],
-  "azurerm_group.shared_services": [
+  "tv_azurerm_group.shared_services": [
     "azurerm_key_vault.secrets",
     "azurerm_log_analytics_workspace.web",
     "azurerm_shared_image_gallery.golden_images",

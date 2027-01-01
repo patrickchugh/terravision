@@ -66,7 +66,7 @@ connect:
   - aws_networkfirewall_firewall.inspection~1: Appliance mode
   aws_ec2_transit_gateway_vpc_attachment.inspection~2:
   - aws_networkfirewall_firewall.inspection~2: Appliance mode
-  aws_ecs_fargate.orders:
+  tv_aws_ecs_fargate.orders:
   - tv_aws_rds_postgres.orders: PostgreSQL 5432
   - aws_ec2_transit_gateway_vpc_attachment.production: ERP API calls
   aws_ec2_transit_gateway_vpc_attachment.shared_services:
@@ -76,7 +76,7 @@ connect:
   aws_ec2_transit_gateway_vpc_attachment.production:
   - aws_alb.orders_internal: HTTPS 443
   aws_alb.orders_internal:
-  - aws_ecs_fargate.orders: HTTP 8080
+  - tv_aws_ecs_fargate.orders: HTTP 8080
 flows:
   Office staff use the orders app:
     description: Staff in the data centre reach an app in AWS over Direct Connect
@@ -102,13 +102,13 @@ flows:
     - resource: aws_ec2_transit_gateway_vpc_attachment.production -> aws_alb.orders_internal
       xlabel: Balance
       detail: where the internal Application Load Balancer
-    - resource: aws_alb.orders_internal -> aws_ecs_fargate.orders
+    - resource: aws_alb.orders_internal -> tv_aws_ecs_fargate.orders
       xlabel: Serve
       detail: sends it to the ECS Fargate orders service
   Orders call the ERP system:
     description: A service in AWS calls the on-premises ERP API
     steps:
-    - resource: aws_ecs_fargate.orders -> aws_ec2_transit_gateway_vpc_attachment.production
+    - resource: tv_aws_ecs_fargate.orders -> aws_ec2_transit_gateway_vpc_attachment.production
       xlabel: Call
       detail: The orders service posts each new order to the ERP system's REST API
     - resource: aws_ec2_transit_gateway_vpc_attachment.inspection~2 -> aws_networkfirewall_firewall.inspection~2

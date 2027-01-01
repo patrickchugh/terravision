@@ -1,13 +1,13 @@
 {
-  "aws_az.availability_zone_euw1_az1": [
+  "tv_aws_az.availability_zone_euw1_az1": [
     "module.private-vpc.aws_subnet.private_subnets[2]~3",
     "module.private-vpc.aws_subnet.public_subnets[2]~3"
   ],
-  "aws_az.availability_zone_euw1_az2": [
+  "tv_aws_az.availability_zone_euw1_az2": [
     "module.private-vpc.aws_subnet.private_subnets[0]~1",
     "module.private-vpc.aws_subnet.public_subnets[0]~1"
   ],
-  "aws_az.availability_zone_euw1_az3": [
+  "tv_aws_az.availability_zone_euw1_az3": [
     "module.private-vpc.aws_subnet.private_subnets[1]~2",
     "module.private-vpc.aws_subnet.public_subnets[1]~2"
   ],
@@ -17,7 +17,7 @@
     "module.private-vpc.aws_nat_gateway.nat_gw~2",
     "module.private-vpc.aws_nat_gateway.nat_gw~3"
   ],
-  "aws_group.shared_services": [
+  "tv_aws_group.shared_services": [
     "aws_eip.elastic_ip",
     "aws_iam_group.of_services"
   ],
@@ -115,9 +115,9 @@
     "module.private-vpc.aws_route_table_association.public[2]~3"
   ],
   "module.private-vpc.aws_vpc.main_vpc": [
-    "aws_az.availability_zone_euw1_az1",
-    "aws_az.availability_zone_euw1_az2",
-    "aws_az.availability_zone_euw1_az3",
+    "tv_aws_az.availability_zone_euw1_az1",
+    "tv_aws_az.availability_zone_euw1_az2",
+    "tv_aws_az.availability_zone_euw1_az3",
     "aws_internet_gateway.igw",
     "module.private-vpc.aws_route_table.vpc_private_rt",
     "module.private-vpc.aws_route_table.vpc_public_rt",
