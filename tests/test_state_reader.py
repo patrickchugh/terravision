@@ -230,3 +230,27 @@ def test_every_counted_resource_in_a_replay_finds_its_state():
     deployed, only_state, _ = state_reader.match_to_diagram(state, tfdata)
     assert set(counted) <= set(deployed)
     assert only_state == []
+
+
+@pytest.mark.parametrize(
+    "value, mask, shown",
+    [
+        ({"a": SECRET, "b": "ok"}, True, "(sensitive)"),
+        ({"a": SECRET, "b": "ok"}, {"a": True}, {"a": "(sensitive)", "b": "ok"}),
+        # A list's mask may be shorter than the list, or keyed by index
+        ([SECRET, "ok", "ok"], [True], ["(sensitive)", "ok", "ok"]),
+        (["ok", {"v": SECRET}], {"1": {"v": True}}, ["ok", {"v": "(sensitive)"}]),
+        # Named like a secret: hidden at any depth, whatever its type
+        ({"x": [{"db_Password": 5}]}, False, {"x": [{"db_Password": "(sensitive)"}]}),
+        ({"tokens": [SECRET, {"id": SECRET}]}, False, {"tokens": "(sensitive)"}),
+        # ... unless it is unset, which is worth knowing
+        ({"password": None, "secret": ""}, {}, {"password": None, "secret": ""}),
+        ({"password": None}, {"password": True}, {"password": "(sensitive)"}),
+        (["-----BEGIN RSA PRIVATE KEY-----\n" + SECRET], [], ["(sensitive)"]),
+        # A mask of the wrong shape hides nothing extra and does not fail
+        ({"a": 1}, [True], {"a": 1}),
+        ([1], None, [1]),
+    ],
+)
+def test_redaction_of_awkward_values(value, mask, shown):
+    assert state_reader._redact(value, mask) == shown

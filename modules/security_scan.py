@@ -131,6 +131,24 @@ def parse_checkov(output: str) -> List[Dict[str, Any]]:
     return findings
 
 
+def _trivy_finding(item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """One Trivy misconfiguration, or None when it passed or names no resource."""
+    if item.get("Status", "FAIL") != "FAIL":
+        return None
+    resource = (item.get("CauseMetadata") or {}).get("Resource", "")
+    if not resource:
+        return None
+    return {
+        # Without its module path; matched by type and name
+        "addresses": [resource],
+        "by_name": True,
+        "id": item.get("ID") or item.get("AVDID") or "",
+        "title": item.get("Title", ""),
+        "severity": (item.get("Severity") or "UNKNOWN").upper(),
+        "link": item.get("PrimaryURL") or "",
+    }
+
+
 def parse_trivy(output: str) -> List[Dict[str, Any]]:
     """Failed misconfigurations from Trivy's JSON output."""
     try:
@@ -140,27 +158,27 @@ def parse_trivy(output: str) -> List[Dict[str, Any]]:
     findings = []
     for result in data.get("Results") or []:
         for item in result.get("Misconfigurations") or []:
-            if item.get("Status", "FAIL") != "FAIL":
-                continue
-            resource = (item.get("CauseMetadata") or {}).get("Resource", "")
-            if not resource:
-                continue
-            findings.append(
-                {
-                    # Without its module path; matched by type and name
-                    "addresses": [resource],
-                    "by_name": True,
-                    "id": item.get("ID") or item.get("AVDID") or "",
-                    "title": item.get("Title", ""),
-                    "severity": (item.get("Severity") or "UNKNOWN").upper(),
-                    "link": item.get("PrimaryURL") or "",
-                }
-            )
+            finding = _trivy_finding(item)
+            if finding:
+                findings.append(finding)
     return findings
 
 
 def _no_module(address: str) -> str:
     return re.sub(r"^(module\.[^.\[]+(\[[^\]]+\])?\.)+", "", address)
+
+
+def _planned_as(address: str, planned: List[str]) -> List[str]:
+    """Plan addresses with the type and name a scanner gave without a module.
+
+    The address itself when the plan has none.
+    """
+    wanted = re.sub(r"_[0-9a-f]{32}$", "", address)
+    return [
+        p
+        for p in planned
+        if re.sub(r"\[[^\]]*\]$", "", _no_module(p).split("~")[0]) == wanted
+    ] or [address]
 
 
 def place_findings(
@@ -177,15 +195,9 @@ def place_findings(
     for finding in findings:
         entry = {k: v for k, v in finding.items() if k not in ("addresses", "by_name")}
         for address in finding["addresses"]:
-            if not finding.get("by_name"):
-                targets = [address]
-            else:
-                wanted = re.sub(r"_[0-9a-f]{32}$", "", address)
-                targets = [
-                    p
-                    for p in planned
-                    if re.sub(r"\[[^\]]*\]$", "", _no_module(p).split("~")[0]) == wanted
-                ] or [address]
+            targets = (
+                _planned_as(address, planned) if finding.get("by_name") else [address]
+            )
             for target in targets:
                 if entry not in by_address.setdefault(target, []):
                     by_address[target].append(entry)

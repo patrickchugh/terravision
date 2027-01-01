@@ -110,23 +110,39 @@ def _paths_to_mask(paths: List[Any]) -> Dict[str, Any]:
     return mask
 
 
+def _holds_secret(value: Any, mask: Any, key: str) -> bool:
+    """Whether all of *value* must be hidden.
+
+    True when Terraform marks it sensitive, when its attribute is named like
+    a secret and it is set, and when it is the text of a private key.
+    """
+    if mask is True:
+        return True
+    if key and _SECRET_NAMES.search(key) and value not in (None, ""):
+        return True
+    return isinstance(value, str) and "PRIVATE KEY-----" in value
+
+
+def _item_mask(mask: Any, index: int) -> Any:
+    """The part of a list's mask for one item.
+
+    A show-json mask is a list beside the values, which may be shorter; one
+    made from raw state's paths is keyed by the index as text.
+    """
+    if isinstance(mask, list):
+        return mask[index] if index < len(mask) else False
+    return mask.get(str(index), False) if isinstance(mask, dict) else False
+
+
 def _redact(value: Any, mask: Any, key: str = "") -> Any:
     """``value`` with every sensitive part replaced by REDACTED."""
-    if mask is True or (key and _SECRET_NAMES.search(key) and value not in (None, "")):
+    if _holds_secret(value, mask, key):
         return REDACTED
     if isinstance(value, dict):
         sub = mask if isinstance(mask, dict) else {}
         return {k: _redact(v, sub.get(k, False), k) for k, v in value.items()}
     if isinstance(value, list):
-        if isinstance(mask, list):
-            return [
-                _redact(v, mask[i] if i < len(mask) else False, key)
-                for i, v in enumerate(value)
-            ]
-        sub = mask if isinstance(mask, dict) else {}
-        return [_redact(v, sub.get(str(i), False), key) for i, v in enumerate(value)]
-    if isinstance(value, str) and "PRIVATE KEY-----" in value:
-        return REDACTED
+        return [_redact(v, _item_mask(mask, i), key) for i, v in enumerate(value)]
     return value
 
 
