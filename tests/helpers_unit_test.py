@@ -142,6 +142,47 @@ class TestCheckTerraformVersion(unittest.TestCase):
         self.check_version("terraform", "Terraform v1.15.1")
 
 
+class TestListOfParentsRules(unittest.TestCase):
+    GRAPH = {
+        "aws_az.one": ["module.net.aws_subnet.a"],
+        "aws_az.two": ["aws_subnet.a_private", "", None],
+        "aws_az.three": ["aws_subnet.b"],
+    }
+
+    def test_names_that_start_the_same_match_unless_exact(self):
+        self.assertEqual(
+            list_of_parents(self.GRAPH, "aws_subnet.a"), ["aws_az.one", "aws_az.two"]
+        )
+        self.assertEqual(
+            list_of_parents(self.GRAPH, "aws_subnet.a", exactmatch=True),
+            ["aws_az.one"],
+        )
+
+    def test_wildcard_matches_the_type(self):
+        self.assertEqual(list_of_parents(self.GRAPH, "aws_subnet.*"), list(self.GRAPH))
+
+    def test_a_metadata_entry_is_listed_once_per_matching_attribute(self):
+        metadata = {"n": {"id": "sub-1", "sub-1": 2, "x": 3}, "m": "a sub-1", "o": {}}
+        self.assertEqual(list_of_parents(metadata, "sub-1"), ["n", "n", "m"])
+
+
+class TestFindBetweenBranches(unittest.TestCase):
+    def test_nested_brackets(self):
+        self.assertEqual(
+            find_between("max(min(1, 2), 3) + 1", "max(", ")"), "min(1, 2), 3"
+        )
+
+    def test_a_name_ends_at_the_first_character_it_cannot_have(self):
+        self.assertEqual(find_between("${var.name}-x", "var.", " "), "name")
+
+    def test_replace(self):
+        self.assertEqual(
+            find_between("a var.name}", "var.", " ", "X", replace=True), "a X}"
+        )
+        self.assertEqual(find_between("abc", "var.", " ", "X", replace=True), "abc")
+        self.assertEqual(find_between("abc", "var.", " "), "")
+
+
 if __name__ == "__main__":
     unittest.main()
 
