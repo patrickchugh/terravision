@@ -230,3 +230,34 @@ def test_every_counted_resource_in_a_replay_finds_its_state():
     deployed, only_state, _ = state_reader.match_to_diagram(state, tfdata)
     assert set(counted) <= set(deployed)
     assert only_state == []
+
+
+@pytest.mark.parametrize("fails", [True, False])
+def test_visualise_shows_state_messages_or_stops(monkeypatch, tmp_path, fails):
+    from click.testing import CliRunner
+
+    from terravision import terravision as tv
+
+    def attach(tfdata, statefile):
+        if fails:
+            raise state_reader.StateError("no such state")
+        return [f"values from {statefile}"]
+
+    drawn = []
+    monkeypatch.setattr(tv, "preflight_check", lambda *a, **k: None)
+    monkeypatch.setattr(
+        tv,
+        "_safe_compile_tfdata",
+        lambda *a, **k: {"provider_detection": {"primary_provider": "gcp"}},
+    )
+    monkeypatch.setattr(tv.state_reader, "attach_state", attach)
+    monkeypatch.setattr(
+        tv.html_renderer, "render_html", lambda *args: drawn.append(args[2])
+    )
+    result = CliRunner().invoke(tv.cli, ["visualise", "--state", "s.json"])
+    if fails:
+        assert result.exit_code == 1 and "ERROR: no such state" in result.output
+        assert drawn == []
+    else:
+        assert result.exit_code == 0 and "values from s.json" in result.output
+        assert drawn == ["architecture-gcp"]
