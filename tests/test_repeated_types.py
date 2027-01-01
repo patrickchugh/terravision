@@ -9,7 +9,15 @@
 import pytest
 
 from modules import drawing, graphmaker, helpers
-from modules.config.resource_handler_configs_aws import RESOURCE_HANDLER_CONFIGS
+from modules.config.resource_handler_configs_aws import (
+    RESOURCE_HANDLER_CONFIGS as AWS_CONFIGS,
+)
+from modules.config.resource_handler_configs_azure import (
+    RESOURCE_HANDLER_CONFIGS as AZURE_CONFIGS,
+)
+from modules.config.resource_handler_configs_gcp import (
+    RESOURCE_HANDLER_CONFIGS as GCP_CONFIGS,
+)
 from modules.resource_transformers import apply_transformation_pipeline
 
 
@@ -243,12 +251,56 @@ def test_repeated_types_are_boxed_after_resources_are_placed():
 
 
 @pytest.mark.parametrize("count,boxed", [(1, False), (2, True)])
-def test_iam_roles_get_a_box_from_two(count, boxed):
-    """A box around a single role only adds clutter."""
-    roles = [f"aws_iam_role.r{i}" for i in range(count)]
-    steps = RESOURCE_HANDLER_CONFIGS["aws_"]["transformations"]
+@pytest.mark.parametrize(
+    "configs,resource_type,box",
+    [
+        (AWS_CONFIGS["aws_"], "aws_iam_role", "aws_group.iam_roles"),
+        (AWS_CONFIGS["aws_"], "aws_iam_policy", "aws_group.iam_policies"),
+        (
+            AZURE_CONFIGS["azurerm_"],
+            "azurerm_storage_account",
+            "azurerm_group.shared_services",
+        ),
+        (
+            GCP_CONFIGS["google_"],
+            "google_secret_manager_secret",
+            "tv_gcp_logical_group.shared_services",
+        ),
+        (
+            GCP_CONFIGS["google_compute_global_forwarding_rule"],
+            "google_compute_url_map",
+            "tv_gcp_load_balancer.http_load_balancer",
+        ),
+    ],
+)
+def test_a_group_box_needs_two(configs, resource_type, box, count, boxed):
+    """A box around a single icon only adds clutter, on any cloud."""
+    nodes = [f"{resource_type}.r{i}" for i in range(count)]
     graph = apply_transformation_pipeline(
-        {"graphdict": {r: [] for r in roles}, "meta_data": {}}, steps
+        {"graphdict": {n: [] for n in nodes}, "meta_data": {}},
+        configs["transformations"],
     )["graphdict"]
-    assert graph.get("aws_group.iam_roles") == (roles if boxed else None)
-    assert set(roles) <= set(graph)
+    assert graph.get(box) == (nodes if boxed else None)
+    assert set(nodes) <= set(graph)
+
+
+def test_the_iam_icon_on_its_own_is_drawn_without_a_box():
+    graph = apply_transformation_pipeline(
+        {"graphdict": {"aws_s3_bucket.b": []}, "meta_data": {}},
+        AWS_CONFIGS["aws_"]["transformations"],
+    )["graphdict"]
+    assert graph == {"aws_s3_bucket.b": [], "aws_iam_group.of_services": []}
+
+
+def test_an_automatic_group_left_with_one_member_loses_its_box():
+    """The other member went to a group of the user's own."""
+    graph = {
+        "aws_group.mine": ["aws_kms_key.a", "aws_sqs_queue.q"],
+        "aws_group.shared_services": ["aws_kms_key.a", "aws_kms_key.b"],
+        **{n: [] for n in ("aws_kms_key.a", "aws_kms_key.b", "aws_sqs_queue.q")},
+    }
+    tfdata = {**_aws(graph), "annotations": {"add": {"aws_group.mine": {}}}}
+    result = graphmaker.place_annotation_groups(tfdata)["graphdict"]
+    assert "aws_group.shared_services" not in result
+    assert "aws_kms_key.b" in result
+    assert result["aws_group.mine"] == ["aws_kms_key.a", "aws_sqs_queue.q"]

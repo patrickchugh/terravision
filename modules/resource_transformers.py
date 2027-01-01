@@ -613,6 +613,7 @@ def move_into_group(
     skip_hidden: bool = False,
     entry_patterns: Optional[List[str]] = None,
     shared_patterns: Optional[List[str]] = None,
+    minimum: int = 1,
 ) -> Dict[str, Any]:
     """Draw every resource matching a pattern inside one named box.
 
@@ -637,6 +638,9 @@ def move_into_group(
             each gets a box: ``group_name``, ``group_name~2`` and so on
         shared_patterns: With entry_patterns, types several systems may use
             (a health check), which do not join them into one
+        minimum: Fewest resources worth a box. 1 suits a box that says where
+            something runs (a datacentre, a directory); 2 a box that only
+            groups.
 
     Returns:
         Updated tfdata with the resources inside the box
@@ -654,6 +658,14 @@ def move_into_group(
         if helpers.get_no_module_name(r).startswith(patterns)
         and helpers.get_no_module_name(r).split(".")[0] not in hidden
     ]
+    systems = [
+        system
+        for system in _separate_systems(
+            graph, resources, entry_patterns or [], shared_patterns or []
+        )
+        if len(system) >= minimum
+    ]
+    resources = [r for r in resources if any(r in system for system in systems)]
     if not resources:
         return tfdata
 
@@ -661,9 +673,6 @@ def move_into_group(
     losing = _boxes_and_callers(graph, resources, detach_incoming) - {group_name}
     for resource in resources:
         _disconnect(tfdata, losing, resource)
-    systems = _separate_systems(
-        graph, resources, entry_patterns or [], shared_patterns or []
-    )
     for number, system in enumerate(systems, start=1):
         name = group_name if number == 1 else f"{group_name}~{number}"
         tfdata = create_group_node(tfdata, name, system)
@@ -870,13 +879,32 @@ def _in_other_groups_of_type(tfdata: Dict[str, Any], group_name: str) -> set:
     return members
 
 
+def _ungrouped_matches(
+    tfdata: Dict[str, Any], patterns: List[str], group_name: str, skip_contained: bool
+) -> List[str]:
+    """The resources matching a pattern that are free to go in a group."""
+    graph = tfdata["graphdict"]
+    # A resource the user already put in a group of this kind (a logical
+    # group from terravision.yml) stays there: user groups take precedence
+    grouped = _in_other_groups_of_type(tfdata, group_name)
+    if skip_contained:
+        for box in graph:
+            if box != group_name:
+                grouped.update(helpers.children_of(graph, box))
+    return [
+        node
+        for node in sorted(graph)
+        if any(pattern in node for pattern in patterns) and node not in grouped
+    ]
+
+
 def group_shared_services(
     tfdata: Dict[str, Any],
     service_patterns: List[str],
     group_name: str = "aws_group.shared_services",
     always_include: str = "aws_iam_group.of_services",
     skip_contained: bool = False,
-    minimum: int = 1,
+    minimum: int = 2,
     only_with: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """Group shared services into a shared services group.
@@ -890,7 +918,8 @@ def group_shared_services(
             providers pass "" so an AWS node does not appear on their diagrams.
         skip_contained: Leave out resources already drawn inside another box
             (a subnet, security group or VPC), so no node sits in two boxes.
-        minimum: Fewest matches worth a box; below it nothing is grouped.
+        minimum: Fewest icons worth a box; below it nothing is grouped. A box
+            around a single icon only adds clutter.
         only_with: Group only when a resource of one of these types is among
             the matches: an AI account alone is not an agent platform.
 
@@ -898,22 +927,7 @@ def group_shared_services(
         Updated tfdata with shared services grouped
     """
     graph = tfdata["graphdict"]
-    # A resource the user already put in a group of this kind (a logical
-    # group from terravision.yml) stays there: user groups take precedence
-    grouped = _in_other_groups_of_type(tfdata, group_name)
-    if skip_contained:
-        for box in graph:
-            if box != group_name:
-                grouped.update(helpers.children_of(graph, box))
-    matches = [
-        node
-        for node in sorted(graph)
-        if any(pattern in node for pattern in service_patterns) and node not in grouped
-    ]
-    # An empty box is worse than no box, and creating one unconditionally puts
-    # a stray node in every diagram whether or not it has shared services
-    if not always_include and len(matches) < max(minimum, 1):
-        return tfdata
+    matches = _ungrouped_matches(tfdata, service_patterns, group_name, skip_contained)
     if only_with and not any(p in node for p in only_with for node in matches):
         return tfdata
 
@@ -922,11 +936,18 @@ def group_shared_services(
         consolidated = helpers.consolidated_node_check(service, tfdata)
         return consolidated if consolidated and "cluster" not in service else service
 
-    create_group_node(tfdata, group_name, matches)
-    services = [drawn_as(service) for service in graph[group_name]]
+    members = [*graph.get(group_name, []), *matches]
+    services = [drawn_as(service) for service in members]
     if always_include:
         services.append(always_include)
-    graph[group_name] = list(dict.fromkeys(services))
+    services = list(dict.fromkeys(services))
+    if len(services) < minimum and group_name not in graph:
+        # No box, but the node that is always drawn still is
+        if always_include:
+            graph.setdefault(always_include, [])
+        return tfdata
+    create_group_node(tfdata, group_name, matches)
+    graph[group_name] = services
     return tfdata
 
 

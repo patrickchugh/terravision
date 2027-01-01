@@ -1,13 +1,4 @@
 {
-  "tv_aws_account.eks_control_plane_main": [
-    "aws_eks_cluster.main"
-  ],
-  "tv_aws_az.availability_zone_us_east_1a~1": [
-    "aws_subnet.private_1"
-  ],
-  "tv_aws_az.availability_zone_us_east_1b~2": [
-    "aws_subnet.private_2"
-  ],
   "aws_cloudwatch_event_rule.eventbridge": [
     "aws_sqs_queue.karpenter_interruption"
   ],
@@ -18,21 +9,6 @@
   ],
   "aws_eks_cluster.main~1": [],
   "aws_eks_cluster.main~2": [],
-  "tv_aws_eks_service.eks": [
-    "aws_eks_cluster.main"
-  ],
-  "tv_aws_group.iam_policies": [
-    "aws_iam_policy.karpenter_controller"
-  ],
-  "tv_aws_group.iam_roles": [
-    "aws_iam_role.cluster",
-    "aws_iam_role.karpenter_controller",
-    "aws_iam_role.karpenter_node"
-  ],
-  "tv_aws_group.shared_services": [
-    "aws_ecr_repository.ecr",
-    "aws_iam_group.of_services"
-  ],
   "aws_iam_instance_profile.karpenter_node": [],
   "aws_iam_openid_connect_provider.eks": [
     "aws_eks_cluster.main",
@@ -66,6 +42,27 @@
   "aws_vpc.main": [
     "tv_aws_az.availability_zone_us_east_1a~1",
     "tv_aws_az.availability_zone_us_east_1b~2"
+  ],
+  "tv_aws_account.eks_control_plane_main": [
+    "aws_eks_cluster.main"
+  ],
+  "tv_aws_az.availability_zone_us_east_1a~1": [
+    "aws_subnet.private_1"
+  ],
+  "tv_aws_az.availability_zone_us_east_1b~2": [
+    "aws_subnet.private_2"
+  ],
+  "tv_aws_eks_service.eks": [
+    "aws_eks_cluster.main"
+  ],
+  "tv_aws_group.iam_roles": [
+    "aws_iam_role.cluster",
+    "aws_iam_role.karpenter_controller",
+    "aws_iam_role.karpenter_node"
+  ],
+  "tv_aws_group.shared_services": [
+    "aws_ecr_repository.ecr",
+    "aws_iam_group.of_services"
   ],
   "tv_karpenter.karpenter~1": [
     "aws_eks_cluster.main~1"

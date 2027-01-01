@@ -1,10 +1,5 @@
 {
-  "tv_aws_group.iam_policies": [
-    "aws_iam_role_policy.replication"
-  ],
-  "tv_aws_group.shared_services": [
-    "aws_iam_group.of_services"
-  ],
+  "aws_iam_group.of_services": [],
   "aws_iam_role.replication": [
     "aws_iam_role_policy.replication",
     "aws_s3_bucket_replication_configuration.replication"

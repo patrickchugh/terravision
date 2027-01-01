@@ -395,7 +395,7 @@ All transformers are defined in `modules/resource_transformers.py`. These 19 can
 | `place_by_reference` | Into the box an attribute names, when Terraform draws no link for it (a subnet's `virtual_network_name`) | `child_patterns`, `attribute`, `parent_type`, `beside_type`, `shared_parent_type`, `only_parent` |
 | `group_by_provider_region` | Into a box per region, when a type spans several | `resource_type`, `region_type`, `use_default_region`, `companion_types` |
 | `move_to_vpc_parent` | Up from subnets to the network above them | `resource_pattern`, `container_pattern`, `parent_pattern`, `through_pattern` |
-| `move_into_group` | Into one named box, or one per separate system | `resource_pattern`, `group_name`, `detach_incoming`, `skip_hidden`, `entry_patterns`, `shared_patterns` |
+| `move_into_group` | Into one named box, or one per separate system | `resource_pattern`, `group_name`, `detach_incoming`, `skip_hidden`, `entry_patterns`, `shared_patterns`, `minimum` |
 | `group_shared_services` | Into the shared services box, or another named box, from `minimum` resources | `service_patterns`, `group_name`, `always_include`, `skip_contained`, `minimum`, `only_with` |
 | `auto_group_by_type` | Into a box per type, when there are many of one type | `resource_types`, `threshold`, `any_type_minimum`, `group_prefix` |
 | `link_via_shared_child` | source ← middle ← target becomes source → target | `source_pattern`, `target_pattern`, `remove_intermediate` |

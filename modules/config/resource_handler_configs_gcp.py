@@ -204,6 +204,7 @@ RESOURCE_HANDLER_CONFIGS = {
                         "google_compute_health_check",
                         "google_compute_http_health_check",
                     ],
+                    "minimum": 2,
                 },
             },
         ],

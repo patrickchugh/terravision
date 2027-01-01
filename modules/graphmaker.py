@@ -2281,11 +2281,26 @@ def place_annotation_groups(tfdata: Dict[str, Any]) -> Dict[str, Any]:
         _nest_in_shared_box(graph, group, direct, box_types)
         _settle_members(tfdata, group, members, direct, box_types)
 
-    # An automatic group with nothing left in it is not drawn
+    # An automatic group with nothing left in it, or one icon, is not drawn
     for container in sorted(emptied):
         if container in graph and not graph[container]:
             helpers.delete_node(tfdata, container)
+        elif container in graph:
+            _unbox_single(tfdata, container)
     return tfdata
+
+
+def _unbox_single(tfdata: Dict[str, Any], box: str) -> None:
+    """Draw the only member of an automatic group without the group's box."""
+    graph = tfdata["graphdict"]
+    members = graph.get(box, [])
+    if len(members) != 1:
+        return
+    member = members[0]
+    graph.setdefault(member, [])
+    for holder in helpers.containers_of(graph, box):
+        _link_once(graph, holder, member)
+    helpers.delete_node(tfdata, box)
 
 
 def dict_generator(
@@ -3049,6 +3064,10 @@ def simplify_graphdict(tfdata: Dict[str, Any]) -> None:
     _tidy_shared_services(tfdata, constants)
 
     _add_summaries(tfdata, summaries)
+    # Counting leaves many of these boxes with one icon
+    shared_box = f"{get_primary_provider_or_default(tfdata)}_group.shared_services"
+    for box in dict.fromkeys([shared_box, *(s.get("box", "") for s, _ in summaries)]):
+        _unbox_single(tfdata, box)
     for source, target in summary_links:
         source, target = _base_resource(source), _base_resource(target)
         if source in graphdict and target in graphdict:
