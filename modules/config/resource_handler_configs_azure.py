@@ -231,6 +231,21 @@ RESOURCE_HANDLER_CONFIGS = {
     # stop floating loose around the diagram
     "azurerm_": {
         "description": "Pure Config-Driven: Group shared services into a single Shared Services box",
+        # Each numbered VM, scale set or node pool instance in the box of its
+        # availability zone, one box per zone in each subnet (issue #344)
+        "numbered_transformations": [
+            {
+                "operation": "insert_intermediate_node",
+                "params": {
+                    "parent_pattern": "azurerm_subnet.",
+                    "child_pattern": child_pattern,
+                    "intermediate_node_generator": "generate_azure_zone_node_name",
+                    "one_per_parent": True,
+                    "plan_metadata_keys": ["zone"],
+                },
+            }
+            for child_pattern in ("virtual_machine", "cluster_node_pool")
+        ],
         "transformations": [
             {
                 "operation": "group_shared_services",

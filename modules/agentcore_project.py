@@ -314,6 +314,359 @@ def _cognito_authorizer(part: Dict[str, Any]) -> bool:
     return "cognito-idp" in str(jwt.get("discoveryUrl", ""))
 
 
+def _named(entries: Any) -> List[Dict[str, Any]]:
+    """The entries of a section that have a name; the rest cannot be drawn."""
+    return [e for e in entries or [] if isinstance(e, dict) and e.get("name")]
+
+
+class _ProjectReader:
+    """Adds the parts one agentcore.json declares to the graph.
+
+    One method per section of the file. ``read`` runs them in an order where
+    each section's references are already drawn; links to runtimes, which
+    come after the gateways that call them, wait in ``runtime_links``.
+    """
+
+    def __init__(
+        self, tfdata: Dict[str, Any], project: Dict[str, Any], folder: Path
+    ) -> None:
+        self.tfdata = tfdata
+        self.graph = tfdata["graphdict"]
+        self.project = project
+        self.folder = folder
+        self.names = _plan_names(tfdata)
+        self.added: List[str] = []
+        self.keys: Dict[str, str] = {}
+        self.memories: Dict[str, str] = {}
+        self.credentials: Dict[str, str] = {}
+        self.engines: Dict[str, str] = {}
+        self.gateways: Dict[str, str] = {}
+        self.runtimes: Dict[str, str] = {}
+        self.evaluators: Dict[str, str] = {}
+        self.runtime_names = {r["name"] for r in _named(project.get("runtimes"))}
+        self.runtime_links: List[Any] = []
+        self.pools = [n for n in self.graph if _kind(n) == "aws_cognito_user_pool"]
+
+    def read(self) -> List[str]:
+        """Add every section, and return the nodes that were new."""
+        self.add_memories()
+        self.add_credentials()
+        self.add_policy_engines()
+        self.add_gateways()
+        self.add_runtimes()
+        self.add_mcp_tools()
+        self.link_runtimes()
+        self.add_evaluations()
+        self.add_knowledge_bases()
+        self.add_harnesses_and_bundles()
+        return self.added
+
+    # -- shared steps
+
+    def node_for(self, kind: str, name: str, meta: Dict[str, Any]) -> str:
+        """The plan's node for this part, or a new one."""
+        found = _existing(self.tfdata, kind, name)
+        if found:
+            return found
+        node = f"{kind}.{_slug(name)}"
+        if _add_node(self.tfdata, node, {"name": name, **meta}):
+            self.added.append(node)
+        return node
+
+    def plan_nodes(self, value: Any) -> List[str]:
+        """The plan's nodes an ARN, URL or name in the file refers to."""
+        # Short or numeric settings ("1", "jwt") name nothing
+        if not isinstance(value, str) or len(value) < 3 or value.isdigit():
+            return []
+        for candidate in _candidates(value):
+            if candidate in self.names:
+                return self.names[candidate]
+        return []
+
+    def link_used(self, value: Any, node: str) -> None:
+        """Link what ``value`` refers to in the plan to the part using it."""
+        for used in self.plan_nodes(value):
+            _link(self.graph, used, node)
+
+    def use_key(self, node: str, arn: Any, owner: str) -> None:
+        """Link a part to the KMS key an ARN names: the plan's, or a new node."""
+        if not isinstance(arn, str) or not arn.startswith("arn:"):
+            return
+        found = [n for n in self.plan_nodes(arn) if _kind(n) == KMS_KEY]
+        # A key from outside the plan: one node per key, however many use it
+        if not found and arn not in self.keys:
+            self.keys[arn] = f"{KMS_KEY}.{_slug(owner)}_key"
+            if _add_node(self.tfdata, self.keys[arn], {"name": f"{owner} key"}):
+                self.added.append(self.keys[arn])
+        _link(self.graph, node, found[0] if found else self.keys[arn])
+
+    def link_user_pool(self, part: Dict[str, Any], node: str) -> None:
+        """Link the one Cognito pool to a part whose tokens it issues."""
+        if _cognito_authorizer(part) and len(self.pools) == 1:
+            _link(self.graph, self.pools[0], node)
+
+    # -- sections
+
+    def add_memories(self) -> None:
+        for memory in _named(self.project.get("memories")):
+            name = memory["name"]
+            strategies = [s.get("type") for s in memory.get("strategies") or []]
+            node = self.memories[name] = self.node_for(
+                MEMORY,
+                name,
+                {
+                    "event_expiry_duration": memory.get("eventExpiryDuration"),
+                    "strategies": strategies,
+                },
+            )
+            self.link_used(memory.get("executionRoleArn"), node)
+            self.use_key(node, memory.get("encryptionKeyArn"), name)
+
+    def add_credentials(self) -> None:
+        for credential in _named(self.project.get("credentials")):
+            authorizer = credential.get("authorizerType")
+            kind = "oauth2" if "oauth" in str(authorizer).lower() else "keys"
+            self.credentials[credential["name"]] = self.node_for(
+                IDENTITY_PROVIDER_TYPES[kind], credential["name"], {"type": authorizer}
+            )
+
+    def add_policy_engines(self) -> None:
+        for engine in _named(self.project.get("policyEngines")):
+            name = engine["name"]
+            policies = [p.get("name") for p in engine.get("policies") or []]
+            self.engines[name] = self.node_for(
+                POLICY_ENGINE, name, {"policies": policies}
+            )
+            self.use_key(self.engines[name], engine.get("encryptionKeyArn"), name)
+
+    def add_gateways(self) -> None:
+        for gateway in _named(self.project.get("agentCoreGateways")):
+            name = gateway["name"]
+            node = self.gateways[name] = self.node_for(
+                GATEWAY,
+                name,
+                {
+                    "protocol_type": gateway.get("protocolType"),
+                    "authorizer_type": gateway.get("authorizerType"),
+                },
+            )
+            self.link_used(gateway.get("executionRoleArn"), node)
+            self.link_user_pool(gateway, node)
+            policy = gateway.get("policyEngineConfiguration") or {}
+            if policy.get("policyEngineName") in self.engines:
+                _link(self.graph, node, self.engines[policy["policyEngineName"]])
+            for target in _named(gateway.get("targets")):
+                self.add_target(target, name, node)
+        for target in _named(self.project.get("unassignedTargets")):
+            self.add_target(target, "unassigned", None)
+
+    def add_target(
+        self, target: Dict[str, Any], prefix: str, gateway: Optional[str]
+    ) -> None:
+        """A gateway target, and what it calls."""
+        lambda_arn = (target.get("lambdaFunctionArn") or {}).get("lambdaArn")
+        tools = [
+            t.get("name")
+            for t in target.get("toolDefinitions") or []
+            if isinstance(t, dict)
+        ]
+        node = self.node_for(
+            TARGET,
+            f"{prefix}_{target['name']}",
+            {
+                "target_type": target.get("targetType"),
+                "lambda_arn": lambda_arn if isinstance(lambda_arn, str) else None,
+                "tools": tools,
+            },
+        )
+        if gateway:
+            _link(self.graph, gateway, node)
+        self.link_used(lambda_arn, node)
+        self.link_target_backend(target, prefix, node)
+        credential = (target.get("outboundAuth") or {}).get("credentialName")
+        if credential in self.credentials:
+            _link(self.graph, node, self.credentials[credential])
+
+    def link_target_backend(
+        self, target: Dict[str, Any], prefix: str, node: str
+    ) -> None:
+        """Draw what a target of this type stands in front of."""
+        kind, name = target.get("targetType"), target["name"]
+        if kind == "lambda":
+            # The CLI builds and deploys this function itself
+            function = f"{LAMBDA}.{_slug(prefix)}_{_slug(name)}"
+            meta = {"name": name, "deployed_by": "AgentCore CLI"}
+            if _add_node(self.tfdata, function, meta):
+                self.added.append(function)
+            _link(self.graph, function, node)
+        elif kind == "connector":
+            connector = target.get("connectorId")
+            label = CONNECTORS.get(connector, str(connector or name))
+            # The target is the connector AWS runs: labelled as such, with
+            # no node of its own
+            _label(self.tfdata, node, f"{label} (built-in)")
+        elif kind in ("mcpServer", "passthrough"):
+            protocol = target.get("protocolType") or "MCP"
+            what = "MCP server" if protocol == "MCP" else f"{protocol} endpoint"
+            self.link_outside(node, what, _host(target.get("endpoint")))
+        elif kind in ("openApiSchema", "smithyModel"):
+            host = _schema_host(self.folder, target.get("schemaSource"))
+            self.link_outside(node, "API", host)
+        elif kind == "httpRuntime" and target.get("runtime") in self.runtime_names:
+            self.runtime_links.append((node, target["runtime"]))
+
+    def link_outside(self, node: str, what: str, host: Optional[str]) -> None:
+        """Link a target to a server outside AWS, named by its host."""
+        if host:
+            server = _outside(self.tfdata, f"{what} {host}", {"host": host})
+            _link(self.graph, node, server)
+
+    def add_runtimes(self) -> None:
+        for runtime in _named(self.project.get("runtimes")):
+            name = runtime["name"]
+            lifecycle = runtime.get("lifecycleConfiguration") or {}
+            variables = runtime.get("envVars") or []
+            node = self.runtimes[name] = self.node_for(
+                RUNTIME,
+                name,
+                {
+                    "protocol": runtime.get("protocol"),
+                    "authorizer_type": runtime.get("authorizerType"),
+                    "environment_variables": [v["name"] for v in _named(variables)],
+                    "endpoints": sorted((runtime.get("endpoints") or {}).keys()),
+                    "model_provider": runtime.get("modelProvider"),
+                    "network_mode": runtime.get("networkMode"),
+                    "idle_session_timeout": lifecycle.get("idleRuntimeSessionTimeout"),
+                    "max_lifetime": lifecycle.get("maxLifetime"),
+                },
+            )
+            self.link_used(runtime.get("executionRoleArn"), node)
+            values = [v.get("value") for v in variables]
+            values = [v for v in values if isinstance(v, str)]
+            for value in values:
+                self.link_variable(value, node)
+            self.link_user_pool(runtime, node)
+            models = [v for v in values if _MODEL_ID.match(v)]
+            model_id = models[-1] if models else None
+            provider = runtime.get("modelProvider") or ("Bedrock" if models else None)
+            model = _model_node(self.tfdata, provider, model_id)
+            if model:
+                # Written runtime -> model: a TerraVision node is not turned
+                # round by reverse_relations
+                _link(self.graph, node, model)
+            for connection in runtime.get("connections") or []:
+                self.link_connection((connection or {}).get("to") or {}, node)
+
+    def link_variable(self, value: str, node: str) -> None:
+        """Link what an environment variable points the runtime at."""
+        # AWS's own identifiers are safe to show; nothing else is
+        if value in BUILTIN_IDS:
+            kind, label = BUILTIN_IDS[value]
+            _link(self.graph, node, _builtin(self.tfdata, kind, label))
+        self.link_used(value, node)
+        if "gateway.bedrock-agentcore" in value:
+            named = [g for n, g in self.gateways.items() if _names(n, value)]
+            if not named and len(self.gateways) == 1:
+                named = list(self.gateways.values())
+            for gateway in named:
+                _link(self.graph, gateway, node)
+        for name, memory in self.memories.items():
+            if _names(name, value):
+                _link(self.graph, memory, node)
+
+    def link_connection(self, to: Dict[str, Any], node: str) -> None:
+        """Link what the runtime may call, by ARN or built in."""
+        kind, arn = to.get("type"), to.get("arn")
+        used = self.plan_nodes(arn)
+        if not used and isinstance(arn, str):
+            tail = arn.rsplit("/", 1)[-1]
+            declared = {
+                "memory": self.memories,
+                "gateway": self.gateways,
+                "runtime": self.runtimes,
+            }.get(kind, {})
+            used = [n for name, n in declared.items() if _names(name, tail)]
+        builtin = {
+            "browser": (BROWSER, "Browser"),
+            "codeInterpreter": (CODE_INTERPRETER, "Code Interpreter"),
+        }.get(kind)
+        if builtin and not used and not arn:
+            _link(self.graph, node, _builtin(self.tfdata, *builtin))
+        for part in used:
+            _link(self.graph, part, node)
+
+    def add_mcp_tools(self) -> None:
+        for tool in _named(self.project.get("mcpRuntimeTools")):
+            node = self.node_for(
+                RUNTIME, tool["name"], {"protocol": "MCP", "mcp_tool": True}
+            )
+            for binding in tool.get("bindings") or []:
+                if binding.get("runtimeName") in self.runtime_names:
+                    self.runtime_links.append((node, binding["runtimeName"]))
+
+    def link_runtimes(self) -> None:
+        for source, name in self.runtime_links:
+            if name in self.runtimes:
+                _link(self.graph, source, self.runtimes[name])
+
+    def add_evaluations(self) -> None:
+        for evaluator in _named(self.project.get("evaluators")):
+            node = self.evaluators[evaluator["name"]] = self.node_for(
+                EVALUATOR, evaluator["name"], {"level": evaluator.get("level")}
+            )
+            config = evaluator.get("config") or {}
+            self.link_judge(config.get("llmAsAJudge") or {}, node)
+            external = (config.get("codeBased") or {}).get("external") or {}
+            for function in self.plan_nodes(external.get("lambdaArn")):
+                _link(self.graph, node, function)
+        for config in _named(self.project.get("onlineEvalConfigs")):
+            online = self.node_for(
+                ONLINE_EVAL,
+                config["name"],
+                {"sampling_rate": config.get("samplingRate")},
+            )
+            if config.get("agent") in self.runtimes:
+                _link(self.graph, self.runtimes[config["agent"]], online)
+            for name in config.get("evaluators") or []:
+                if name in self.evaluators:
+                    _link(self.graph, self.evaluators[name], online)
+
+    def link_judge(self, judge: Dict[str, Any], node: str) -> None:
+        """Link an evaluator to the model that judges for it."""
+        if not judge:
+            return
+        model = judge.get("model")
+        model = model if isinstance(model, str) and _MODEL_ID.match(model) else None
+        used = _model_node(self.tfdata, judge.get("modelProvider") or "Bedrock", model)
+        if used:
+            _link(self.graph, node, used)
+
+    def add_knowledge_bases(self) -> None:
+        for base in _named(self.project.get("knowledgeBases")):
+            sources = [s for s in base.get("dataSources") or [] if isinstance(s, dict)]
+            node = self.node_for(
+                KNOWLEDGE_BASE,
+                base["name"],
+                {"data_sources": [s.get("type") for s in sources]},
+            )
+            for source in sources:
+                uri = source.get("uri")
+                if isinstance(uri, str) and uri.startswith("s3://"):
+                    self.link_used(uri[5:].split("/", 1)[0], node)
+            if base.get("gateway") in self.gateways:
+                _link(self.graph, node, self.gateways[base["gateway"]])
+
+    def add_harnesses_and_bundles(self) -> None:
+        for harness in _named(self.project.get("harnesses")):
+            self.node_for(HARNESS, harness["name"], {})
+        for bundle in _named(self.project.get("configBundles")):
+            components = sorted((bundle.get("components") or {}).keys())
+            node = self.node_for(
+                CONFIG_BUNDLE, bundle["name"], {"components": components}
+            )
+            self.use_key(node, bundle.get("kmsKeyArn"), bundle["name"])
+
+
 def inject_agentcore_project(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Add the agent layer from agentcore.json, if the source has one."""
     path = find_project(tfdata.get("codepath"))
@@ -328,341 +681,11 @@ def inject_agentcore_project(tfdata: Dict[str, Any]) -> Dict[str, Any]:
         return tfdata
     # Schema paths in the file are relative to the project folder, the one
     # holding agentcore/
-    project_dir = path.parent.parent if path.parent.name == "agentcore" else path.parent
-
-    graph = tfdata["graphdict"]
-    names = _plan_names(tfdata)
-    added = []
-
-    def node_for(kind: str, name: str, meta: Dict[str, Any]) -> str:
-        found = _existing(tfdata, kind, name)
-        if found:
-            return found
-        node = f"{kind}.{_slug(name)}"
-        if _add_node(tfdata, node, {"name": name, **meta}):
-            added.append(node)
-        return node
-
-    def plan_nodes(value: Any) -> List[str]:
-        # Short or numeric settings ("1", "jwt") name nothing
-        if not isinstance(value, str) or len(value) < 3 or value.isdigit():
-            return []
-        for candidate in _candidates(value):
-            if candidate in names:
-                return names[candidate]
-        return []
-
-    keys: Dict[str, str] = {}
-
-    def key_for(arn: Any, owner: str) -> Optional[str]:
-        """The KMS key an ARN names: the plan's, or a node for it."""
-        if not isinstance(arn, str) or not arn.startswith("arn:"):
-            return None
-        found = [n for n in plan_nodes(arn) if _kind(n) == KMS_KEY]
-        if found:
-            return found[0]
-        # A key from outside the plan: one node per key, however many use it
-        if arn not in keys:
-            keys[arn] = f"{KMS_KEY}.{_slug(owner)}_key"
-            if _add_node(tfdata, keys[arn], {"name": f"{owner} key"}):
-                added.append(keys[arn])
-        return keys[arn]
-
-    def use_key(node: str, arn: Any, owner: str) -> None:
-        key = key_for(arn, owner)
-        if key:
-            _link(graph, node, key)
-
-    memories = {}
-    for memory in project.get("memories") or []:
-        name = memory.get("name")
-        if name:
-            memories[name] = node_for(
-                MEMORY,
-                name,
-                {
-                    "event_expiry_duration": memory.get("eventExpiryDuration"),
-                    "strategies": [
-                        s.get("type") for s in memory.get("strategies") or []
-                    ],
-                },
-            )
-            for role in plan_nodes(memory.get("executionRoleArn")):
-                _link(graph, role, memories[name])
-            use_key(memories[name], memory.get("encryptionKeyArn"), name)
-
-    credentials = {}
-    for credential in project.get("credentials") or []:
-        name = credential.get("name")
-        if not name:
-            continue
-        kind = (
-            IDENTITY_PROVIDER_TYPES["oauth2"]
-            if "oauth" in str(credential.get("authorizerType")).lower()
-            else IDENTITY_PROVIDER_TYPES["keys"]
-        )
-        credentials[name] = node_for(
-            kind, name, {"type": credential.get("authorizerType")}
-        )
-
-    engines = {}
-    for engine in project.get("policyEngines") or []:
-        name = engine.get("name")
-        if name:
-            engines[name] = node_for(
-                POLICY_ENGINE,
-                name,
-                {"policies": [p.get("name") for p in engine.get("policies") or []]},
-            )
-            use_key(engines[name], engine.get("encryptionKeyArn"), name)
-
-    runtime_names = {
-        r.get("name") for r in project.get("runtimes") or [] if r.get("name")
-    }
-    # (node, runtime name) links made once the runtimes exist
-    runtime_links: List[Any] = []
-
-    def add_target(target: Dict[str, Any], prefix: str, gateway_node: Any) -> None:
-        """A gateway target, and what it calls."""
-        tname = target.get("name")
-        if not tname:
-            return
-        kind = target.get("targetType")
-        lambda_arn = (target.get("lambdaFunctionArn") or {}).get("lambdaArn")
-        tnode = node_for(
-            TARGET,
-            f"{prefix}_{tname}",
-            {
-                "target_type": kind,
-                "lambda_arn": lambda_arn if isinstance(lambda_arn, str) else None,
-                "tools": [
-                    t.get("name")
-                    for t in target.get("toolDefinitions") or []
-                    if isinstance(t, dict)
-                ],
-            },
-        )
-        if gateway_node:
-            _link(graph, gateway_node, tnode)
-        for function in plan_nodes(lambda_arn):
-            _link(graph, function, tnode)
-        if kind == "lambda":
-            # The CLI builds and deploys this function itself
-            function = f"{LAMBDA}.{_slug(prefix)}_{_slug(tname)}"
-            if _add_node(
-                tfdata, function, {"name": tname, "deployed_by": "AgentCore CLI"}
-            ):
-                added.append(function)
-            _link(graph, function, tnode)
-        elif kind == "connector":
-            connector = target.get("connectorId")
-            label = CONNECTORS.get(connector, str(connector or tname))
-            # The target is the connector AWS runs: labelled as such, with
-            # no node of its own
-            _label(tfdata, tnode, f"{label} (built-in)")
-        elif kind in ("mcpServer", "passthrough"):
-            host = _host(target.get("endpoint"))
-            if host:
-                protocol = target.get("protocolType") or "MCP"
-                what = "MCP server" if protocol == "MCP" else f"{protocol} endpoint"
-                _link(graph, tnode, _outside(tfdata, f"{what} {host}", {"host": host}))
-        elif kind in ("openApiSchema", "smithyModel"):
-            host = _schema_host(project_dir, target.get("schemaSource"))
-            if host:
-                _link(graph, tnode, _outside(tfdata, f"API {host}", {"host": host}))
-        elif kind == "httpRuntime" and target.get("runtime") in runtime_names:
-            runtime_links.append((tnode, target["runtime"]))
-        credential = (target.get("outboundAuth") or {}).get("credentialName")
-        if credential in credentials:
-            _link(graph, tnode, credentials[credential])
-
-    pools = [n for n in graph if _kind(n) == "aws_cognito_user_pool"]
-    gateways = {}
-    for gateway in project.get("agentCoreGateways") or []:
-        name = gateway.get("name")
-        if not name:
-            continue
-        node = node_for(
-            GATEWAY,
-            name,
-            {
-                "protocol_type": gateway.get("protocolType"),
-                "authorizer_type": gateway.get("authorizerType"),
-            },
-        )
-        gateways[name] = node
-        for role in plan_nodes(gateway.get("executionRoleArn")):
-            _link(graph, role, node)
-        if _cognito_authorizer(gateway) and len(pools) == 1:
-            _link(graph, pools[0], node)
-        engine = (gateway.get("policyEngineConfiguration") or {}).get(
-            "policyEngineName"
-        )
-        if engine in engines:
-            _link(graph, node, engines[engine])
-        for target in gateway.get("targets") or []:
-            add_target(target, name, node)
-
-    for target in project.get("unassignedTargets") or []:
-        add_target(target, "unassigned", None)
-
-    runtimes: Dict[str, str] = {}
-    for runtime in project.get("runtimes") or []:
-        name = runtime.get("name")
-        if not name:
-            continue
-        lifecycle = runtime.get("lifecycleConfiguration") or {}
-        node = node_for(
-            RUNTIME,
-            name,
-            {
-                "protocol": runtime.get("protocol"),
-                "authorizer_type": runtime.get("authorizerType"),
-                "environment_variables": [
-                    e.get("name") for e in runtime.get("envVars") or [] if e.get("name")
-                ],
-                "endpoints": sorted((runtime.get("endpoints") or {}).keys()),
-                "model_provider": runtime.get("modelProvider"),
-                "network_mode": runtime.get("networkMode"),
-                "idle_session_timeout": lifecycle.get("idleRuntimeSessionTimeout"),
-                "max_lifetime": lifecycle.get("maxLifetime"),
-            },
-        )
-        runtimes[name] = node
-        for role in plan_nodes(runtime.get("executionRoleArn")):
-            _link(graph, role, node)
-        model_id = None
-        for variable in runtime.get("envVars") or []:
-            value = variable.get("value")
-            if not isinstance(value, str):
-                continue
-            # AWS's own identifiers are safe to show; nothing else is
-            if value in BUILTIN_IDS:
-                kind, label = BUILTIN_IDS[value]
-                _link(graph, node, _builtin(tfdata, kind, label))
-            if _MODEL_ID.match(value):
-                model_id = value
-            for used in plan_nodes(value):
-                _link(graph, used, node)
-            if "gateway.bedrock-agentcore" in value:
-                named = [g for n, g in gateways.items() if _names(n, value)]
-                for gateway_node in named or (
-                    list(gateways.values()) if len(gateways) == 1 else []
-                ):
-                    _link(graph, gateway_node, node)
-            for mname, mnode in memories.items():
-                if _names(mname, value):
-                    _link(graph, mnode, node)
-        if _cognito_authorizer(runtime) and len(pools) == 1:
-            _link(graph, pools[0], node)
-        provider = runtime.get("modelProvider") or ("Bedrock" if model_id else None)
-        model = _model_node(tfdata, provider, model_id)
-        if model:
-            # Written runtime -> model: a TerraVision node is not turned
-            # round by reverse_relations
-            _link(graph, node, model)
-        # connections: what the runtime may call, by ARN or built in
-        for connection in runtime.get("connections") or []:
-            to = (connection or {}).get("to") or {}
-            ctype, arn = to.get("type"), to.get("arn")
-            used = plan_nodes(arn)
-            if not used and isinstance(arn, str):
-                tail = arn.rsplit("/", 1)[-1]
-                pools_by_kind = {
-                    "memory": memories,
-                    "gateway": gateways,
-                    "runtime": runtimes,
-                }.get(ctype, {})
-                used = [n for k, n in pools_by_kind.items() if _names(k, tail)]
-            if not used and not arn and ctype in ("browser", "codeInterpreter"):
-                kind = BROWSER if ctype == "browser" else CODE_INTERPRETER
-                label = "Browser" if ctype == "browser" else "Code Interpreter"
-                _link(graph, node, _builtin(tfdata, kind, label))
-            for part in used:
-                _link(graph, part, node)
-
-    for tool in project.get("mcpRuntimeTools") or []:
-        name = tool.get("name")
-        if not name:
-            continue
-        tool_node = node_for(RUNTIME, name, {"protocol": "MCP", "mcp_tool": True})
-        for binding in tool.get("bindings") or []:
-            if binding.get("runtimeName") in runtime_names:
-                runtime_links.append((tool_node, binding["runtimeName"]))
-    for source, rname in runtime_links:
-        if rname in runtimes:
-            _link(graph, source, runtimes[rname])
-
-    evaluators = {}
-    for evaluator in project.get("evaluators") or []:
-        name = evaluator.get("name")
-        if not name:
-            continue
-        config = evaluator.get("config") or {}
-        judge = config.get("llmAsAJudge") or {}
-        evaluators[name] = node_for(EVALUATOR, name, {"level": evaluator.get("level")})
-        if judge:
-            model = judge.get("model")
-            model = model if isinstance(model, str) and _MODEL_ID.match(model) else None
-            used = _model_node(tfdata, judge.get("modelProvider") or "Bedrock", model)
-            if used:
-                _link(graph, evaluators[name], used)
-        external = ((config.get("codeBased") or {}).get("external") or {}).get(
-            "lambdaArn"
-        )
-        for function in plan_nodes(external):
-            _link(graph, evaluators[name], function)
-    for config in project.get("onlineEvalConfigs") or []:
-        name = config.get("name")
-        if not name:
-            continue
-        online = node_for(
-            ONLINE_EVAL, name, {"sampling_rate": config.get("samplingRate")}
-        )
-        if config.get("agent") in runtimes:
-            _link(graph, runtimes[config["agent"]], online)
-        for evaluator in config.get("evaluators") or []:
-            if evaluator in evaluators:
-                _link(graph, evaluators[evaluator], online)
-
-    for base in project.get("knowledgeBases") or []:
-        name = base.get("name")
-        if not name:
-            continue
-        sources = base.get("dataSources") or []
-        kb = node_for(
-            KNOWLEDGE_BASE,
-            name,
-            {"data_sources": [s.get("type") for s in sources if isinstance(s, dict)]},
-        )
-        for source in sources:
-            uri = (source or {}).get("uri")
-            if isinstance(uri, str) and uri.startswith("s3://"):
-                for bucket in plan_nodes(uri[5:].split("/", 1)[0]):
-                    _link(graph, bucket, kb)
-        if base.get("gateway") in gateways:
-            _link(graph, kb, gateways[base["gateway"]])
-    for harness in project.get("harnesses") or []:
-        if harness.get("name"):
-            node_for(HARNESS, harness["name"], {})
-    for bundle in project.get("configBundles") or []:
-        name = bundle.get("name")
-        if name:
-            bundle_node = node_for(
-                CONFIG_BUNDLE,
-                name,
-                {"components": sorted((bundle.get("components") or {}).keys())},
-            )
-            use_key(bundle_node, bundle.get("kmsKeyArn"), name)
-
+    folder = path.parent.parent if path.parent.name == "agentcore" else path.parent
+    added = _ProjectReader(tfdata, project, folder).read()
     if added:
-        click.echo(
-            click.style(
-                f"\nAdded {len(added)} AgentCore part(s) from {path}",
-                fg="white",
-                bold=True,
-            )
-        )
+        message = f"\nAdded {len(added)} AgentCore part(s) from {path}"
+        click.echo(click.style(message, fg="white", bold=True))
         for node in added:
             click.echo(f"   {node}")
     return tfdata

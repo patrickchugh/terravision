@@ -453,7 +453,9 @@ terravision draw --planfile plan.json --graphfile graph.dot --source ./path-to-y
   --format svg --outfile my-architecture --annotate custom.yml
 ```
 
-**Modules from your own `terraform init`.** To read module code, TerraVision uses the modules Terraform downloaded: those of its own `terraform init` run, or, with `--planfile`, those in the source folder's `.terraform/modules` from your `terraform init`. Modules from private registries and Git hosts, fetched with your `.terraformrc` or Git credentials, are therefore read without TerraVision needing access to them. Only a module neither has is downloaded again, into `~/.terravision`.
+**Modules from your own `terraform init`.** To read module code, TerraVision uses the modules Terraform downloaded: those of its own `terraform init` run, or, with `--planfile`, those in the source folder's `.terraform/modules` from your `terraform init`. Modules from private registries and Git hosts, fetched with your `.terraformrc` or Git credentials, are therefore read without TerraVision needing access to them, and they are read in place, not copied. Only a module neither has is downloaded again, into `~/.terravision`.
+
+**Saved copies and working offline.** A Git repository given as `--source`, and any module TerraVision downloads itself, is saved in `~/.terravision/module_cache`. Later runs ask its Git host for the latest commit and download only what changed. If the host cannot be reached within 5 seconds, as on an offline or air-gapped machine, the saved copy is used and a note says it may be out of date. TerraVision never asks for a password for this check. To draw with no network at all, pass a saved plan with `--planfile` and `--graphfile`: without them, `terraform init` may need the network for providers and modules.
 
 **Requirements**:
 - `--planfile` must be a JSON file from `terraform show -json` (not a binary `.tfplan` file)

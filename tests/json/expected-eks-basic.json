@@ -18,20 +18,12 @@
   "aws_eks_cluster.main": [
     "aws_ecr_repository.ecr",
     "aws_eks_node_group.main~1",
-    "aws_eks_node_group.main~2",
-    "aws_eks_node_group.main~3",
-    "aws_eks_node_group.main~4"
+    "aws_eks_node_group.main~2"
   ],
   "aws_eks_node_group.main~1": [
     "aws_eks_cluster.main"
   ],
   "aws_eks_node_group.main~2": [
-    "aws_eks_cluster.main"
-  ],
-  "aws_eks_node_group.main~3": [
-    "aws_eks_cluster.main"
-  ],
-  "aws_eks_node_group.main~4": [
     "aws_eks_cluster.main"
   ],
   "aws_eks_service.eks": [
@@ -52,9 +44,7 @@
   ],
   "aws_iam_role.eks_nodes": [
     "aws_eks_node_group.main~1",
-    "aws_eks_node_group.main~2",
-    "aws_eks_node_group.main~3",
-    "aws_eks_node_group.main~4"
+    "aws_eks_node_group.main~2"
   ],
   "aws_internet_gateway.igw": [
     "aws_route_table.public",
@@ -66,12 +56,10 @@
     "aws_route_table.private"
   ],
   "aws_route_table.private": [
-    "aws_nat_gateway.main",
-    "aws_route_table_association.private"
+    "aws_nat_gateway.main"
   ],
   "aws_route_table.public": [
-    "aws_internet_gateway.igw",
-    "aws_route_table_association.public"
+    "aws_internet_gateway.igw"
   ],
   "aws_route_table_association.private[0]~1": [
     "aws_route_table.private"
@@ -94,11 +82,10 @@
     "aws_route_table_association.private[1]~2"
   ],
   "aws_subnet.public[0]~1": [
-    "aws_eks_node_group.main~3",
     "aws_nat_gateway.main"
   ],
   "aws_subnet.public[1]~2": [
-    "aws_eks_node_group.main~4"
+    "tv_blank.empty~1"
   ],
   "aws_vpc.main": [
     "aws_az.availability_zone_us_east_1a~1",
@@ -107,5 +94,6 @@
     "aws_route_table.private",
     "aws_route_table.public"
   ],
-  "tv_aws_internet.internet": []
+  "tv_aws_internet.internet": [],
+  "tv_blank.empty~1": []
 }

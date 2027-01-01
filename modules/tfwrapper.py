@@ -247,7 +247,6 @@ def _prepare_source(source):
         cloud_backups = _neutralize_cloud_blocks(codepath)
         os.chdir(codepath)
     else:
-        githubURL, subfolder, git_tag = gitlibs.get_clone_url(source)
         codepath = gitlibs.clone_files(source, temp_dir.name)
         override_dest = _write_override(codepath)
         cloud_backups = _neutralize_cloud_blocks(codepath)

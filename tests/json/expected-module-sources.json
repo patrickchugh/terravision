@@ -22,7 +22,7 @@
     "aws_kms_key.kms"
   ],
   "aws_internet_gateway.igw": [
-    "module.gitlab_vpc.aws_route.public_internet_gateway~1",
+    "module.gitlab_vpc.aws_route.public_internet_gateway",
     "tv_aws_internet.internet"
   ],
   "aws_kms_key.kms": [
@@ -87,16 +87,21 @@
   "module.gitlab_s3.aws_s3_bucket_public_access_block.public_access": [
     "module.gitlab_s3.aws_s3_bucket.standard_bucket"
   ],
-  "module.gitlab_vpc.aws_route.public_internet_gateway~1": [],
+  "module.gitlab_vpc.aws_route.public_internet_gateway": [
+    "aws_internet_gateway.igw",
+    "module.gitlab_vpc.aws_route_table.public"
+  ],
   "module.gitlab_vpc.aws_route_table.private[0]~1": [],
-  "module.gitlab_vpc.aws_route_table.public~1": [
-    "module.gitlab_vpc.aws_route.public_internet_gateway~1",
+  "module.gitlab_vpc.aws_route_table.public": [
+    "module.gitlab_vpc.aws_route.public_internet_gateway",
     "module.gitlab_vpc.aws_route_table_association.public[0]~1"
   ],
   "module.gitlab_vpc.aws_route_table_association.private[0]~1": [
     "module.gitlab_vpc.aws_route_table.private[0]~1"
   ],
-  "module.gitlab_vpc.aws_route_table_association.public[0]~1": [],
+  "module.gitlab_vpc.aws_route_table_association.public[0]~1": [
+    "module.gitlab_vpc.aws_route_table.public"
+  ],
   "module.gitlab_vpc.aws_subnet.private[0]~1": [
     "module.gitlab_vpc.aws_route_table_association.private[0]~1"
   ],
@@ -108,7 +113,7 @@
     "aws_az.availability_zone_eu_west_1a~1",
     "aws_internet_gateway.igw",
     "module.gitlab_vpc.aws_route_table.private[0]~1",
-    "module.gitlab_vpc.aws_route_table.public~1",
+    "module.gitlab_vpc.aws_route_table.public",
     "module.gitlab_vpc.aws_vpc_dhcp_options_association.vpc_dhcp"
   ],
   "module.gitlab_vpc.aws_vpc_dhcp_options.vpc": [
@@ -152,7 +157,7 @@
     "module.registry_vpc.aws_default_route_table.default[0]~1",
     "module.registry_vpc.aws_default_security_group.this[0]~1"
   ],
-  "module.tfc_test.aws_s3_bucket.this~1": [],
+  "module.tfc_test.aws_s3_bucket.this": [],
   "tv_aws_internet.internet": [],
   "tv_blank.empty~1": []
 }

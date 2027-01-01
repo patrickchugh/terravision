@@ -121,6 +121,13 @@ AZURE_GROUP_NODES = [
 # (see AWS_LOGICAL_GROUP_NODES)
 AZURE_LOGICAL_GROUP_NODES = ["azurerm_group"]
 
+# A type with this many icons outside a network box gets its own box, and this
+# many arrows between two boxes are drawn as one line (constitution QR-007;
+# see AWS_REPEATED_TYPE_BOX_MINIMUM)
+AZURE_REPEATED_TYPE_BOX_MINIMUM = 10
+AZURE_BOX_LINK_MINIMUM = 3
+AZURE_BOX_LINK_SKIP = ["shared_services"]
+
 # Nodes to remove in simplified mode for a high-level services-only view
 AZURE_SIMPLIFIED_REMOVE_NODES = [
     # Group/container nodes
@@ -531,3 +538,22 @@ AZURE_GROUP_LINKS = [
 # and a user coming in are the same line - and a site-to-site VPN tunnel is
 # bidirectional by definition.
 AZURE_BIDIRECTIONAL_NODES = ["tv_azurerm_internet", "tv_azure_onprem"]
+
+
+# What a type is, for the shared graph code (graphmaker._types_on_any_cloud)
+
+# Data sources that only look a value up and are never drawn
+AZURE_LOOKUP_DATA_SOURCE_TYPES = [
+    "azurerm_client_config",
+    "azurerm_role_definition",
+    "azurerm_platform_image",
+    "azurerm_shared_image_version",
+]
+
+# Data sources whose id is only a scope or container, so a reference to one is
+# not drawn as an arrow
+AZURE_UNLINKED_DATA_SOURCE_TYPES = [
+    "azurerm_virtual_network",
+    "azurerm_subscription",
+    "azurerm_resource_group",
+]

@@ -16,7 +16,7 @@ import re
 import webbrowser
 from html import escape as _html_escape
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 
 def _favicon_data_uri() -> str:
@@ -237,175 +237,141 @@ def _serialize_metadata(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     Deep copies the data, removes non-serializable keys, normalizes
     known-after-apply values, and adds synthetic instance info.
     """
-    result = {}
+    # The snapshot taken before drawing overwrites entries, if there is one
+    drawn = tfdata.get("pre_draw_metadata", tfdata.get("meta_data", {}))
+    metadata = _cleaned_metadata(drawn)
+    for node in metadata:
+        instance_info = _get_instance_info(node, tfdata)
+        if instance_info:
+            metadata[node]["_instance_info"] = instance_info
+    return {
+        "metadata": metadata,
+        "original_metadata": _cleaned_metadata(tfdata.get("original_metadata", {})),
+        "original_name_map": _original_names(tfdata),
+        # How the code computes each attribute, as written in the .tf files
+        "code": _code_expressions(tfdata),
+        "graphdict": copy.deepcopy(tfdata.get("graphdict", {})),
+        "resource_siblings": _resource_siblings(tfdata),
+    }
 
-    # Serialize pre_draw_metadata (snapshot taken before drawing overwrites entries)
-    # Falls back to meta_data if pre_draw_metadata not available
-    meta = {}
-    source_meta = tfdata.get("pre_draw_metadata", tfdata.get("meta_data", {}))
-    for node_name, attrs in copy.deepcopy(source_meta).items():
-        if isinstance(attrs, dict):
-            cleaned = _clean_metadata_dict(attrs)
-            # Add instance info for numbered resources
-            instance_info = _get_instance_info(node_name, tfdata)
-            if instance_info:
-                cleaned["_instance_info"] = instance_info
-            meta[node_name] = cleaned
-    result["metadata"] = meta
 
-    # Serialize original_metadata with its original keys
-    orig_meta = {}
-    for node_name, attrs in copy.deepcopy(tfdata.get("original_metadata", {})).items():
-        if isinstance(attrs, dict):
-            orig_meta[node_name] = _clean_metadata_dict(attrs)
-    result["original_metadata"] = orig_meta
+def _cleaned_metadata(metadata: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """Each node's attributes, ready for JSON."""
+    return {
+        node: _clean_metadata_dict(copy.deepcopy(attrs))
+        for node, attrs in metadata.items()
+        if isinstance(attrs, dict)
+    }
 
-    # Build a comprehensive mapping from current meta_data keys to
-    # original_metadata keys, covering all renames/consolidations/variants.
-    # Strategy: for each current key not in original, find the original key
-    # whose metadata content matches (was copied during consolidation).
-    reverse_map = {}
-    orig_keys = set(orig_meta.keys())
-    name_map = tfdata.get("resource_name_map", {})
-    raw_orig = tfdata.get("original_metadata", {})
 
-    for current_name in tfdata.get("meta_data", {}).keys():
-        if current_name in orig_keys:
+def _original_names(tfdata: Dict[str, Any]) -> Dict[str, str]:
+    """Drawn name -> plan name, for nodes renamed, merged or numbered."""
+    plan = {
+        k: v
+        for k, v in tfdata.get("original_metadata", {}).items()
+        if isinstance(v, dict)
+    }
+    renamed = tfdata.get("resource_name_map", {})
+    found = {}
+    for node, attrs in tfdata.get("meta_data", {}).items():
+        if node in plan:
             continue
-        # 1. Check explicit resource_name_map from consolidation
-        if current_name in name_map and name_map[current_name] in orig_keys:
-            reverse_map[current_name] = name_map[current_name]
-            continue
-        # 2. Strip ~N suffix
-        base = current_name.rsplit("~", 1)[0] if "~" in current_name else None
-        if base and base in orig_keys:
-            reverse_map[current_name] = base
-            continue
-        # 3. Match by resource type: current "aws_rds_aurora_mysql.this" -> original "aws_rds_cluster.this"
-        #    Use the actual metadata content — if meta_data[current] was copied from original[X],
-        #    they'll share distinctive attribute values
-        current_meta = tfdata.get("meta_data", {}).get(current_name, {})
-        if isinstance(current_meta, dict):
-            # Get a distinctive attribute to match on (name, arn, id patterns)
-            for match_key in ("name", "cluster_identifier", "function_name", "bucket"):
-                match_val = current_meta.get(match_key)
-                if match_val and isinstance(match_val, str) and match_val != "unknown":
-                    for ok, ov in raw_orig.items():
-                        if isinstance(ov, dict) and ov.get(match_key) == match_val:
-                            reverse_map[current_name] = ok
-                            break
-                if current_name in reverse_map:
-                    break
-    result["original_name_map"] = reverse_map
+        original = next(
+            (n for n in (renamed.get(node), node.rsplit("~", 1)[0]) if n in plan), None
+        ) or _same_settings(attrs, plan)
+        if original:
+            found[node] = original
+    return found
 
-    # How the code computes each attribute, as written in the .tf files
-    result["code"] = _code_expressions(tfdata)
 
-    # Serialize graphdict (already JSON-serializable)
-    result["graphdict"] = copy.deepcopy(tfdata.get("graphdict", {}))
+def _same_settings(attrs: Any, plan: Dict[str, Dict[str, Any]]) -> str | None:
+    """The plan resource with the same distinctive setting as ``attrs``.
 
-    # Build sibling_resources from CONSOLIDATED_NODES config.
-    # CONSOLIDATED_NODES maps a prefix (e.g. "aws_ecs") to a single diagram node.
-    # All original resources sharing that prefix are siblings of the consolidated node.
-    # This lets users click a consolidated node and navigate to the individual resources.
+    A merged or variant node (aws_rds_aurora_mysql.this) keeps the metadata
+    of the resource it came from (aws_rds_cluster.this), so a name they share
+    identifies it.
+    """
+    if not isinstance(attrs, dict):
+        return None
+    for key in ("name", "cluster_identifier", "function_name", "bucket"):
+        value = attrs.get(key)
+        if value and isinstance(value, str) and value != "unknown":
+            for node, original in plan.items():
+                if original.get(key) == value:
+                    return node
+    return None
+
+
+def _consolidated_prefixes(tfdata: Dict[str, Any]) -> Dict[str, str]:
+    """Type prefix -> the single node its resources are merged into."""
     from modules.config_loader import load_config
     from modules.provider_detector import get_primary_provider_or_default
 
-    consolidated_prefixes = []
     try:
         provider = get_primary_provider_or_default(tfdata)
-        config = load_config(provider)
-        consolidated_nodes_config = getattr(
-            config, f"{provider.upper()}_CONSOLIDATED_NODES", []
+        entries = getattr(
+            load_config(provider), f"{provider.upper()}_CONSOLIDATED_NODES", []
         )
-        for entry in consolidated_nodes_config:
-            for prefix, details in entry.items():
-                consolidated_prefixes.append((prefix, details.get("resource_name", "")))
-    # Without the provider's config there are no consolidated prefixes to add
-    except Exception:  # noqa: S110
-        pass
+    # Without the provider's config there are no merged nodes to add
+    except Exception:
+        return {}
+    return {
+        prefix: details.get("resource_name", "")
+        for entry in entries
+        for prefix, details in entry.items()
+    }
 
-    # Group original_metadata keys by consolidated prefix and module scope
-    sibling_map = {}
-    for orig_key in raw_orig:
-        # Extract module prefix
-        parts = orig_key.split(".")
-        if parts[0] == "module":
-            mod_prefix = ".".join(parts[:2])
-            res_part = ".".join(parts[2:])
-        else:
-            mod_prefix = ""
-            res_part = orig_key
 
-        # Check which consolidated prefix this resource matches
-        for prefix, consolidated_name in consolidated_prefixes:
-            if res_part.startswith(prefix):
-                group_key = mod_prefix + "|" + prefix
-                if group_key not in sibling_map:
-                    sibling_map[group_key] = {
-                        "consolidated_name": consolidated_name,
-                        "members": [],
-                    }
-                sibling_map[group_key]["members"].append(orig_key)
-                break
+def _module_and_type(node: str) -> tuple[str, str]:
+    """A plan address's outermost module call, and the rest of it."""
+    parts = node.split(".")
+    if parts[0] == "module":
+        return ".".join(parts[:2]), ".".join(parts[2:])
+    return "", node
 
-    # Also group resources by shared type prefix within the same module scope.
-    # e.g. aws_route_table, aws_route_table_association both start with "aws_route_table"
-    # This automatically captures related resources without maintaining explicit lists.
-    # First, bucket resources by module prefix for efficient comparison.
-    by_module = {}
-    for orig_key in raw_orig:
-        parts = orig_key.split(".")
-        if parts[0] == "module":
-            mod_prefix = ".".join(parts[:2])
-            res_type = parts[2] if len(parts) > 2 else ""
-        else:
-            mod_prefix = ""
-            res_type = parts[0] if parts else ""
-        by_module.setdefault(mod_prefix, []).append((orig_key, res_type))
 
-    # Within each module, group resources whose types share a prefix
-    for mod_prefix, resources in by_module.items():
-        # Sort by type so prefix matches are adjacent
-        resources.sort(key=lambda x: x[1])
-        for i, (key_a, type_a) in enumerate(resources):
-            for j, (key_b, type_b) in enumerate(resources):
-                if i == j:
-                    continue
-                if type_a.startswith(type_b) or type_b.startswith(type_a):
-                    group_key = key_a + "|prefix"
-                    if group_key not in sibling_map:
-                        sibling_map[group_key] = {
-                            "consolidated_name": "",
-                            "members": [key_a],
-                        }
-                    if key_b not in sibling_map[group_key]["members"]:
-                        sibling_map[group_key]["members"].append(key_b)
+def _resource_siblings(tfdata: Dict[str, Any]) -> Dict[str, List[str]]:
+    """Plan resources to offer beside each node in the details panel.
 
-    # Build the final map: consolidated node name -> list of original resources
-    # AND each original resource -> its siblings
-    resource_siblings = {}
-    for group_key, group_data in sibling_map.items():
-        members = group_data["members"]
-        cname = group_data["consolidated_name"]
-        mod_prefix = group_key.split("|")[0]
+    A merged node lists the resources it stands for, and each of those its
+    fellows. Resources of one module whose types share a prefix
+    (aws_route_table, aws_route_table_association) are fellows too.
+    """
+    plan = list(tfdata.get("original_metadata", {}))
+    prefixes = _consolidated_prefixes(tfdata)
+    merged: Dict[tuple[str, str], List[str]] = {}
+    by_module: Dict[str, List[tuple[str, str]]] = {}
+    for node in plan:
+        module, rest = _module_and_type(node)
+        by_module.setdefault(module, []).append((rest.split(".")[0], node))
+        prefix = next((p for p in prefixes if rest.startswith(p)), None)
+        if prefix is not None:
+            merged.setdefault((module, prefix), []).append(node)
 
-        # The consolidated node's full name (with module prefix)
-        if cname:
-            full_cname = (mod_prefix + "." + cname) if mod_prefix else cname
-            if len(members) > 0:
-                resource_siblings[full_cname] = members
+    siblings: Dict[str, List[str]] = {}
 
-        # Map each member to its siblings
-        if len(members) > 1:
-            for member in members:
-                existing = resource_siblings.get(member, [])
-                new_siblings = [m for m in members if m != member and m not in existing]
-                resource_siblings[member] = existing + new_siblings
+    def add(members: List[str]) -> None:
+        for member in members if len(members) > 1 else ():
+            known = siblings.get(member, [])
+            siblings[member] = known + [
+                m for m in members if m != member and m not in known
+            ]
 
-    result["resource_siblings"] = resource_siblings
-
-    return result
+    for (module, prefix), members in merged.items():
+        if prefixes[prefix]:
+            name = f"{module}.{prefixes[prefix]}" if module else prefixes[prefix]
+            siblings[name] = members
+        add(members)
+    for resources in by_module.values():
+        resources.sort(key=lambda r: r[0])
+        for kind, node in resources:
+            related = [
+                n
+                for k, n in resources
+                if n != node and (k.startswith(kind) or kind.startswith(k))
+            ]
+            add([node, *related])
+    return siblings
 
 
 _COPY_SUFFIX = re.compile(r"~\d+$")

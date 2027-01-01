@@ -38,35 +38,6 @@ def _subnet_id_matches(tfdata: Dict[str, Any], subnet: str, id_refs: List[Any]) 
     return any(subnet_id in str(sid) for sid in id_refs)
 
 
-def _subnets_named_by(subnets: List[str], id_refs: List[Any]) -> List[str]:
-    """Subnets whose resource address appears in the id references.
-
-    On a plan against empty state no subnet has an id yet, so matching by id
-    (see _subnet_id_matches) treats every subnet as a match and an autoscaling
-    group set to ``aws_subnet.private[*].id`` was expanded into the public and
-    data subnets too. The HCL expression still names the resource, so match on
-    that: ``aws_subnet.private[*].id``, ``[for s in aws_subnet.private : s.id]``
-    and ``[aws_subnet.private_a.id, aws_subnet.private_b.id]`` all name their
-    subnets. Returns an empty list when no subnet resource is named, for
-    example a data source or a resolved list of ids.
-    """
-    named = set()
-    for ref in id_refs:
-        for address in helpers.extract_terraform_resource(str(ref)):
-            if address.split(".")[-2].startswith("aws_subnet"):
-                named.add(helpers.get_no_module_name(address))
-    if not named:
-        return []
-    return sorted(
-        s
-        for s in subnets
-        if helpers.get_no_module_name(
-            helpers.remove_brackets_and_numbers(s.split("~")[0])
-        )
-        in named
-    )
-
-
 def handle_special_cases(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Handle special resource cases and disconnections.
 
@@ -246,52 +217,46 @@ def _subnet_copy_number(subnet_name: str) -> int:
 
 
 def aws_handle_efs(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Handle EFS mount target and file system relationships.
+    """Draw the path to an EFS file system through its mount targets.
+
+    The configured bidirectional_link has already pointed the mount targets
+    at the file system. This turns the file system's other links around, so
+    it is only ever a destination, and sends container services to the mount
+    target instead of the file system.
 
     Args:
         tfdata: Terraform data dictionary
 
     Returns:
         Updated tfdata with EFS relationships configured
+
+    Why not config-driven: link_via_common_connection links every service to
+    every mount target, which draws arrows across zones. Naming the mount
+    target without its number lets create_multiple_resources() pair each
+    numbered task with the mount target in its own zone, and no transformer
+    links to an unnumbered name.
     """
-    # Find all EFS file systems and mount targets
-    efs_systems = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "aws_efs_file_system"
-    )
-    efs_mount_targets = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "aws_efs_mount_target"
-    )
-    # Link mount targets to file systems
-    for target in efs_mount_targets:
-        for fs in efs_systems:
-            if fs not in tfdata["graphdict"][target]:
-                tfdata["graphdict"][target].append(fs)
-            # Clean up file system connections
-            for fs_connection in sorted(list(tfdata["graphdict"][fs])):
-                if helpers.get_no_module_name(fs_connection).startswith(
-                    "aws_efs_mount_target"
-                ):
-                    # Remove mount target from file system
-                    helpers.safe_remove_connection(tfdata, fs, fs_connection)
-                else:
-                    # Move other connections to file system
-                    tfdata["graphdict"].setdefault(fs_connection, []).append(fs)
-                    helpers.safe_remove_connection(tfdata, fs, fs_connection)
-    # Replace EFS file system references with mount target
-    if not efs_mount_targets:
+    graph = tfdata["graphdict"]
+    mount_targets = helpers.list_of_dictkeys_containing(graph, "aws_efs_mount_target")
+    for fs in helpers.list_of_dictkeys_containing(graph, "aws_efs_file_system"):
+        if not mount_targets:
+            break
+        for linked in sorted(graph[fs]):
+            helpers.safe_remove_connection(tfdata, fs, linked)
+            if not helpers.get_no_module_name(linked).startswith(
+                "aws_efs_mount_target"
+            ):
+                graph.setdefault(linked, []).append(fs)
+    if not mount_targets:
         return tfdata
-    for node in sorted(tfdata["graphdict"].keys()):
-        connections = tfdata["graphdict"][node]
-        if helpers.consolidated_node_check(node, tfdata):
-            for connection in list(connections):
-                if helpers.get_no_module_name(connection).startswith(
-                    "aws_efs_file_system"
-                ):
-                    # Use first mount target as replacement
-                    target = efs_mount_targets[0].split("~")[0]
-                    target = helpers.remove_brackets_and_numbers(target)
-                    helpers.safe_remove_connection(tfdata, node, connection)
-                    tfdata["graphdict"][node].append(target)
+    mount_target = helpers.remove_brackets_and_numbers(mount_targets[0].split("~")[0])
+    for node in sorted(graph):
+        if not helpers.consolidated_node_check(node, tfdata):
+            continue
+        for linked in list(graph[node]):
+            if helpers.get_no_module_name(linked).startswith("aws_efs_file_system"):
+                helpers.safe_remove_connection(tfdata, node, linked)
+                graph[node].append(mount_target)
     return tfdata
 
 
@@ -432,8 +397,7 @@ def handle_sg_relationships(tfdata: Dict[str, Any]) -> Dict[str, Any]:
                         and not helpers.get_no_module_name(node).startswith(
                             "aws_security_group"
                         )
-                        and helpers.get_no_module_name(node).split(".")[0]
-                        in GROUP_NODES
+                        and helpers.is_group(node)
                         and not helpers.get_no_module_name(node).startswith("aws_vpc")
                         and replaced_group not in tfdata["graphdict"][node]
                     ):
@@ -720,7 +684,9 @@ def expand_autoscaling_groups_to_subnets(tfdata: Dict[str, Any]) -> Dict[str, An
 
         # Prefer the subnets the code names; fall back to id matching only
         # when the expression names no subnet resource at all.
-        matching_subnets = _subnets_named_by(subnets, vpc_zone_identifier) or sorted(
+        matching_subnets = helpers.nodes_named_by(
+            subnets, vpc_zone_identifier
+        ) or sorted(
             [s for s in subnets if _subnet_id_matches(tfdata, s, vpc_zone_identifier)]
         )
 
@@ -823,20 +789,24 @@ def is_eks_auto_mode(tfdata: Dict[str, Any], cluster: str) -> bool:
 def aws_handle_eks(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Handle EKS cluster and node group configurations.
 
-    Creates EKS service groups, expands node groups, and links control plane to workers.
+    Creates EKS service groups, expands auto mode clusters and links node
+    groups to the instances they manage.
 
     Args:
         tfdata: Terraform data dictionary
 
     Returns:
         Updated tfdata with EKS clusters and node groups configured
+
+    Why not config-driven: placing node groups and Fargate profiles in subnets
+    is (expand_to_numbered_instances). What stays depends on what the cluster
+    runs on, which transformers cannot test: node groups, Fargate, auto mode,
+    self-managed groups and Karpenter each place the control plane
+    differently, and workers are matched by tag values.
     """
     # Process EKS resources in order
     tfdata = handle_eks_cluster_grouping(tfdata)
     tfdata = expand_eks_auto_mode_clusters(tfdata)
-    tfdata = link_eks_control_plane_to_nodes(tfdata)
-    tfdata = match_node_groups_to_subnets(tfdata)
-    tfdata = match_fargate_profiles_to_subnets(tfdata)
     tfdata = link_node_groups_to_worker_nodes(tfdata)
     return tfdata
 
@@ -1095,155 +1065,6 @@ def handle_eks_cluster_grouping(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     return tfdata
 
 
-def link_eks_control_plane_to_nodes(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Expand node groups and link control plane to them.
-
-    Args:
-        tfdata: Terraform data dictionary
-
-    Returns:
-        Updated tfdata with node groups expanded and linked
-    """
-    # Find EKS clusters and node groups
-    eks_clusters = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "aws_eks_cluster"
-    )
-    eks_node_groups = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "aws_eks_node_group"
-    )
-
-    for cluster in eks_clusters:
-        cluster_name = (
-            cluster.split(".")[-1].split("~")[0]
-            if "~" in cluster
-            else cluster.split(".")[-1]
-        )
-
-        # Link cluster to all node groups (numbered or not)
-        for node_group in eks_node_groups:
-            # Verify this node group belongs to this cluster
-            if node_group in tfdata["meta_data"]:
-                cluster_ref = tfdata["meta_data"][node_group].get("cluster_name", "")
-                base_cluster = cluster.split("~")[0] if "~" in cluster else cluster
-                if (
-                    base_cluster in str(cluster_ref)
-                    or cluster_name in str(cluster_ref)
-                    or str(cluster_ref) in ["True", "", "None"]
-                ):
-                    # Add connection from cluster to node group
-                    if node_group not in tfdata["graphdict"][cluster]:
-                        tfdata["graphdict"][cluster].append(node_group)
-
-    return tfdata
-
-
-def match_node_groups_to_subnets(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Match node groups to subnets using sorted order.
-
-    Args:
-        tfdata: Terraform data dictionary
-
-    Returns:
-        Updated tfdata with node groups matched to subnets
-    """
-    # Find all node groups and subnets
-    eks_node_groups = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "aws_eks_node_group"
-    )
-    subnets = sorted(
-        helpers.list_of_dictkeys_containing(tfdata["graphdict"], "aws_subnet")
-    )
-    private_subnets = sorted([s for s in subnets if "private" in s.lower()])
-
-    # Process each unnumbered node group
-    for node_group in list(eks_node_groups):
-        if "~" in node_group:
-            continue
-
-        # Get subnet references from metadata
-        subnet_ids = tfdata["meta_data"].get(node_group, {}).get("subnet_ids", [])
-        if isinstance(subnet_ids, str):
-            subnet_ids = [subnet_ids]
-        if not isinstance(subnet_ids, list):
-            # "known after apply" markers arrive as bool True
-            subnet_ids = []
-
-        # Find matching subnets
-        matching_subnets = []
-        if subnet_ids and subnet_ids != []:
-            for subnet in subnets:
-                if _subnet_id_matches(tfdata, subnet, subnet_ids):
-                    matching_subnets.append(subnet)
-        else:
-            # Fallback: use private subnets if no subnet_ids in metadata
-            matching_subnets = private_subnets
-
-        # Sort for deterministic assignment
-        matching_subnets = sorted(matching_subnets)
-
-        # Create numbered instances if multiple subnets
-        if len(matching_subnets) > 1:
-            # Create numbered node groups
-            for i in range(1, len(matching_subnets) + 1):
-                numbered_node_group = f"{node_group}~{i}"
-
-                if numbered_node_group not in tfdata["graphdict"]:
-                    tfdata["graphdict"][numbered_node_group] = list(
-                        tfdata["graphdict"].get(node_group, [])
-                    )
-                    tfdata["meta_data"][numbered_node_group] = copy.deepcopy(
-                        tfdata["meta_data"].get(node_group, {})
-                    )
-
-            # Add each numbered node group to its corresponding subnet only
-            for i, subnet in enumerate(matching_subnets, start=1):
-                numbered_node_group = f"{node_group}~{i}"
-                if numbered_node_group not in tfdata["graphdict"][subnet]:
-                    tfdata["graphdict"][subnet].append(numbered_node_group)
-
-            # Remove original from all subnets
-            for subnet in subnets:
-                helpers.safe_remove_connection(tfdata, subnet, node_group)
-
-            # Delete original
-            helpers.delete_node(
-                tfdata, node_group, remove_from_connections=False, delete_meta_data=True
-            )
-
-        elif len(matching_subnets) == 1:
-            subnet = matching_subnets[0]
-            if node_group not in tfdata["graphdict"][subnet]:
-                tfdata["graphdict"][subnet].append(node_group)
-
-    # Link numbered node groups to control plane
-    eks_clusters = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "aws_eks_cluster"
-    )
-    all_node_groups = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "aws_eks_node_group"
-    )
-
-    for cluster in eks_clusters:
-        cluster_name = (
-            cluster.split(".")[-1].split("~")[0]
-            if "~" in cluster
-            else cluster.split(".")[-1]
-        )
-        for node_group in all_node_groups:
-            if node_group in tfdata["meta_data"]:
-                cluster_ref = tfdata["meta_data"][node_group].get("cluster_name", "")
-                base_cluster = cluster.split("~")[0] if "~" in cluster else cluster
-                if (
-                    base_cluster in str(cluster_ref)
-                    or cluster_name in str(cluster_ref)
-                    or str(cluster_ref) in ["True", "", "None"]
-                ):
-                    if node_group not in tfdata["graphdict"].get(cluster, []):
-                        tfdata["graphdict"][cluster].append(node_group)
-
-    return tfdata
-
-
 def link_node_groups_to_worker_nodes(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Link node groups to EC2 instances or Auto Scaling Groups.
 
@@ -1306,111 +1127,6 @@ def link_node_groups_to_worker_nodes(tfdata: Dict[str, Any]) -> Dict[str, Any]:
                 tfdata["meta_data"][node_group][
                     "note"
                 ] = f"Manages worker nodes (count: {desired_size})"
-
-    return tfdata
-
-
-def match_fargate_profiles_to_subnets(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Match Fargate profiles to subnets by creating numbered instances.
-
-    When a Fargate profile spans multiple subnets, create numbered instances
-    (profile~1, profile~2) to match each subnet. Delete the original unnumbered
-    profile after creating numbered instances.
-
-    Args:
-        tfdata: Terraform data dictionary
-
-    Returns:
-        Updated tfdata with Fargate profiles matched to subnets
-    """
-    # Find all fargate profiles and subnets
-    fargate_profiles = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "aws_eks_fargate_profile"
-    )
-    subnets = helpers.list_of_dictkeys_containing(tfdata["graphdict"], "aws_subnet")
-
-    for profile in list(fargate_profiles):
-        # Skip if already numbered
-        if "~" in profile:
-            continue
-
-        # Check if profile has subnet references in metadata
-        subnet_ids = []
-        if profile in tfdata["meta_data"]:
-            subnet_ids = tfdata["meta_data"][profile].get("subnet_ids", [])
-            if isinstance(subnet_ids, str):
-                subnet_ids = [subnet_ids]
-            if not isinstance(subnet_ids, list):
-                # "known after apply" markers arrive as bool True
-                subnet_ids = []
-
-        # Find matching subnets
-        matching_subnets = []
-        for subnet in subnets:
-            subnet_name = subnet.split(".")[-1]
-
-            # Check if subnet matches by ID or name
-            if _subnet_id_matches(tfdata, subnet, subnet_ids) or any(
-                subnet_name in str(sid) for sid in subnet_ids
-            ):
-                matching_subnets.append(subnet)
-
-        # If profile spans multiple subnets, create numbered instances
-        if len(matching_subnets) > 1:
-            # Sort for deterministic suffix assignment
-            matching_subnets = sorted(matching_subnets)
-
-            for i, subnet in enumerate(matching_subnets, start=1):
-                numbered_profile = f"{profile}~{i}"
-
-                # Create numbered instance
-                if numbered_profile not in tfdata["graphdict"]:
-                    tfdata["graphdict"][numbered_profile] = list(
-                        tfdata["graphdict"].get(profile, [])
-                    )
-                    tfdata["meta_data"][numbered_profile] = copy.deepcopy(
-                        tfdata["meta_data"].get(profile, {})
-                    )
-
-                # Add numbered profile to subnet
-                if numbered_profile not in tfdata["graphdict"][subnet]:
-                    tfdata["graphdict"][subnet].append(numbered_profile)
-
-                # Remove unnumbered profile from subnet if present
-                helpers.safe_remove_connection(tfdata, subnet, profile)
-
-            # Update EKS cluster to reference numbered profiles
-            eks_clusters = helpers.list_of_dictkeys_containing(
-                tfdata["graphdict"], "aws_eks_cluster"
-            )
-            for cluster in eks_clusters:
-                if helpers.safe_remove_connection(tfdata, cluster, profile):
-                    # Add all numbered profiles to cluster
-                    for i in range(1, len(matching_subnets) + 1):
-                        numbered_profile = f"{profile}~{i}"
-                        if numbered_profile not in tfdata["graphdict"][cluster]:
-                            tfdata["graphdict"][cluster].append(numbered_profile)
-
-            # Update other resources that reference the Fargate profile
-            # (e.g., IAM roles for Fargate pod execution)
-            for resource in list(tfdata["graphdict"].keys()):
-                if helpers.safe_remove_connection(tfdata, resource, profile):
-                    # Add all numbered profiles
-                    for i in range(1, len(matching_subnets) + 1):
-                        numbered_profile = f"{profile}~{i}"
-                        if numbered_profile not in tfdata["graphdict"][resource]:
-                            tfdata["graphdict"][resource].append(numbered_profile)
-
-            # Remove original unnumbered profile
-            helpers.delete_node(
-                tfdata, profile, remove_from_connections=False, delete_meta_data=True
-            )
-
-        elif len(matching_subnets) == 1:
-            # Single subnet - keep as is
-            subnet = matching_subnets[0]
-            if profile not in tfdata["graphdict"][subnet]:
-                tfdata["graphdict"][subnet].append(profile)
 
     return tfdata
 

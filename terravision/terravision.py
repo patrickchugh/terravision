@@ -4,11 +4,13 @@ import json
 import sys
 import traceback
 import click
+import yaml
 
 import modules.agentcore_project as agentcore_project
 import modules.annotations as annotations
 import modules.drawing as drawing
 import modules.graphmaker as graphmaker
+import modules.gitlibs as gitlibs
 import modules.html_renderer as html_renderer
 import modules.helpers as helpers
 import modules.interpreter as interpreter
@@ -179,6 +181,8 @@ def _enrich_graph_data(
         graphmaker.reverse_relations,
         helpers.find_bidirectional_links,
         resource_handlers.match_resources,
+        graphmaker.handle_numbered_resources,
+        graphmaker.drop_links_to_unnumbered_names,
         graphmaker.group_repeated_types,
         graphmaker.place_annotation_groups,
     ]
@@ -235,6 +239,7 @@ def compile_tfdata(
         Enriched tfdata dictionary with graphdict and metadata
     """
     already_processed = False
+    gitlibs.start_run()
     if planfile:
         validators.validate_pregenerated_inputs(planfile, graphfile, source)
         tfdata = tfwrapper.process_pregenerated_source(
@@ -254,6 +259,12 @@ def compile_tfdata(
                 tfdata, tfdata["annotations"].get("update")
             ):
                 click.echo(click.style(f"  WARNING: {warning}", fg="yellow"))
+        elif annotate:
+            # A tfdata.json replay carries the annotations of the run that
+            # wrote it; a file given now replaces them (issue #375)
+            with open(annotate, "r", encoding="utf-8") as file:
+                click.echo(f"  Will use architecture annotation file : {file.name} \n")
+                tfdata["annotations"] = yaml.safe_load(file) or {}
         if "all_resource" not in tfdata:
             # Two nodes listing each other draw as one line with arrowheads
             # at both ends, as they do when drawn from Terraform

@@ -4,7 +4,7 @@ Handles resolution of Terraform variables, locals, data sources, and module outp
 Processes resource metadata and manages variable substitution across modules.
 """
 
-from typing import Dict, List, Any, Tuple
+from typing import Dict, List, Any, Optional, Tuple
 import modules.fileparser as fileparser
 import modules.helpers as helpers
 from modules.plan_resolver import (
@@ -821,39 +821,54 @@ def without_module_keys(node: str) -> str:
 
 
 def parse_resource_node(resource_node: str) -> Tuple[str, str]:
-    """Parse resource node into type and name."""
-    if resource_node.startswith("module."):
-        parts = resource_node.split(".")
-        resource_type = parts[2] if len(parts) > 2 else ""
-        resource_name = ".".join(parts[3:]) if len(parts) > 3 else ""
-    else:
-        parts = resource_node.split(".", 1)
-        resource_type = parts[0]
-        resource_name = parts[1] if len(parts) > 1 else ""
-    return resource_type, resource_name
+    """Split a node into its type and name, leaving out any module calls."""
+    parts = resource_node.split(".")
+    while len(parts) > 2 and parts[0] == "module":
+        parts = parts[2:]
+    return parts[0], ".".join(parts[1:])
 
 
 def find_resource_in_all_resource(
     resource_type: str, base_name: str, resource_node: str, tfdata: Dict[str, Any]
-) -> Tuple[Dict[str, Any], str]:
-    """Find matching resource item and key in all_resource."""
-    for resource_list in tfdata["all_resource"].values():
-        for item in resource_list:
-            if resource_type in item:
+) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    """Find the source block a resource was declared with.
 
-                if base_name in item[resource_type]:
-                    return item, base_name
-                if resource_node in item[resource_type]:
-                    return item, resource_node
-                # Check if resource_node matches first key
-                first_key = next(iter(item[resource_type]), None)
-                if first_key in resource_node:
-                    return item, first_key
-                # Check if first_key is the same module, resource_type but different name
-                no_resource_name = resource_node.rsplit(".", 1)[0]
-                if no_resource_name in first_key:
-                    return item, first_key
-    return None, None
+    Looks at every block before settling for a weaker match, so a resource
+    never gets the attributes of a neighbour that merely comes first (issue
+    #359). In order:
+
+    1. the full address, as prefix_module_names() writes it for local modules;
+    2. the same, from the innermost module call only (nested modules);
+    3. the bare name, in a file of the resource's own module (remote modules
+       keep bare names), then in any file.
+
+    Returns:
+        The element of all_resource holding the block and its key there, or
+        (None, None) when the source has no such block.
+    """
+    address = helpers.without_own_index(resource_node)
+    parts = address.split(".")
+    calls = [i for i, part in enumerate(parts[:-2]) if part == "module"]
+    innermost = ".".join(parts[calls[-1] :]) if calls else address
+    module = parts[calls[-1] + 1] if calls else ""
+
+    bare: List[Tuple[str, Dict[str, Any]]] = []
+    for wanted in dict.fromkeys((address, innermost)):
+        for resource_list in tfdata["all_resource"].values():
+            for item in resource_list:
+                if wanted in item.get(resource_type, {}):
+                    return item, wanted
+    for file, resource_list in tfdata["all_resource"].items():
+        for item in resource_list:
+            if base_name in item.get(resource_type, {}):
+                bare.append((str(file), item))
+    for file, item in bare:
+        if module and (
+            helpers.output_file_matches_module(file, module, tfdata)
+            or f"{os.sep}modules{os.sep}{module}{os.sep}" in file
+        ):
+            return item, base_name
+    return (bare[0][1], base_name) if bare else (None, None)
 
 
 def merge_metadata(tfdata: Dict[str, Any]) -> Dict[str, Any]:
@@ -915,6 +930,15 @@ def merge_metadata(tfdata: Dict[str, Any]) -> Dict[str, Any]:
                     meta_data = handle_numbered_nodes(resource_node, tfdata, meta_data)
             else:
                 print("Key is not in container: ", resource_node)
+            tfdata["meta_data"] = meta_data
+        elif resource_node in tfdata["original_metadata"]:
+            # No source block to read (a generated or unparsed file): the
+            # plan's own values, not those of some other resource
+            meta_data[resource_node] = {
+                k: v
+                for k, v in tfdata["original_metadata"][resource_node].items()
+                if v is not True and v not in ("", {}, [], None)
+            }
             tfdata["meta_data"] = meta_data
     return tfdata
 

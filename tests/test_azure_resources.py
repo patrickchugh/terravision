@@ -17,8 +17,7 @@ from modules.resource_handlers_azure import (
     azure_handle_vnet,
     azure_handle_nsg,
     match_resources,
-    create_vm_zone_containers,
-    _eval_zone_arithmetic,
+    generate_azure_zone_node_name,
 )
 from modules.provider_detector import detect_providers, get_provider_for_resource
 
@@ -450,65 +449,56 @@ class TestAzureAKSHandling:
 
 
 # ============================================================================
-# Zone Expression Arithmetic
+# Availability Zone Boxes (issue #344)
 # ============================================================================
 
+VM = "azurerm_linux_virtual_machine.web"
+VMSS = "azurerm_linux_virtual_machine_scale_set.web"
 
-class TestZoneArithmetic:
-    """Zone expressions come from untrusted .tf metadata, so only integer
-    arithmetic may be evaluated, and never with eval()."""
 
+class TestZoneBoxes:
     @pytest.mark.parametrize(
-        "expression,expected",
-        [("0 + 1", 1), ("2 * 3 - 1", 5), ("7 // 2", 3), ("-1", -1), ("2", 2)],
-    )
-    def test_evaluates_integer_arithmetic(self, expression, expected):
-        assert _eval_zone_arithmetic(expression) == expected
-
-    @pytest.mark.parametrize(
-        "expression",
+        "name,metadata,expected",
         [
-            "9 ** 9 ** 9 ** 9",
-            '__import__("os").system("id")',
-            "True + 1",
-            "1 if 1 else 2",
-            "count.index + 1",
-            "-" * 100000 + "1",
+            (f"{VM}~2", {"zone": "2"}, "tv_azurerm_zone.zone_2"),
+            (f"{VM}~2", {"zone": '"3"'}, "tv_azurerm_zone.zone_3"),
+            (f"{VMSS}~2", {"zones": ["1", "3"]}, "tv_azurerm_zone.zone_3"),
+            (f"{VMSS}~1", {"zones": "['2', '3']"}, "tv_azurerm_zone.zone_2"),
+            (f"{VMSS}~3", {"zones": ["1", "2"]}, None),
+            (f"{VM}~1", {}, None),
+            (f"{VM}~1", {"zone": True}, None),
+            (f"{VM}~1", {"zone": "${tostring(count.index + 9 ** 9 ** 9)}"}, None),
+            (f"{VMSS}~1", {"zones": "__import__('os')"}, None),
+            (VM, {"zone": "1"}, None),
         ],
     )
-    def test_rejects_anything_else(self, expression):
-        with pytest.raises(ValueError):
-            _eval_zone_arithmetic(expression)
+    def test_zone_of_each_instance(self, name, metadata, expected):
+        assert generate_azure_zone_node_name(name, metadata) == expected
 
-    @staticmethod
-    def _zoned_vms_tfdata(zone: str) -> Dict[str, Any]:
-        vms = [
-            "azurerm_linux_virtual_machine.web~1",
-            "azurerm_linux_virtual_machine.web~2",
-        ]
-        return {
-            "graphdict": {"azurerm_subnet.app": list(vms), **{vm: [] for vm in vms}},
-            "meta_data": {
-                "azurerm_subnet.app": {},
-                **{vm: {"zone": zone} for vm in vms},
+    def test_each_subnet_has_its_own_zone_box_and_one_spelling(self):
+        """Two subnets used to share one box, and VMs and scale sets in the
+        same zone got two boxes, zone1 and zone_1."""
+        from modules.graphmaker import handle_numbered_resources
+
+        tfdata = {
+            "node_list": [VM, VMSS, "azurerm_subnet.a", "azurerm_subnet.b"],
+            "graphdict": {
+                "azurerm_subnet.a": [f"{VM}~1", f"{VMSS}~1"],
+                "azurerm_subnet.b": ["azurerm_linux_virtual_machine.db~1"],
+                f"{VM}~1": [],
+                f"{VMSS}~1": [],
+                "azurerm_linux_virtual_machine.db~1": [],
             },
+            "meta_data": {
+                # The source gives an expression; the plan has the answer
+                f"{VM}~1": {"zone": "${tostring(count.index + 1)}"},
+                f"{VMSS}~1": {"zones": ["1", "2"]},
+                "azurerm_linux_virtual_machine.db~1": {"zone": "1"},
+            },
+            "original_metadata": {f"{VM}~1": {"zone": "1"}},
+            "provider_detection": {"primary_provider": "azure"},
         }
-
-    def test_count_index_zones_resolve(self):
-        tfdata = create_vm_zone_containers(
-            self._zoned_vms_tfdata("${tostring(count.index + 1)}")
-        )
-
-        assert tfdata["graphdict"]["tv_azurerm_zone.zone1"] == [
-            "azurerm_linux_virtual_machine.web~1"
-        ]
-        assert tfdata["graphdict"]["tv_azurerm_zone.zone2"] == [
-            "azurerm_linux_virtual_machine.web~2"
-        ]
-
-    def test_hostile_zone_expression_is_not_evaluated(self):
-        tfdata = create_vm_zone_containers(
-            self._zoned_vms_tfdata("${tostring(count.index + 9 ** 9 ** 9 ** 9)}")
-        )
-
-        assert "tv_azurerm_zone.zone0 + 9 ** 9 ** 9 ** 9" in tfdata["graphdict"]
+        graph = handle_numbered_resources(tfdata)["graphdict"]
+        assert graph["azurerm_subnet.a"] == ["tv_azurerm_zone.zone_1"]
+        assert sorted(graph["tv_azurerm_zone.zone_1"]) == [f"{VM}~1", f"{VMSS}~1"]
+        assert graph["azurerm_subnet.b"] == ["tv_azurerm_zone.zone_1~2"]

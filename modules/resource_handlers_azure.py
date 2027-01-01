@@ -7,11 +7,8 @@ network security groups, load balancers, and other Azure-specific relationships.
 from typing import Dict, List, Any, Optional
 import modules.config.cloud_config_azure as cloud_config
 import modules.helpers as helpers
-import ast
 from ast import literal_eval
-import operator
 import re
-import copy
 
 REVERSE_ARROW_LIST = cloud_config.AZURE_REVERSE_ARROW_LIST
 IMPLIED_CONNECTIONS = cloud_config.AZURE_IMPLIED_CONNECTIONS
@@ -137,373 +134,37 @@ def match_resources(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """
     # Place VMs into subnets (runs after numbering to handle numbered VMs correctly)
     tfdata = place_vms_in_subnets(tfdata)
-
-    # Create availability zone containers for numbered VM instances
-    # This must run AFTER place_vms_in_subnets so VMs are in subnet
-    tfdata = create_vm_zone_containers(tfdata)
-
-    # Create availability zone containers for numbered VMSS instances
-    # This must run AFTER create_multiple_resources so numbered instances exist
-    tfdata = create_zone_containers(tfdata)
-
     return tfdata
 
 
-# Operators a zone expression may use. Power is left out on purpose: the
-# expression comes from untrusted .tf metadata, and "9**9**9**9" would hang.
-_ZONE_ARITHMETIC_OPS = {
-    ast.Add: operator.add,
-    ast.Sub: operator.sub,
-    ast.Mult: operator.mul,
-    ast.Div: operator.truediv,
-    ast.FloorDiv: operator.floordiv,
-    ast.UAdd: operator.pos,
-    ast.USub: operator.neg,
-}
-_ZONE_EXPRESSION_MAX_LENGTH = 100
+def generate_azure_zone_node_name(
+    instance_name: str, instance_metadata: Dict[str, Any]
+) -> Optional[str]:
+    """Zone box for a numbered VM, scale set or node pool instance.
 
-
-def _eval_zone_arithmetic(expression: str) -> int | float:
-    """Evaluate integer arithmetic such as "0 + 1" from a zone expression.
-
-    Args:
-        expression: Arithmetic over integer literals
+    A helper for the insert_intermediate_node transformer. A VM names its one
+    ``zone``; scale sets and node pools list their ``zones``, and each
+    numbered copy stands for one of them.
 
     Returns:
-        The result of the expression
-
-    Raises:
-        ValueError: If the expression is too long or holds anything but
-            integers and + - * / //
-        SyntaxError: If the expression does not parse
+        A name such as "tv_azurerm_zone.zone_1", or None when the instance is
+        not zonal or its zone is only known after apply.
     """
-
-    def _eval(node: ast.AST) -> int | float:
-        if isinstance(node, ast.Constant) and type(node.value) is int:
-            return node.value
-        if isinstance(node, ast.BinOp) and type(node.op) in _ZONE_ARITHMETIC_OPS:
-            return _ZONE_ARITHMETIC_OPS[type(node.op)](
-                _eval(node.left), _eval(node.right)
-            )
-        if isinstance(node, ast.UnaryOp) and type(node.op) in _ZONE_ARITHMETIC_OPS:
-            return _ZONE_ARITHMETIC_OPS[type(node.op)](_eval(node.operand))
-        raise ValueError(f"Unsupported zone expression: {expression!r}")
-
-    # Real zone expressions are a few characters; a long one such as
-    # thousands of "-" signs exhausts the parser with a MemoryError.
-    if len(expression) > _ZONE_EXPRESSION_MAX_LENGTH:
-        raise ValueError(f"Zone expression too long: {len(expression)} characters")
-    return _eval(ast.parse(expression, mode="eval").body)
-
-
-def create_vm_zone_containers(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Create availability zone containers for numbered VM instances.
-
-    This function runs AFTER create_multiple_resources, so numbered VM instances
-    like vm~1, vm~2, vm~3 already exist. It creates zone containers and places
-    each instance in its corresponding zone.
-
-    Args:
-        tfdata: Terraform data dictionary
-
-    Returns:
-        Updated tfdata with zone containers created
-    """
-    # Find all numbered VM instances (individual VMs, not VMSS)
-    numbered_vms = [
-        k
-        for k in tfdata["graphdict"].keys()
-        if (
-            "azurerm_linux_virtual_machine" in k
-            or "azurerm_windows_virtual_machine" in k
-            or "azurerm_virtual_machine" in k
-        )
-        and "~" in k
-        and "scale_set" not in k  # Exclude VMSS
-    ]
-
-    if not numbered_vms:
-        return tfdata
-
-    # Find subnets
-    subnets = [
-        s
-        for s in helpers.list_of_dictkeys_containing(
-            tfdata["graphdict"], "azurerm_subnet"
-        )
-        if "association" not in s
-    ]
-
-    # Group VMs by subnet
-    vms_by_subnet = {}
-    for vm in numbered_vms:
-        # Find which subnet contains this VM
-        vm_subnet = None
-        for subnet in subnets:
-            if vm in tfdata["graphdict"].get(subnet, []):
-                vm_subnet = subnet
-                break
-
-        if vm_subnet:
-            if vm_subnet not in vms_by_subnet:
-                vms_by_subnet[vm_subnet] = []
-            vms_by_subnet[vm_subnet].append(vm)
-
-    # For each subnet with zoned VMs, create zone containers
-    for subnet, vms in vms_by_subnet.items():
-        # Check if VMs have zone attributes
-        zones_used = {}
-        for vm in vms:
-            vm_metadata = tfdata["meta_data"].get(vm, {})
-            zone = vm_metadata.get("zone", "")
-            if zone:
-                # Remove quotes if present
-                zone = str(zone).strip('"').strip("'")
-
-                # Resolve count.index expressions for numbered instances
-                # e.g., "${tostring(count.index + 1)}" with vm~2 should become "2"
-                if "count.index" in zone and "~" in vm:
-                    # Extract instance number from vm~X
-                    try:
-                        instance_num = int(vm.split("~")[1])
-                    except ValueError:
-                        instance_num = None
-                    if instance_num is not None:
-                        # count.index is 0-based, so instance 1 has count.index = 0
-                        count_index = instance_num - 1
-                        # Replace count.index with the actual value
-                        zone = zone.replace("count.index", str(count_index))
-                        # Evaluate simple expressions like "0 + 1" -> "1"
-                        # Remove ${} and tostring() wrappers
-                        zone = zone.replace("${", "").replace("}", "")
-                        zone = zone.replace("tostring(", "").replace(")", "")
-                        try:
-                            zone = str(_eval_zone_arithmetic(zone))
-                        except (ValueError, SyntaxError, ZeroDivisionError):
-                            # Not plain arithmetic: keep the original value
-                            pass
-
-                if zone not in zones_used:
-                    zones_used[zone] = []
-                zones_used[zone].append(vm)
-
-        # If no zones found, skip this subnet
-        if not zones_used:
-            continue
-
-        # Create zone containers
-        for zone_id, zone_vms in zones_used.items():
-            zone_name = f"tv_azurerm_zone.zone{zone_id}"
-
-            # Create zone container node
-            if zone_name not in tfdata["graphdict"]:
-                tfdata["graphdict"][zone_name] = []
-                tfdata["meta_data"][zone_name] = {
-                    "zone_id": zone_id,
-                    "type": "tv_azurerm_zone",
-                }
-
-            # Move VMs from subnet to zone
-            for vm in zone_vms:
-                if vm in tfdata["graphdict"].get(subnet, []):
-                    helpers.safe_remove_connection(tfdata, subnet, vm)
-
-                if vm not in tfdata["graphdict"][zone_name]:
-                    tfdata["graphdict"][zone_name].append(vm)
-
-            # Add zone to subnet
-            if zone_name not in tfdata["graphdict"].get(subnet, []):
-                tfdata["graphdict"][subnet].append(zone_name)
-
-    return tfdata
-
-
-def create_zone_containers(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Create availability zone containers for numbered zonal resources (VMSS, AKS node pools).
-
-    This function runs AFTER create_multiple_resources, so numbered instances
-    like vmss~1, vmss~2, vmss~3 or node_pool~1, node_pool~2, node_pool~3 already exist.
-    It creates zone containers and places each instance in its corresponding zone.
-
-    Supported resource types:
-    - azurerm_linux_virtual_machine_scale_set
-    - azurerm_windows_virtual_machine_scale_set
-    - azurerm_virtual_machine_scale_set
-    - azurerm_kubernetes_cluster_node_pool
-
-    Args:
-        tfdata: Terraform data dictionary
-
-    Returns:
-        Updated tfdata with zone containers created
-    """
-    # Resource types that support zones
-    ZONAL_RESOURCE_TYPES = [
-        "azurerm_linux_virtual_machine_scale_set",
-        "azurerm_windows_virtual_machine_scale_set",
-        "azurerm_virtual_machine_scale_set",
-        "azurerm_kubernetes_cluster_node_pool",
-    ]
-
-    # Find all numbered zonal instances
-    numbered_zonal = [
-        k
-        for k in tfdata["graphdict"].keys()
-        if any(res_type in k for res_type in ZONAL_RESOURCE_TYPES) and "~" in k
-    ]
-
-    if not numbered_zonal:
-        return tfdata
-
-    # Find subnets
-    subnets = [
-        s
-        for s in helpers.list_of_dictkeys_containing(
-            tfdata["graphdict"], "azurerm_subnet"
-        )
-        if "association" not in s
-    ]
-
-    # Group numbered resources by base name
-    resources_by_base = {}
-    for resource in numbered_zonal:
-        base_name = resource.split("~")[0]
-        if base_name not in resources_by_base:
-            resources_by_base[base_name] = []
-        resources_by_base[base_name].append(resource)
-
-    for base_name, instances in resources_by_base.items():
-        # Get zones from metadata
-        metadata = tfdata["meta_data"].get(base_name) or tfdata.get(
-            "original_metadata", {}
-        ).get(base_name, {})
-        if not metadata:
-            metadata = tfdata["meta_data"].get(instances[0], {})
-
-        zones_attr_raw = metadata.get("zones", []) if metadata else []
-
-        # zones might be a string representation of a list, convert it
-        if isinstance(zones_attr_raw, str):
-            try:
-                zones_attr = literal_eval(zones_attr_raw)
-            except:
-                zones_attr = []
-        else:
-            zones_attr = zones_attr_raw
-
-        # Get subnet reference from all_resource (original Terraform config)
-        subnet_ref = None
-        res_type_parts = base_name.split(".")
-        res_type = res_type_parts[0]
-        res_name = res_type_parts[1] if len(res_type_parts) > 1 else None
-
-        if res_name:
-            for file_path, resources in tfdata.get("all_resource", {}).items():
-                if not isinstance(resources, list):
-                    continue
-                for res_block in resources:
-                    if res_type in res_block and res_name in res_block.get(
-                        res_type, {}
-                    ):
-                        res_data = res_block[res_type][res_name]
-
-                        # Try different subnet reference patterns based on resource type
-                        subnet_id_raw = None
-
-                        # AKS node pools use vnet_subnet_id directly
-                        if "kubernetes_cluster_node_pool" in res_type:
-                            subnet_id_raw = res_data.get("vnet_subnet_id", "")
-
-                        # VMSS uses network_interface.ip_configuration.subnet_id
-                        if not subnet_id_raw:
-                            ni = res_data.get("network_interface", [{}])
-                            if ni and isinstance(ni, list) and len(ni) > 0:
-                                ipc = ni[0].get("ip_configuration", [{}])
-                                if ipc and isinstance(ipc, list) and len(ipc) > 0:
-                                    subnet_id_raw = ipc[0].get("subnet_id", "")
-
-                        # Extract subnet name from ${azurerm_subnet.main.id}
-                        if subnet_id_raw:
-                            match = re.search(
-                                r"\$?\{?([^.]+\.[^.}]+)", str(subnet_id_raw)
-                            )
-                            if match:
-                                subnet_ref = match.group(1)
-                        break
-                if subnet_ref:
-                    break
-
-        if zones_attr and isinstance(zones_attr, list):
-
-            # Only create zone containers if zones attribute exists and has values
-            if zones_attr and isinstance(zones_attr, list) and subnet_ref:
-                # Use the subnet reference from all_resource
-                parent_subnet = subnet_ref if subnet_ref in subnets else None
-
-                # Fallback: check which subnet contains any instance
-                if not parent_subnet:
-                    for subnet in subnets:
-                        for instance in instances:
-                            if instance in tfdata["graphdict"].get(subnet, []):
-                                parent_subnet = subnet
-                                break
-                        if parent_subnet:
-                            break
-
-                if parent_subnet:
-                    # Create zone container for each instance
-                    for i, res_instance in enumerate(sorted(instances), start=1):
-                        if i <= len(zones_attr):
-                            zone_id = zones_attr[i - 1]
-                            # Create zone node name
-                            zone_node = f"tv_azurerm_zone.zone_{zone_id}"
-
-                            # Create zone node in graphdict if it doesn't exist
-                            if zone_node not in tfdata["graphdict"]:
-                                tfdata["graphdict"][zone_node] = []
-                                tfdata["meta_data"][zone_node] = {
-                                    "zone_id": zone_id,
-                                    "name": f"Availability Zone {zone_id}",
-                                }
-
-                            # Place instance inside zone
-                            if res_instance not in tfdata["graphdict"][zone_node]:
-                                tfdata["graphdict"][zone_node].append(res_instance)
-
-                            # Remove instance from subnet direct children
-                            if res_instance in tfdata["graphdict"].get(
-                                parent_subnet, []
-                            ):
-                                helpers.safe_remove_connection(
-                                    tfdata, parent_subnet, res_instance
-                                )
-
-                            # Add zone to subnet if not already there
-                            if zone_node not in tfdata["graphdict"].get(
-                                parent_subnet, []
-                            ):
-                                tfdata["graphdict"][parent_subnet].append(zone_node)
-
-                    # Remove the base node after creating numbered instances in zones
-                    if base_name in tfdata["graphdict"]:
-                        # Check if any resources connect TO the base node
-                        base_connections = list(tfdata["graphdict"][base_name])
-
-                        # Delete the base node from graphdict/meta_data and all connection lists
-                        helpers.delete_node(tfdata, base_name)
-
-                        # If the base node had connections, expand them to numbered instances
-                        # For example, if base VMSS → Load Balancer, then vmss~1 → LB, vmss~2 → LB, vmss~3 → LB
-                        if base_connections:
-                            for instance in instances:
-                                if instance not in tfdata["graphdict"]:
-                                    tfdata["graphdict"][instance] = []
-                                # Add base node's connections to each numbered instance
-                                for conn in base_connections:
-                                    if conn not in tfdata["graphdict"][instance]:
-                                        tfdata["graphdict"][instance].append(conn)
-
-    return tfdata
+    number = instance_name.rpartition("~")[2]
+    if "~" not in instance_name or not number.isdigit():
+        return None
+    zone = instance_metadata.get("zone")
+    zones = instance_metadata.get("zones")
+    if isinstance(zones, str):
+        try:
+            zones = literal_eval(zones)
+        except (ValueError, SyntaxError):
+            zones = None
+    if isinstance(zones, list) and 0 < int(number) <= len(zones):
+        zone = zones[int(number) - 1]
+    # Azure zones are numbers; anything else is an unresolved expression
+    zone = str(zone).strip("\"'")
+    return f"tv_azurerm_zone.zone_{zone}" if zone.isdigit() else None
 
 
 def _search_text(node: str, key: str, tfdata: Dict[str, Any]) -> str:
@@ -771,12 +432,12 @@ def azure_handle_permission_links(tfdata: Dict[str, Any]) -> Dict[str, Any]:
             sources = [
                 n
                 for n in _referenced_nodes(grant, link["from_attribute"], tfdata)
-                if _type_of(n) not in GROUP_NODES
+                if not helpers.is_group(n)
             ]
             targets = [
                 n
                 for n in _referenced_nodes(grant, link["to_attribute"], tfdata)
-                if _type_of(n) not in GROUP_NODES
+                if not helpers.is_group(n)
             ]
             for source in sources:
                 meta = tfdata["meta_data"].setdefault(source, {})

@@ -787,3 +787,48 @@ AWS_GROUP_LINKS = [
 # and a user coming in are the same line - and a site-to-site VPN tunnel is
 # bidirectional by definition.
 AWS_BIDIRECTIONAL_NODES = ["tv_aws_internet", "tv_aws_onprem"]
+
+
+# What a type is, for the shared graph code (graphmaker._types_on_any_cloud)
+
+# Data sources that only look a value up and are never drawn
+AWS_LOOKUP_DATA_SOURCE_TYPES = [
+    "aws_availability_zones",
+    "aws_region",
+    "aws_caller_identity",
+    "aws_partition",
+    "aws_ami",
+    "aws_arn",
+    "aws_ip_ranges",
+    "aws_prefix_list",
+    "aws_canonical_user_id",
+    "aws_billing_service_account",
+    "aws_elb_service_account",
+    "aws_iam_policy_document",
+    "aws_iam_policy",
+    "aws_kms_key",
+    "aws_kms_alias",
+    "aws_ssm_parameter",
+    "aws_secretsmanager_secret",
+    "aws_secretsmanager_secret_version",
+]
+
+# Data sources whose id is only a scope or container, so a reference to one is
+# not drawn as an arrow
+AWS_UNLINKED_DATA_SOURCE_TYPES = ["aws_vpc"]
+
+# Networks and subnets that data sources may bring in from another stack
+AWS_NETWORK_TYPES = ["aws_vpc."]
+AWS_SUBNET_TYPES = ["aws_subnet."]
+
+# Firewalls drawn as a box around what they protect, never as the start of an
+# arrow; FIREWALL_GROUP_TYPES includes their rules
+AWS_FIREWALL_BOX_TYPES = ["aws_security_group."]
+AWS_FIREWALL_GROUP_TYPES = ["aws_security_group"]
+
+# Drawn once however many subnets use it
+AWS_NEVER_NUMBERED_TYPES = ["aws_route_table."]
+
+# Boxes a numbered resource may link to from any subnet
+AWS_ZONE_AND_GROUP_TYPES = ["aws_group.", "aws_az."]
+AWS_SHARED_GROUP_NAMES = ["aws_group.shared"]

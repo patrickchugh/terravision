@@ -14,6 +14,8 @@ RESOURCE_HANDLER_CONFIGS = {
                     "resource_pattern": "aws_eks_node_group",
                     "subnet_key": "subnet_ids",
                     "skip_if_numbered": True,
+                    # Workers run in the private subnets unless told otherwise
+                    "default_parent_name": "private",
                 },
             },
         ],
@@ -27,6 +29,8 @@ RESOURCE_HANDLER_CONFIGS = {
                     "resource_pattern": "aws_eks_fargate_profile",
                     "subnet_key": "subnet_ids",
                     "skip_if_numbered": True,
+                    # Workers run in the private subnets unless told otherwise
+                    "default_parent_name": "private",
                 },
             },
         ],

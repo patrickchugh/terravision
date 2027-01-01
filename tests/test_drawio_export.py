@@ -388,11 +388,11 @@ def test_nothing_overlaps_and_every_resource_is_in_its_box(tmp_path, source):
 
 def test_box_titles_show_text_not_markup(tmp_path):
     """Box titles are sized with <FONT POINT-SIZE=...>, which was escaped and
-    shown as raw markup ("<FONT POINT-SIZE="20">Zone1</FONT>")."""
+    shown as raw markup ("<FONT POINT-SIZE="20">Zone 1</FONT>")."""
     cells = export_source(tmp_path, "azure-appgw-lb-tfdata.json")
     values = [c.get("value") or "" for c in cells.values()]
     assert not [v for v in values if "POINT-SIZE" in v]
-    assert "Zone1" in {text_of(c) for c in cells.values()}
+    assert "Zone 1" in {text_of(c) for c in cells.values()}
 
 
 def test_gcp_wordmark_and_vpc_title_show_on_the_blue(tmp_path):

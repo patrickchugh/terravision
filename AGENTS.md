@@ -179,12 +179,14 @@ Phase 3: Graph Enrichment (_enrich_graph_data)
 17. reverse_relations() → Fix arrow directions
 18. find_bidirectional_links() → Detect two-way connections
 19. match_resources() → Match resources across providers/sources
-20. group_repeated_types() → Box any type with 10+ icons outside a network box (QR-007)
-21. place_annotation_groups() → Fill logical groups declared in terravision.yml (user groups beat automatic ones)
+20. handle_numbered_resources() → Run the configs' `numbered_transformations` (Azure zone boxes)
+21. drop_links_to_unnumbered_names() → Remove links to a name that became `~1`, `~2`
+22. group_repeated_types() → Box any type with 10+ icons outside a network box (QR-007)
+23. place_annotation_groups() → Fill logical groups declared in terravision.yml (user groups beat automatic ones)
 
 Phase 4: Output (draw command only)
-22. (Optional) generate_ai_annotations() → Write terravision.ai.yml with AI-suggested labels, titles, flows (--ai-annotate flag)
-23. render_diagram()  → Generate Graphviz output
+24. (Optional) generate_ai_annotations() → Write terravision.ai.yml with AI-suggested labels, titles, flows (--ai-annotate flag)
+25. render_diagram()  → Generate Graphviz output
 ```
 
 ### Key Modules
@@ -205,7 +207,7 @@ Phase 4: Output (draw command only)
 
 **annotations.py**: Processes custom YAML annotations (`terravision.yml`) to add/remove/update nodes and connections.
 
-**helpers.py**: Utility functions for node manipulation, JSON extraction, resource matching.
+**helpers.py**: Utility functions for node manipulation, JSON extraction, resource matching. To ask what a node is inside or connects to, use `is_group()`, `containers_of()`, `parent_of()`, `children_of()` and `connections_of()`; `list_of_parents()` also matches names that only start the same.
 
 **mcp_service.py / mcp_server.py**: MCP server exposing TerraVision to AI agents (`terravision mcp`). `mcp_server.py` registers one tool per command — `generate_architecture_graph`, `generate_diagram`, `generate_interactive_html` — as thin wrappers over `mcp_service.py`, which reuses `compile_tfdata()`, `drawing.render_diagram()` and `html_renderer.render_html()` so tool output stays identical to the equivalent command.
 
@@ -404,28 +406,11 @@ Resources with `count > 1` or `for_each` are expanded into numbered instances wi
 - Connections are matched by suffix: `web~1 → db~1`, `web~2 → db~2`
 - Security groups are extended to match numbered resources they protect
 
-**CRITICAL: count.index Resolution**
+**CRITICAL: per-instance values come from the plan**
 
-When `create_multiple_resources()` creates numbered instances, it deep-copies metadata from the base resource. Terraform expressions like `zone = "${tostring(count.index + 1)}"` are copied literally to ALL numbered instances - they are NOT automatically resolved per instance.
+`create_multiple_resources()` deep-copies the base resource's metadata, so an expression such as `zone = "${tostring(count.index + 1)}"` is the same text on every numbered copy in `meta_data`. Never evaluate it: it comes from untrusted source, and the plan already holds each instance's answer in `original_metadata`. Config reads it with `plan_metadata_keys` on `insert_intermediate_node` (see the Azure zone boxes, `numbered_transformations` on `azurerm_` in `resource_handler_configs_azure.py`); a handler reads `original_metadata` under the numbered name, and under the name without `~N` for copies TerraVision numbered itself.
 
-**Handling count.index in Handlers**:
-- Extract instance number from resource name: `vm~2` → instance_num = 2
-- Calculate count.index: `count_index = instance_num - 1` (count.index is 0-based)
-- Replace and evaluate: `"${tostring(count.index + 1)}"` with count.index=1 → `"${tostring(1 + 1)}"` → `"2"`
-
-**Example** (from Azure VM zone handler):
-```python
-if "count.index" in zone and "~" in vm:
-    instance_num = int(vm.split("~")[1])  # vm~2 → 2
-    count_index = instance_num - 1         # 2 - 1 = 1
-    zone = zone.replace("count.index", str(count_index))
-    # Remove Terraform wrappers and evaluate
-    zone = zone.replace("${", "").replace("}", "")
-    zone = zone.replace("tostring(", "").replace(")", "")
-    zone = str(eval(zone))  # "1 + 1" → "2"
-```
-
-**Why This Matters**: Any handler that uses per-instance metadata (zones, availability sets, instance types) must resolve count.index expressions. The base resource metadata contains the TEMPLATE, numbered resources need the RESOLVED values.
+`numbered_transformations` in a handler config are the same transformers as `transformations`, run after numbering and matching, for boxes that depend on which copy a resource is.
 
 ### AI Annotation Pipeline
 
@@ -644,7 +629,7 @@ See `specs/EXPECTED_JSON_MODIFICATION_POLICY.md` for complete policy.
 - Requires external dependencies: Graphviz (`dot`), Git, Terraform
 - **Optional**: Terragrunt v0.50+ (only needed when `--source` points to a Terragrunt project; auto-detected via `terragrunt.hcl` presence)
 - Security groups require special handling due to complex ingress/egress rules
-- Module paths must be resolvable (Git URLs cloned to `~/.terravision/`)
+- Module paths must be resolvable (read in place from Terraform's `.terraform/modules`; only what is missing there is cloned to `~/.terravision/`, where later runs update it if it changed and use it as it is when offline)
 - JSON debug files from different TerraVision versions may not be compatible
 
 ### Resource Graph Depends on Terraform Plan (Critical)

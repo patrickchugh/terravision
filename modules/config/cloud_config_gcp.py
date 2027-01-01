@@ -93,6 +93,13 @@ GCP_GROUP_NODES = [
 # (see AWS_LOGICAL_GROUP_NODES)
 GCP_LOGICAL_GROUP_NODES = ["tv_gcp_logical_group"]
 
+# A type with this many icons outside a network box gets its own box, and this
+# many arrows between two boxes are drawn as one line (constitution QR-007;
+# see AWS_REPEATED_TYPE_BOX_MINIMUM)
+GCP_REPEATED_TYPE_BOX_MINIMUM = 10
+GCP_BOX_LINK_MINIMUM = 3
+GCP_BOX_LINK_SKIP = ["shared_services"]
+
 # Nodes to remove in simplified mode for a high-level services-only view
 GCP_SIMPLIFIED_REMOVE_NODES = [
     # Group/container nodes
@@ -389,3 +396,21 @@ GCP_GROUP_LINKS = [
 # and a user coming in are the same line - and a site-to-site VPN tunnel is
 # bidirectional by definition.
 GCP_BIDIRECTIONAL_NODES = ["tv_gcp_internet"]
+
+
+# What a type is, for the shared graph code (graphmaker._types_on_any_cloud)
+
+# Data sources that only look a value up and are never drawn
+GCP_LOOKUP_DATA_SOURCE_TYPES = [
+    "google_project",
+    "google_client_config",
+    "google_client_openid_userinfo",
+    "google_compute_zones",
+    "google_compute_image",
+    "google_container_engine_versions",
+    "google_iam_policy",
+]
+
+# Data sources whose id is only a scope or container, so a reference to one is
+# not drawn as an arrow
+GCP_UNLINKED_DATA_SOURCE_TYPES = ["google_compute_network", "google_project"]

@@ -156,6 +156,40 @@ RESOURCE_HANDLER_CONFIGS = {
                     "resource_pattern": GCP_LOAD_BALANCER_COMPONENTS,
                     "group_name": "tv_gcp_load_balancer.http_load_balancer",
                     "detach_incoming": True,
+                    # A box per load balancer, however many share a health
+                    # check (issue #346)
+                    "entry_patterns": ["google_compute_global_forwarding_rule"],
+                    "shared_patterns": [
+                        "google_compute_health_check",
+                        "google_compute_http_health_check",
+                    ],
+                },
+            },
+        ],
+    },
+    # Runs last: sweeps up services that belong to no network boundary so they
+    # stop floating loose around the diagram, as on AWS and Azure
+    "google_": {
+        "description": "Pure Config-Driven: Group shared services into a single Shared Services box",
+        "transformations": [
+            {
+                "operation": "group_shared_services",
+                "params": {
+                    "service_patterns": [
+                        "google_kms_key_ring",
+                        "google_kms_crypto_key",
+                        "google_secret_manager_secret",
+                        "google_artifact_registry_repository",
+                        "google_container_registry",
+                        "google_logging_",
+                        "google_monitoring_",
+                    ],
+                    "group_name": "tv_gcp_logical_group.shared_services",
+                    # No AWS IAM node on a Google Cloud diagram
+                    "always_include": "",
+                    "skip_contained": True,
+                    # A box around one icon says nothing
+                    "minimum": 2,
                 },
             },
         ],

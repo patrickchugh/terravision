@@ -88,6 +88,10 @@
     "google_compute_target_http_proxy.web",
     "google_compute_url_map.web"
   ],
+  "tv_gcp_logical_group.shared_services": [
+    "google_logging_project_sink.logging",
+    "google_monitoring_uptime_check_config.http"
+  ],
   "tv_gcp_region.us_central1": [
     "google_compute_instance_template.app",
     "google_compute_instance_template.web",

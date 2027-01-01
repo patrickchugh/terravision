@@ -127,13 +127,15 @@ def test_read_text_and_binary_files(rendered):
 
 
 @pytest.mark.parametrize(
-    "attempt", ["not-a-diagram", "subfolder", "/etc/hostname", "../demo.dot.png"]
+    "attempt",
+    ["notes.txt", "package.json", "index.html", "ci.yml"]
+    + ["subfolder", "/etc/hostname", "../demo.dot.png"],
 )
 def test_only_diagram_files_in_the_output_folder_can_be_read_or_opened(
     rendered, outdir, attempt
 ):
-    if attempt == "not-a-diagram":
-        secret = outdir / "notes.txt"
+    if attempt in ("notes.txt", "package.json", "index.html", "ci.yml"):
+        secret = outdir / attempt
         secret.write_text("not a diagram")
         attempt = str(secret)
     elif attempt == "subfolder":

@@ -199,6 +199,7 @@ def find_tf_files(
     recursive: bool = False,
     version: str = "",
     terraform_modules: Optional[Dict[str, str]] = None,
+    module_key: str = "",
 ) -> List[str]:
     """Discover Terraform files in local directory or Git repository.
 
@@ -213,6 +214,7 @@ def find_tf_files(
         version: Terraform version constraint (e.g., "~> 5.0")
         terraform_modules: Dict mapping module name to local directory from
             terraform's .terraform/modules/modules.json (optional)
+        module_key: The module's full name there, e.g. "network.subnets"
 
     Returns:
         List of absolute paths to discovered Terraform files
@@ -228,7 +230,7 @@ def find_tf_files(
     # Clone Git repository or use local directory
     if not os.path.isdir(source):
         source_location = gitlibs.clone_files(
-            source, temp_dir.name, mod, version, terraform_modules
+            source, temp_dir.name, mod, version, terraform_modules, module_key
         )
     else:
         source_location = source.strip()
@@ -334,6 +336,80 @@ def handle_module(
     return {"tf_file_paths": tf_file_paths, "module_source_dict": module_source_dict}
 
 
+def is_override_file(filename: str) -> bool:
+    """Whether Terraform merges this file over the others in its folder."""
+    name = os.path.basename(filename)
+    return name == "override.tf" or name.endswith("_override.tf")
+
+
+def _labelled_blocks(
+    parsed: Dict[str, Any], section: str
+) -> Dict[Tuple[str, ...], Dict[str, Any]]:
+    """Each block of a section by its labels: type and name, or name alone."""
+    blocks: Dict[Tuple[str, ...], Dict[str, Any]] = {}
+    for element in parsed.get(section) or []:
+        for label, body in element.items():
+            if section in ("resource", "data"):
+                for name, attrs in body.items():
+                    blocks[(label, name)] = attrs
+            else:
+                blocks[(label,)] = body
+    return blocks
+
+
+def apply_overrides(parsed: Dict[str, Any], overrides: List[Dict[str, Any]]) -> None:
+    """Merge a folder's override files into one parsed file, as Terraform does.
+
+    An argument in an override block replaces the same argument, or all
+    nested blocks of the same type, in the block with the same labels (issue
+    #311). Overrides apply in order, so the last one wins.
+    """
+    for override in overrides:
+        for section in ("module", "resource", "data", "variable", "output", "provider"):
+            originals = _labelled_blocks(parsed, section)
+            for labels, attrs in _labelled_blocks(override, section).items():
+                if labels in originals and isinstance(attrs, dict):
+                    originals[labels].update(attrs)
+        # locals have no labels: each name overrides the one of that name
+        values = {
+            k: v for block in override.get("locals") or [] for k, v in block.items()
+        }
+        for block in parsed.get("locals") or []:
+            block.update({k: v for k, v in values.items() if k in block})
+
+
+def _load_tf_file(filename: str, raw_content: str) -> Optional[Dict[str, Any]]:
+    """Parse one file's HCL, or warn and return None."""
+    try:
+        return helpers.load_hcl(io.StringIO(raw_content))
+    except Exception:
+        # Retry with preprocessed content to fix known parser limitations
+        try:
+            return helpers.load_hcl(io.StringIO(_preprocess_hcl(raw_content)))
+        except Exception as error:
+            click.echo(
+                click.style(
+                    f"    WARNING: HCL parsing error in {filename} ({error}); "
+                    "resources declared in this file will be skipped",
+                    fg="yellow",
+                )
+            )
+            return None
+
+
+def _folder_overrides(folder: str) -> List[Dict[str, Any]]:
+    """The folder's parsed override files, in the order Terraform reads them."""
+    found = []
+    for name in sorted(os.listdir(folder or ".")):
+        if is_override_file(name):
+            path = os.path.join(folder, name)
+            with open(path, "r", encoding="utf8") as f:
+                parsed = _load_tf_file(path, f.read())
+            if parsed:
+                found.append(parsed)
+    return found
+
+
 def iterative_parse(
     tf_file_paths: List[str],
     hcl_dict: Dict[str, Any],
@@ -375,6 +451,11 @@ def iterative_parse(
             f"{len(terraform_modules)} module(s)"
         )
 
+    overrides: Dict[str, List[Dict[str, Any]]] = {}
+    # Full name of the module each file belongs to, as modules.json has it
+    # ("network.subnets"); files of the root module are not listed
+    module_keys: Dict[str, str] = {}
+
     # Parse each Terraform file
     for filename in tf_file_paths:
         filepath = Path(filename)
@@ -401,23 +482,18 @@ def iterative_parse(
         if unattached:
             tf_unattached_comments.extend(unattached)
 
-        # Attempt to parse HCL2 content
-        try:
-            hcl_dict[filename] = helpers.load_hcl(io.StringIO(raw_content))
-        except Exception:
-            # Retry with preprocessed content to fix known parser limitations
-            try:
-                preprocessed = _preprocess_hcl(raw_content)
-                hcl_dict[filename] = helpers.load_hcl(io.StringIO(preprocessed))
-            except Exception as error:
-                click.echo(
-                    click.style(
-                        f"    WARNING: HCL parsing error in {filename} ({error}); "
-                        "resources declared in this file will be skipped",
-                        fg="yellow",
-                    )
-                )
-                continue
+        # Override files are not sources of their own: Terraform merges them
+        # over the blocks they name in the folder's other files
+        if is_override_file(filename):
+            continue
+        parsed = _load_tf_file(filename, raw_content)
+        if parsed is None:
+            continue
+        folder = os.path.dirname(filename)
+        if folder not in overrides:
+            overrides[folder] = _folder_overrides(folder)
+        apply_overrides(parsed, overrides[folder])
+        hcl_dict[filename] = parsed
 
         # Extract specified sections from parsed HCL
         for section in extract_sections:
@@ -443,14 +519,22 @@ def iterative_parse(
 
                         # Handle relative module paths
                         if sourcemod.startswith("."):
-                            curdir = os.getcwd()
-                            os.chdir(os.path.dirname(filename))
-                            modpath = os.path.abspath(sourcemod)
-                            os.chdir(curdir)
+                            # As written first, like Terraform, so a sibling
+                            # stays under its package's link (issue #383)
+                            modpath = os.path.abspath(os.path.join(folder, sourcemod))
+                            if not os.path.isdir(modpath):
+                                modpath = os.path.realpath(
+                                    os.path.join(folder, sourcemod)
+                                )
 
                         # Fallback to source if module directory doesn't exist
                         if not os.path.isdir(modpath):
                             modpath = mod_dict[module_name]["source"]
+
+                        parent_key = module_keys.get(filename, "")
+                        module_key = (
+                            f"{parent_key}.{module_name}" if parent_key else module_name
+                        )
 
                         # Recursively find files in module directory
                         source_files_list = find_tf_files(
@@ -459,7 +543,10 @@ def iterative_parse(
                             module_name,
                             version=version_constraint,
                             terraform_modules=terraform_modules,
+                            module_key=module_key,
                         )
+                        for path in source_files_list:
+                            module_keys.setdefault(path, module_key)
                         existing_files = list(tf_file_paths)
                         tf_file_paths.extend(
                             x for x in source_files_list if x not in existing_files

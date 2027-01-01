@@ -65,6 +65,7 @@ def test_validate_outfile_accepts_plain_names(name):
         ("architecture.png", "architecture"),
         ("orders.tvg.json", "orders"),
         ("orders.drawio", "orders"),
+        ("D:architecture", "architecture"),
     ],
 )
 def test_validate_outfile_keeps_only_the_name(name, expected):
@@ -690,3 +691,36 @@ def test_interactive_page_offers_the_options_not_yet_used():
     only_security = _interactive_next_step(True, False)
     assert "statefile" not in only_security and "security" in only_security
     assert _interactive_next_step(True, True) is None
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="links need admin rights")
+@pytest.mark.parametrize(
+    "name",
+    ["d.tvg.json", "d.annotations.yml", "d.dot", "d.dot.png", "d.dot.svg", "d.drawio"],
+)
+def test_a_link_in_the_output_folder_is_never_written_through(tmp_path, name):
+    import modules.mcp_service as mcp_service
+
+    outdir, outside = tmp_path / "out", tmp_path / "outside"
+    outdir.mkdir()
+    outside.write_text("keep me")
+    (outdir / name).symlink_to(outside)
+    mcp_service.set_output_dir(str(outdir))
+    with pytest.raises(McpServiceError, match="is a link"):
+        run_render_graph({"aws_s3_bucket.a": []}, outfile="d")
+    assert outside.read_text() == "keep me"
+    assert [p.name for p in outdir.iterdir()] == [name]
+    with pytest.raises(McpServiceError):
+        mcp_service._rendered_file(str(outside))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="links need admin rights")
+def test_link_check_covers_provider_names_but_not_other_diagrams(tmp_path):
+    from modules.mcp_service import _refuse_links
+
+    (tmp_path / "other.dot.png").symlink_to(tmp_path / "x")
+    (tmp_path / "d2.dot.png").symlink_to(tmp_path / "x")
+    _refuse_links(tmp_path, "d")
+    (tmp_path / "d-aws.html").symlink_to(tmp_path / "x")
+    with pytest.raises(McpServiceError, match="d-aws.html is a link"):
+        _refuse_links(tmp_path, "d")
