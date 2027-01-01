@@ -134,6 +134,12 @@ cat ~/.terraformrc
 
 ### Runtime Issues
 
+#### A module source in an override file is not used
+
+**Problem**: A `source` (or any other value) you set in an override file is ignored.
+
+**Solution**: TerraVision merges the files Terraform itself treats as overrides, `override.tf` and names ending in `_override.tf`, also with `--planfile`. A name such as `module-override.tf`, with a hyphen, is an ordinary file to Terraform and to TerraVision: rename it to `module_override.tf`.
+
 #### "no security scanner found on PATH"
 
 **Problem**: `visualise --security` (or the MCP tool's `security`) stops with this error.

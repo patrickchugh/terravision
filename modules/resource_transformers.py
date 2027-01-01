@@ -336,11 +336,10 @@ def move_into_group(
     if not resources:
         return tfdata
     members = set(resources)
-    containers = _group_node_types(tfdata)
     for parent, children in tfdata["graphdict"].items():
         if parent == group_name:
             continue
-        is_container = helpers.get_no_module_name(parent).split(".")[0] in containers
+        is_container = helpers.is_group(parent)
         detach = (
             detach_incoming
             and parent not in members
@@ -602,12 +601,10 @@ def group_shared_services(
     # group from terravision.yml) stays there: user groups take precedence
     grouped = _in_other_groups_of_type(tfdata, group_name)
     if skip_contained:
-        box_types = set(_group_node_types(tfdata))
         grouped |= {
             child
             for parent, children in tfdata["graphdict"].items()
-            if parent != group_name
-            and helpers.get_no_module_name(parent).split(".")[0] in box_types
+            if parent != group_name and helpers.is_group(parent)
             for child in children
         }
     matches = [
@@ -649,7 +646,7 @@ def group_shared_services(
     return tfdata
 
 
-def _in_any_box(tfdata: Dict[str, Any], box_types: set, skip: str = "") -> set:
+def _in_any_box(tfdata: Dict[str, Any], skip: str = "") -> set:
     """Resources drawn inside a box, or that will be.
 
     Handlers run before reverse_relations, so a resource in a subnet may
@@ -659,9 +656,7 @@ def _in_any_box(tfdata: Dict[str, Any], box_types: set, skip: str = "") -> set:
     """
 
     def is_box(node: str) -> bool:
-        return (
-            node != skip and helpers.get_no_module_name(node).split(".")[0] in box_types
-        )
+        return node != skip and helpers.is_group(node)
 
     inside = set()
     for node, links in tfdata["graphdict"].items():
@@ -683,7 +678,7 @@ def _types_with_many(
     """
     box_types = set(_group_node_types(tfdata)) | {group_prefix}
     hidden = set(tfdata.get("hidden") or [])
-    contained = _in_any_box(tfdata, box_types)
+    contained = _in_any_box(tfdata)
     counts: Dict[str, int] = {}
     for node in tfdata["graphdict"]:
         node_type = helpers.get_no_module_name(node).split(".")[0]
@@ -732,14 +727,13 @@ def auto_group_by_type(
             for t in _types_with_many(tfdata, group_prefix, any_type_minimum)
             if t not in resource_types
         ]
-    box_types = set(_group_node_types(tfdata)) | {group_prefix}
     for resource_type, minimum in rules:
         group_name = f"{group_prefix}.{resource_type}"
         # Resources already in a box stay there: a subnet or VPC says where
         # they run, and a logical group from terravision.yml is the user's
         # choice. Moving them, or moving the whole box into the network one
         # member sits in, drew every member inside that network.
-        contained = _in_any_box(tfdata, box_types, skip=group_name)
+        contained = _in_any_box(tfdata, skip=group_name)
         resources = [
             r
             for r in helpers.list_of_dictkeys_containing(

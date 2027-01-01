@@ -5,6 +5,7 @@ processing, variable replacement, graph operations, and Terraform-specific
 data extraction and transformation.
 """
 
+import functools
 import html
 import ipaddress
 import json
@@ -547,6 +548,62 @@ def without_own_index(node: str) -> str:
     parts = _address_parts(node.split("~")[0])
     parts[-1] = parts[-1].split("[", 1)[0]
     return ".".join(parts)
+
+
+@functools.lru_cache(maxsize=None)
+def _group_types() -> frozenset:
+    """Every provider's container types, drawn as boxes."""
+    found: set = set()
+    for provider in ("aws", "azure", "gcp"):
+        config = config_loader.load_config(provider)
+        for name in ("GROUP_NODES", "LOGICAL_GROUP_NODES"):
+            found |= set(getattr(config, f"{provider.upper()}_{name}", []))
+    return frozenset(found)
+
+
+# What a node is inside, and what it connects to (issue #247). graphdict keeps
+# both in the same lists: a link from a group to a node is containment, and
+# any other is a connection. These match whole names, unlike list_of_parents,
+# which also matches names that start the same.
+
+
+def is_group(node: str) -> bool:
+    """Whether a node is a container, drawn as a box: a VPC, subnet, zone..."""
+    return get_no_module_name(node).split(".")[0] in _group_types()
+
+
+def containers_of(graph: Dict[str, List[str]], node: str) -> List[str]:
+    """Every group that directly holds ``node``.
+
+    Before resources are numbered, one can be in several subnets at once.
+    """
+    return [g for g, held in graph.items() if node in held and is_group(g)]
+
+
+def parent_of(graph: Dict[str, List[str]], node: str) -> Optional[str]:
+    """The one group that holds ``node``, or None at the top level.
+
+    For use after create_multiple_resources(), when a node is in one box only.
+
+    Raises:
+        ValueError: If more than one group holds it.
+    """
+    found = containers_of(graph, node)
+    if len(found) > 1:
+        raise ValueError(f"{node} is in more than one group: {', '.join(found)}")
+    return found[0] if found else None
+
+
+def children_of(graph: Dict[str, List[str]], group: str) -> List[str]:
+    """What a group directly holds; nothing for a node that is not a group."""
+    return list(graph.get(group, [])) if is_group(group) else []
+
+
+def connections_of(graph: Dict[str, List[str]], node: str) -> List[str]:
+    """What a node has arrows to: not what it contains, and not groups."""
+    if is_group(node):
+        return []
+    return [target for target in graph.get(node, []) if not is_group(target)]
 
 
 def nodes_named_by(nodes: List[str], references: List[Any]) -> List[str]:

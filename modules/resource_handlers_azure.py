@@ -432,12 +432,12 @@ def azure_handle_permission_links(tfdata: Dict[str, Any]) -> Dict[str, Any]:
             sources = [
                 n
                 for n in _referenced_nodes(grant, link["from_attribute"], tfdata)
-                if _type_of(n) not in GROUP_NODES
+                if not helpers.is_group(n)
             ]
             targets = [
                 n
                 for n in _referenced_nodes(grant, link["to_attribute"], tfdata)
-                if _type_of(n) not in GROUP_NODES
+                if not helpers.is_group(n)
             ]
             for source in sources:
                 meta = tfdata["meta_data"].setdefault(source, {})

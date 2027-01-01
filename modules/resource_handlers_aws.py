@@ -397,8 +397,7 @@ def handle_sg_relationships(tfdata: Dict[str, Any]) -> Dict[str, Any]:
                         and not helpers.get_no_module_name(node).startswith(
                             "aws_security_group"
                         )
-                        and helpers.get_no_module_name(node).split(".")[0]
-                        in GROUP_NODES
+                        and helpers.is_group(node)
                         and not helpers.get_no_module_name(node).startswith("aws_vpc")
                         and replaced_group not in tfdata["graphdict"][node]
                     ):

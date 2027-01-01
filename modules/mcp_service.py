@@ -1335,6 +1335,26 @@ def _systemd_session_env(env: Dict[str, str]) -> Dict[str, str]:
     return found
 
 
+def _wayland_display(runtime: Path) -> Optional[str]:
+    """The first Wayland display socket in the user's runtime directory."""
+    found = sorted(
+        p.name for p in runtime.glob("wayland-*") if not p.name.endswith(".lock")
+    )
+    return found[0] if found else None
+
+
+def _x11_display() -> Optional[str]:
+    """The first X11 display with a socket this user may use."""
+    if not _X11_SOCKET_DIR.is_dir():
+        return None
+    found = sorted(
+        p.name[1:]
+        for p in _X11_SOCKET_DIR.glob("X*")
+        if p.name[1:].isdigit() and _owned_by_user_or_root(p)
+    )
+    return f":{found[0]}" if found else None
+
+
 def _linux_desktop_env() -> Optional[Dict[str, str]]:
     """Return an environment that can reach the user's desktop, or None.
 
@@ -1361,22 +1381,13 @@ def _linux_desktop_env() -> Optional[Dict[str, str]]:
         bus = runtime / "bus"
         if bus.exists():
             env.setdefault("DBUS_SESSION_BUS_ADDRESS", f"unix:path={bus}")
-        if not env.get("WAYLAND_DISPLAY"):
-            wayland = sorted(
-                p.name
-                for p in runtime.glob("wayland-*")
-                if not p.name.endswith(".lock")
-            )
-            if wayland:
-                env["WAYLAND_DISPLAY"] = wayland[0]
-    if not env.get("DISPLAY") and _X11_SOCKET_DIR.is_dir():
-        displays = sorted(
-            p.name[1:]
-            for p in _X11_SOCKET_DIR.glob("X*")
-            if p.name[1:].isdigit() and _owned_by_user_or_root(p)
-        )
-        if displays:
-            env["DISPLAY"] = f":{displays[0]}"
+        wayland = _wayland_display(runtime)
+        if wayland and not env.get("WAYLAND_DISPLAY"):
+            env["WAYLAND_DISPLAY"] = wayland
+    if not env.get("DISPLAY"):
+        display = _x11_display()
+        if display:
+            env["DISPLAY"] = display
     return env if env.get("DISPLAY") or env.get("WAYLAND_DISPLAY") else None
 
 

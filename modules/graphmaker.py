@@ -1071,7 +1071,6 @@ def scan_module_relationships(
     config = _get_provider_config(tfdata)
     constants = _load_config_constants(tfdata)
     provider_prefixes = config.PROVIDER_PREFIX  # e.g., ["aws_", "google_", "azurerm_"]
-    GROUP_NODES = constants["GROUP_NODES"]
 
     # Build regex pattern for any provider resource (e.g., aws_|google_|azurerm_)
     provider_pattern = "|".join([p.replace("_", r"\_") for p in provider_prefixes])
@@ -1113,13 +1112,8 @@ def scan_module_relationships(
                     # Create connections, excluding GROUP nodes
                     for origin in module_resources:
                         for dest in target_resources:
-                            origin_type = helpers.get_no_module_name(origin).split(".")[
-                                0
-                            ]
-                            dest_type = helpers.get_no_module_name(dest).split(".")[0]
-                            if (
-                                origin_type not in GROUP_NODES
-                                and dest_type not in GROUP_NODES
+                            if not helpers.is_group(origin) and not helpers.is_group(
+                                dest
                             ):
                                 if (
                                     origin in graphdict
@@ -1144,13 +1138,8 @@ def scan_module_relationships(
                     # Create connections, excluding GROUP nodes
                     for origin in module_resources:
                         for dest in target_resources:
-                            origin_type = helpers.get_no_module_name(origin).split(".")[
-                                0
-                            ]
-                            dest_type = helpers.get_no_module_name(dest).split(".")[0]
-                            if (
-                                origin_type not in GROUP_NODES
-                                and dest_type not in GROUP_NODES
+                            if not helpers.is_group(origin) and not helpers.is_group(
+                                dest
                             ):
                                 if (
                                     origin in graphdict
@@ -2314,174 +2303,118 @@ def add_number_suffix(
     return new_list
 
 
+def _unnumbered_subnets(nodes: List[str]) -> List[str]:
+    """The subnets among ``nodes`` not numbered themselves, in order."""
+    return sorted(
+        n for n in nodes if "_subnet" in n and "association" not in n and "~" not in n
+    )
+
+
+def _add_links(graph: Dict[str, List[str]], node: str, targets: List[str]) -> None:
+    """Link ``node`` to each target it does not have yet."""
+    graph[node].extend(t for t in targets if t not in graph[node])
+
+
+def _give_sg_to_later_copies(graph: Dict[str, List[str]], node: str, sg: str) -> None:
+    """Link ``node~2``, ``node~3``... to ``sg~2``, ``sg~3``... while both exist."""
+    base, number = node.split("~")[0], 2
+    while f"{base}~{number}" in graph and f"{sg}~{number}" in graph:
+        _add_links(graph, f"{base}~{number}", [f"{sg}~{number}"])
+        number += 1
+
+
+def _number_sg_by_members(tfdata: Dict[str, Any], sg: str) -> None:
+    """Replace a security group by a copy per numbered resource inside it."""
+    graph = tfdata["graphdict"]
+    for member in [m for m in graph[sg] if "~" in m]:
+        graph[f"{sg}~{member.split('~')[1]}"] = [member]
+        helpers.safe_remove_connection(tfdata, sg, member)
+    parents = helpers.list_of_parents(graph, sg)
+    variants = sorted(k for k in graph if k.startswith(sg + "~"))
+    subnets = _unnumbered_subnets(parents)
+    for node in parents:
+        linked = helpers.safe_remove_connection(tfdata, node, sg)
+        if "~" in node:
+            if linked:
+                graph[node].append(f"{sg}~{node.split('~')[1]}")
+            if "~1" in node:
+                _give_sg_to_later_copies(graph, node, sg)
+        elif linked and node in subnets:
+            # The copy at the subnet's position. Only one that exists: each
+            # holds a specific numbered resource (fargate.ecs~1)
+            position = subnets.index(node)
+            wanted = f"{sg}~{position + 1}"
+            if wanted not in graph:
+                wanted = next(iter(variants[position : position + 1]), "")
+            _add_links(graph, node, [wanted] if wanted else [])
+        elif linked:
+            _add_links(graph, node, variants)
+    helpers.delete_node(tfdata, sg, remove_from_connections=False)
+
+
+def _number_sg_by_subnets(tfdata: Dict[str, Any], sg: str) -> None:
+    """Give each subnet that shares a security group its own copy of it.
+
+    Graphviz cannot draw one box inside several others.
+    """
+    graph = tfdata["graphdict"]
+    parents = helpers.list_of_parents(graph, sg)
+    subnets = _unnumbered_subnets(parents)
+    if len(subnets) < 2:
+        return
+    # A child named before it was numbered stands for its copies, one a subnet
+    children, copies = [], []
+    for child in graph[sg]:
+        numbered = sorted(k for k in graph if k != child and k.startswith(child))
+        if child not in graph and numbered:
+            copies.append(numbered)
+        else:
+            children.append(child)
+    for position, subnet in enumerate(subnets):
+        copy_name = f"{sg}~{position + 1}"
+        graph[copy_name] = children + [c[min(position, len(c) - 1)] for c in copies]
+        helpers.safe_remove_connection(tfdata, subnet, sg)
+        _add_links(graph, subnet, [copy_name])
+    variants = sorted(k for k in graph if k.startswith(sg + "~"))
+    for parent in parents:
+        if parent not in subnets and helpers.safe_remove_connection(tfdata, parent, sg):
+            _add_links(graph, parent, variants)
+    helpers.delete_node(tfdata, sg, remove_from_connections=False)
+
+
+def _drop_redundant_sgs(tfdata: Dict[str, Any]) -> None:
+    """Remove a security group whose members are all in a larger one."""
+    graph = tfdata["graphdict"]
+    groups = [
+        s for s in graph if _is_type(s, "FIREWALL_GROUP_TYPES") and "rule" not in s
+    ]
+    for sg in groups:
+        members = set(graph[sg])
+        if members and any(
+            other in graph and members < set(graph[other]) for other in groups
+        ):
+            helpers.delete_node(tfdata, sg)
+
+
 def extend_sg_groups(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Extend security groups to match numbered resource instances.
-
-    Creates numbered security group instances to match numbered resources
-    they're associated with.
 
     Args:
         tfdata: Terraform data dictionary
 
     Returns:
-        Updated tfdata with extended security groups
+        Updated tfdata with a copy of each security group per numbered
+        resource it holds, or per subnet that shares it
     """
-    list_of_sgs = [
-        s for s in tfdata["graphdict"] if _is_type(s, "FIREWALL_GROUP_TYPES")
-    ]
-    for sg in list_of_sgs:
-        expanded = False
-        for connection in list(tfdata["graphdict"][sg]):
-            if "~" in connection and "~" not in sg:
-                expanded = True
-                suffixed_sg = sg + "~" + connection.split("~")[1]
-                tfdata["graphdict"][suffixed_sg] = list([connection])
-                helpers.safe_remove_connection(tfdata, sg, connection)
-        if expanded:
-            also_connected = helpers.list_of_parents(tfdata["graphdict"], sg)
-            # Collect all numbered SG variants and referring subnets before modifying
-            sg_variants = sorted(
-                [k for k in tfdata["graphdict"] if k.startswith(sg + "~")]
-            )
-            referring_subnets = sorted(
-                [
-                    p
-                    for p in also_connected
-                    if "_subnet" in p and "association" not in p and "~" not in p
-                ]
-            )
-            for node in also_connected:
-                if "~" in node:
-                    suffixed_sg = sg + "~" + node.split("~")[1]
-                    if helpers.safe_remove_connection(tfdata, node, sg):
-                        tfdata["graphdict"][node].append(suffixed_sg)
-                    # check if other multiples of the node also have the relationship, if not, add it
-                    if "~1" in node:
-                        i = 2
-                        next_node = node.split("~")[0] + "~" + str(i)
-                        next_sg = sg + "~" + str(i)
-                        while (
-                            next_node in tfdata["graphdict"].keys()
-                            and next_sg in tfdata["graphdict"].keys()
-                        ):
-                            if not next_sg in tfdata["graphdict"][next_node]:
-                                tfdata["graphdict"][next_node].append(next_sg)
-                            i = i + 1
-                            next_node = node.split("~")[0] + "~" + str(i)
-                            next_sg = sg + "~" + str(i)
-                else:
-                    # Update non-numbered parents (subnets, VPCs, etc.)
-                    if not helpers.safe_remove_connection(tfdata, node, sg):
-                        continue
-                    if "_subnet" in node and "association" not in node and sg_variants:
-                        # For subnets: positionally map to an existing SG variant.
-                        # Only assign variants that already exist — don't fabricate
-                        # new ones, since each variant's children are tied to a
-                        # specific numbered instance (e.g. fargate.ecs~1).
-                        try:
-                            subnet_pos = referring_subnets.index(node)
-                            matching_sg = sg + "~" + str(subnet_pos + 1)
-                            if matching_sg in tfdata["graphdict"]:
-                                if matching_sg not in tfdata["graphdict"][node]:
-                                    tfdata["graphdict"][node].append(matching_sg)
-                            elif subnet_pos < len(sg_variants):
-                                # Fall back to the variant at this position
-                                fallback = sg_variants[subnet_pos]
-                                if fallback not in tfdata["graphdict"][node]:
-                                    tfdata["graphdict"][node].append(fallback)
-                            # else: no matching variant — subnet doesn't get this SG
-                        except (ValueError, IndexError):
-                            for variant in sg_variants:
-                                if variant not in tfdata["graphdict"][node]:
-                                    tfdata["graphdict"][node].append(variant)
-                    else:
-                        # For non-subnet parents: add all SG variants
-                        for variant in sg_variants:
-                            if variant not in tfdata["graphdict"][node]:
-                                tfdata["graphdict"][node].append(variant)
-            helpers.delete_node(tfdata, sg, remove_from_connections=False)
-        elif "~" not in sg:
-            # SG has no numbered children but may be shared across multiple subnets.
-            # Graphviz can't render a group inside multiple parent clusters,
-            # so create per-subnet copies.
-            parents = helpers.list_of_parents(tfdata["graphdict"], sg)
-            referring_subnets = sorted(
-                [
-                    p
-                    for p in parents
-                    if "_subnet" in p and "association" not in p and "~" not in p
-                ]
-            )
-            if len(referring_subnets) > 1:
-                children = list(tfdata["graphdict"][sg])
-                # Resolve dangling plain names to their for_each/numbered
-                # variants so each subnet copy gets the correct child.
-                resolved_children = []
-                expandable = []
-                for child in children:
-                    variants = sorted(
-                        [
-                            k
-                            for k in tfdata["graphdict"]
-                            if k != child and k.startswith(child)
-                        ]
-                    )
-                    if child not in tfdata["graphdict"] and variants:
-                        expandable.append((child, variants))
-                    else:
-                        resolved_children.append(child)
-                for idx, subnet in enumerate(referring_subnets):
-                    suffixed_sg = sg + "~" + str(idx + 1)
-                    sg_children = list(resolved_children)
-                    # Distribute expanded variants across subnets positionally
-                    for _plain, variants in expandable:
-                        if idx < len(variants):
-                            sg_children.append(variants[idx])
-                        elif variants:
-                            sg_children.append(variants[-1])
-                    tfdata["graphdict"][suffixed_sg] = sg_children
-                    helpers.safe_remove_connection(tfdata, subnet, sg)
-                    if suffixed_sg not in tfdata["graphdict"][subnet]:
-                        tfdata["graphdict"][subnet].append(suffixed_sg)
-                # Update non-subnet parents to reference all new variants
-                sg_variants = sorted(
-                    [k for k in tfdata["graphdict"] if k.startswith(sg + "~")]
-                )
-                for parent in parents:
-                    if parent in referring_subnets:
-                        continue
-                    if helpers.safe_remove_connection(tfdata, parent, sg):
-                        for variant in sg_variants:
-                            if variant not in tfdata["graphdict"][parent]:
-                                tfdata["graphdict"][parent].append(variant)
-                helpers.delete_node(tfdata, sg, remove_from_connections=False)
-
-    # Clean up redundant SG copies: if an SG's children are all already
-    # contained by another SG in the same subnet, the duplicate is noise.
-    all_sgs = [
-        s
-        for s in list(tfdata["graphdict"])
-        if _is_type(s, "FIREWALL_GROUP_TYPES") and "rule" not in s
-    ]
-    for sg in all_sgs:
-        if sg not in tfdata["graphdict"]:
+    graph = tfdata["graphdict"]
+    for sg in [s for s in graph if _is_type(s, "FIREWALL_GROUP_TYPES")]:
+        if "~" in sg:
             continue
-        sg_children = set(tfdata["graphdict"][sg])
-        if not sg_children:
-            continue
-        # Find any other SG that fully covers this SG's children
-        for other_sg in all_sgs:
-            if other_sg == sg or other_sg not in tfdata["graphdict"]:
-                continue
-            other_children = set(tfdata["graphdict"][other_sg])
-            if sg_children.issubset(other_children) and len(other_children) > len(
-                sg_children
-            ):
-                # other_sg fully contains this SG's children plus more (rules).
-                # This SG is a redundant subset — remove it.
-                helpers.delete_node(tfdata, sg)
-                break
-
+        if any("~" in member for member in graph[sg]):
+            _number_sg_by_members(tfdata, sg)
+        else:
+            _number_sg_by_subnets(tfdata, sg)
+    _drop_redundant_sgs(tfdata)
     return tfdata
 
 
