@@ -9,6 +9,8 @@
 import pytest
 
 from modules import drawing, graphmaker, helpers
+from modules.config.resource_handler_configs_aws import RESOURCE_HANDLER_CONFIGS
+from modules.resource_transformers import apply_transformation_pipeline
 
 
 @pytest.fixture
@@ -238,3 +240,15 @@ def test_repeated_types_are_boxed_after_resources_are_placed():
     graph["aws_subnet.a"] = []
     tfdata = graphmaker.group_repeated_types(_aws(graph))
     assert len(tfdata["graphdict"]["aws_group.aws_sqs_queue"]) == 10
+
+
+@pytest.mark.parametrize("count,boxed", [(1, False), (2, True)])
+def test_iam_roles_get_a_box_from_two(count, boxed):
+    """A box around a single role only adds clutter."""
+    roles = [f"aws_iam_role.r{i}" for i in range(count)]
+    steps = RESOURCE_HANDLER_CONFIGS["aws_"]["transformations"]
+    graph = apply_transformation_pipeline(
+        {"graphdict": {r: [] for r in roles}, "meta_data": {}}, steps
+    )["graphdict"]
+    assert graph.get("aws_group.iam_roles") == (roles if boxed else None)
+    assert set(roles) <= set(graph)

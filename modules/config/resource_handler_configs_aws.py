@@ -540,13 +540,14 @@ RESOURCE_HANDLER_CONFIGS = {
                 },
             },
             {
-                # IAM roles in a box of their own, always, so IAM reads the
-                # same in every diagram (issue #314)
+                # IAM roles in a box of their own, from two: a box around a
+                # single icon only adds clutter
                 "operation": "group_shared_services",
                 "params": {
                     "service_patterns": ["aws_iam_role."],
                     "group_name": "aws_group.iam_roles",
                     "always_include": "",
+                    "minimum": 2,
                 },
             },
             {
