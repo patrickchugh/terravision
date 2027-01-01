@@ -233,6 +233,21 @@ AZURE_AUTO_ANNOTATIONS = [
 # concerned, so they draw as a generic server. The image publisher identifies
 # what the VM actually is; matching on it gives the appliance its real icon.
 AZURE_NODE_VARIANTS = {
+    # One Terraform type for every AI service: its kind says which
+    "azurerm_cognitive_account": {
+        "attribute": "kind",
+        "default": "",
+        "values": {
+            "aiservices": "tv_azurerm_foundry",
+            "computervision": "tv_azurerm_vision",
+            "contentsafety": "tv_azurerm_content_safety",
+            "formrecognizer": "tv_azurerm_document_intelligence",
+            "openai": "tv_azurerm_openai",
+            "speechservices": "tv_azurerm_speech",
+            "textanalytics": "tv_azurerm_language",
+            "texttranslation": "tv_azurerm_translator",
+        },
+    },
     "azurerm_linux_virtual_machine": {
         # Marketplace publisher ids - distinctive enough to match safely, since
         # check_variant() searches the whole metadata blob rather than a
@@ -289,7 +304,10 @@ AZURE_IMPLIED_CONNECTIONS = {
 # Special resources that need custom handling
 # TODO: Migrate to config-driven approach like AWS (see resource_handler_configs_azure.py)
 # For now, keeping manual dict until Azure handlers are refactored
-from modules.config.resource_handler_configs_azure import RESOURCE_HANDLER_CONFIGS
+from modules.config.resource_handler_configs_azure import (
+    AZURE_PERMISSION_LINKS,
+    RESOURCE_HANDLER_CONFIGS,
+)
 
 # Every handled pattern, from the handler configs
 AZURE_SPECIAL_RESOURCES = {
@@ -314,41 +332,6 @@ AZURE_ALWAYS_DRAW_LINE = [
 ]
 
 AZURE_NEVER_DRAW_LINE = ["azurerm_role_assignment"]
-
-# Resources that grant one thing access to another. Each is drawn as a dashed
-# arrow from the identity (from_attribute) to what it may use (to_attribute),
-# labelled with label_attribute's value or the fixed label, instead of as a
-# node. A principal that is a resource's own (system-assigned) identity draws
-# the arrow from that resource. Scopes that are boxes (a resource group, a
-# subscription) draw nothing: an arrow cannot end on a box.
-AZURE_PERMISSION_LINKS = [
-    {
-        "resource_type": "azurerm_role_assignment",
-        "from_attribute": "principal_id",
-        "to_attribute": "scope",
-        # A custom role is named by its azurerm_role_definition's name
-        "label_attribute": "role_definition_name",
-        "label_reference": "role_definition_id",
-    },
-    {
-        "resource_type": "azuread_group_member",
-        "from_attribute": "member_object_id",
-        "to_attribute": "group_object_id",
-        "label": "member",
-    },
-    {
-        "resource_type": "azuread_app_role_assignment",
-        "from_attribute": "principal_object_id",
-        "to_attribute": "resource_object_id",
-        "label": "app role",
-    },
-    {
-        "resource_type": "azuread_directory_role_assignment",
-        "from_attribute": "principal_object_id",
-        "to_attribute": "role_id",
-        "label": "assigned",
-    },
-]
 
 # Identities. An arrow from one of these is a permission, in a graph written
 # by hand as much as in one from Terraform: drawn dashed, and drawn even into
@@ -451,9 +434,17 @@ AZURE_ACRONYMS_LIST = [
     "rg",
     "vnet",
     "api",
+    "ai",
 ]
 
 AZURE_NAME_REPLACEMENTS = {
+    "foundry": "AI Foundry",
+    "ai_foundry": "AI Foundry Hub",
+    "ai_foundry_project": "AI Foundry Project",
+    "cognitive_account_project": "AI Foundry Project",
+    "cognitive_account_rai_policy": "Content Filter",
+    "cognitive_deployment": "Model Deployment",
+    "openai": "Azure OpenAI",
     "virtual_machine": "VM",
     "linux_virtual_machine": "Linux VM",
     "virtual_network": "VNet",

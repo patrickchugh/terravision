@@ -1,0 +1,78 @@
+{
+  "azurerm_application_insights.agent": [
+    "azurerm_log_analytics_workspace.agent"
+  ],
+  "azurerm_cognitive_account_project.support": [
+    "azurerm_cosmosdb_account.threads",
+    "azurerm_linux_function_app.orders",
+    "azurerm_search_service.knowledge",
+    "azurerm_storage_account.documents"
+  ],
+  "azurerm_cognitive_account_rai_policy.strict": [],
+  "azurerm_cognitive_deployment.chat": [],
+  "azurerm_cognitive_deployment.embedding": [],
+  "azurerm_container_app.web": [
+    "azurerm_cognitive_account_project.support",
+    "azurerm_cognitive_deployment.chat",
+    "azurerm_user_assigned_identity.web"
+  ],
+  "azurerm_container_app_environment.agent": [
+    "azurerm_container_app.web",
+    "azurerm_log_analytics_workspace.agent"
+  ],
+  "azurerm_cosmosdb_account.threads": [],
+  "azurerm_linux_function_app.orders": [
+    "azurerm_service_plan.tools",
+    "azurerm_storage_account.tools"
+  ],
+  "azurerm_log_analytics_workspace.agent": [
+    "azurerm_application_insights.agent"
+  ],
+  "azurerm_resource_group.agent": [
+    "azurerm_application_insights.agent",
+    "azurerm_cognitive_account_project.support",
+    "azurerm_cognitive_account_rai_policy.strict",
+    "azurerm_cognitive_deployment.chat",
+    "azurerm_cognitive_deployment.embedding",
+    "azurerm_container_app.web",
+    "azurerm_container_app_environment.agent",
+    "azurerm_cosmosdb_account.threads",
+    "azurerm_linux_function_app.orders",
+    "azurerm_log_analytics_workspace.agent",
+    "azurerm_search_service.knowledge",
+    "azurerm_service_plan.tools",
+    "azurerm_storage_account.documents",
+    "azurerm_storage_account.tools",
+    "azurerm_user_assigned_identity.web",
+    "tv_azurerm_foundry.foundry"
+  ],
+  "azurerm_search_service.knowledge": [],
+  "azurerm_service_plan.tools": [
+    "azurerm_linux_function_app.orders"
+  ],
+  "azurerm_storage_account.documents": [],
+  "azurerm_storage_account.tools": [
+    "azurerm_linux_function_app.orders"
+  ],
+  "azurerm_user_assigned_identity.web": [
+    "tv_azurerm_foundry.foundry"
+  ],
+  "tv_azurerm_foundry.foundry": [
+    "azurerm_cognitive_account_project.support",
+    "azurerm_cognitive_account_rai_policy.strict",
+    "azurerm_cognitive_deployment.chat",
+    "azurerm_cognitive_deployment.embedding"
+  ],
+  "tv_azurerm_group.azure_ai_foundry": [
+    "azurerm_cognitive_account_project.support",
+    "azurerm_cognitive_account_rai_policy.strict",
+    "azurerm_cognitive_deployment.chat",
+    "azurerm_cognitive_deployment.embedding",
+    "tv_azurerm_foundry.foundry"
+  ],
+  "tv_azurerm_group.shared_services": [
+    "azurerm_log_analytics_workspace.agent",
+    "azurerm_storage_account.documents",
+    "azurerm_storage_account.tools"
+  ]
+}

@@ -595,6 +595,20 @@ Gateways and runtimes that speak MCP or A2A say so in their label ("AgentCore Ga
 
 Environment variable values are only matched against the plan, never copied into the diagram. The exceptions are AWS's own identifiers: Bedrock model IDs and the built-in tool IDs. An outside endpoint is shown by its host name only, and AWS-hosted endpoints (a Lambda function URL) are not drawn as outside servers. Set `TV_AGENTCORE` to a path to use another file, or to `off` to leave the agent layer out.
 
+### Azure AI Foundry and Google Cloud agents
+
+Agent platforms on Azure and Google Cloud are drawn the same way, from Terraform alone:
+
+| | Azure | Google Cloud |
+|---|---|---|
+| Box | "Azure AI Foundry", inside the resource group: the AI account, its projects, model deployments, content filters and connections, and the older AI Foundry hubs | "Agent Platform": Vertex AI Agent Engine, Dialogflow, Customer Engagement Suite agents, Vertex AI Search apps and data stores, RAG corpora and model endpoints |
+| Drawn when | there is a hub, project or model deployment, and at least two parts. A speech or vision account alone gets no box | there is an agent, and at least two parts |
+| Arrows | the account to its projects, models and filters; a project to what it uses; a container app to the project or model it calls | an agent to its tools, data stores, models and the services it calls; a Cloud Run service to the agent it calls |
+| Connections | a project connection becomes an arrow to the search service, database or storage it reaches. One to something outside your Terraform keeps its icon | |
+| Permissions | each role assignment is a dashed arrow labelled with the role | a grant to a service account on a Cloud Run service, secret, search app or agent is a dashed arrow labelled with the role. A grant to anyone else (`allUsers`) stays an icon |
+
+An Azure AI account is drawn with the icon of its `kind`: Azure AI Foundry, Azure OpenAI, Speech, Document Intelligence, Content Safety, Language, Translator or Vision. Agents defined outside Terraform (in the Foundry portal, an SDK or an Agent Development Kit project) are not read.
+
 ### AI-Powered Annotations
 
 When you pass `--ai-annotate <backend>`, TerraVision uses an LLM to generate a `terravision.ai.yml` annotation file containing AI-suggested edge labels, titles, external actors, and flow sequences. The deterministic graph is never modified by the AI — all suggestions are written to the annotation file and merged with any existing `terravision.yml` at render time.

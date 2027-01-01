@@ -4,6 +4,50 @@ Defines transformation pipelines for Azure resources.
 Patterns support wildcards via substring matching.
 """
 
+# Resources that grant one thing access to another. Each is drawn as a dashed
+# arrow from the identity (from_attribute) to what it may use (to_attribute),
+# labelled with label_attribute's value or the fixed label, instead of as a
+# node. A principal that is a resource's own (system-assigned) identity draws
+# the arrow from that resource. Scopes that are boxes (a resource group, a
+# subscription) draw nothing: an arrow cannot end on a box.
+AZURE_PERMISSION_LINKS = [
+    {
+        "resource_type": "azurerm_role_assignment",
+        "from_attribute": "principal_id",
+        "to_attribute": "scope",
+        # A custom role is named by its azurerm_role_definition's name
+        "label_attribute": "role_definition_name",
+        "label_reference": "role_definition_id",
+    },
+    {
+        "resource_type": "azuread_group_member",
+        "from_attribute": "member_object_id",
+        "to_attribute": "group_object_id",
+        "label": "member",
+    },
+    {
+        "resource_type": "azuread_app_role_assignment",
+        "from_attribute": "principal_object_id",
+        "to_attribute": "resource_object_id",
+        "label": "app role",
+    },
+    {
+        "resource_type": "azuread_directory_role_assignment",
+        "from_attribute": "principal_object_id",
+        "to_attribute": "role_id",
+        "label": "assigned",
+    },
+]
+
+# An agent platform: the AI account (Azure AI Foundry, Azure OpenAI), its
+# projects, models and connections, and the older hub and its projects
+AZURE_AI_PLATFORM_TYPES = [
+    "azurerm_ai_foundry",
+    "azurerm_ai_services",
+    "azurerm_cognitive_account",
+    "azurerm_cognitive_deployment",
+]
+
 RESOURCE_HANDLER_CONFIGS = {
     "azurerm_virtual_network": {
         "description": "Pure Config-Driven: Draw each subnet in the virtual network its virtual_network_name refers to, and nowhere else",
@@ -213,18 +257,17 @@ RESOURCE_HANDLER_CONFIGS = {
             },
         ],
     },
-    # Grants become dashed, labelled arrows (AZURE_PERMISSION_LINKS). Pure
-    # Function: the principal and scope are references to resolve from the
-    # source as well as the plan, which no transformer does.
+    # Grants become dashed, labelled arrows (AZURE_PERMISSION_LINKS)
     "azurerm_role_assignment": {
-        "description": "Pure Function: Draw role assignments as dashed, labelled arrows from the identity to its scope",
-        "additional_handler_function": "azure_handle_permission_links",
+        "description": "Pure Config-Driven: Draw role assignments as dashed, labelled arrows from the identity to its scope",
+        "transformations": [
+            {"operation": "draw_grants", "params": {"grants": AZURE_PERMISSION_LINKS}},
+        ],
     },
     "azuread_": {
-        "description": "Hybrid: Turn Entra ID grants into arrows, then box Entra ID objects in a Microsoft Entra ID container",
-        "handler_execution_order": "before",
-        "additional_handler_function": "azure_handle_permission_links",
+        "description": "Pure Config-Driven: Turn Entra ID grants into arrows, then box Entra ID objects in a Microsoft Entra ID container",
         "transformations": [
+            {"operation": "draw_grants", "params": {"grants": AZURE_PERMISSION_LINKS}},
             {
                 # Users, groups, apps and policies live in the tenant's
                 # directory, not in a resource group
@@ -278,6 +321,79 @@ RESOURCE_HANDLER_CONFIGS = {
             for child_pattern in ("virtual_machine", "cluster_node_pool")
         ],
         "transformations": [
+            # An agent platform reads as one system: a project points at what
+            # it uses, an account at its projects and models, and a
+            # connection is drawn as the arrow it stands for. A connection to
+            # something outside this code keeps its icon.
+            {
+                "operation": "point_along_references",
+                "params": {
+                    "resource_patterns": [
+                        *AZURE_AI_PLATFORM_TYPES,
+                        "azurerm_container_app",
+                    ],
+                    "parent_attributes": [
+                        "cognitive_account_id",
+                        "cognitive_account_project_id",
+                        "ai_services_hub_id",
+                        "container_app_environment_id",
+                    ],
+                },
+            },
+            {
+                "operation": "create_transitive_links",
+                "params": {
+                    "source_pattern": "azurerm_cognitive_account",
+                    "intermediate_pattern": "_connection_",
+                    "target_pattern": "azurerm_",
+                },
+            },
+            # Models, filters and projects name only their account, so they are
+            # put in its resource group: the platform's box then fits inside
+            *[
+                {
+                    "operation": "place_by_reference",
+                    "params": {
+                        "child_patterns": child_patterns,
+                        "attribute": attribute,
+                        "parent_type": "azurerm_resource_group",
+                        "beside_type": beside_type,
+                    },
+                }
+                for child_patterns, attribute, beside_type in (
+                    (
+                        ["azurerm_cognitive_deployment", "azurerm_cognitive_account_"],
+                        "cognitive_account_id",
+                        "azurerm_cognitive_account",
+                    ),
+                    (
+                        ["azurerm_cognitive_account_project_connection_"],
+                        "cognitive_account_project_id",
+                        "azurerm_cognitive_account_project",
+                    ),
+                    (
+                        ["azurerm_ai_foundry_project"],
+                        "ai_services_hub_id",
+                        "azurerm_ai_foundry",
+                    ),
+                )
+            ],
+            {
+                "operation": "group_shared_services",
+                "params": {
+                    "service_patterns": AZURE_AI_PLATFORM_TYPES,
+                    "group_name": "azurerm_group.azure_ai_foundry",
+                    "always_include": "",
+                    "skip_contained": False,
+                    "minimum": 2,
+                    # Not for a speech or vision account on its own
+                    "only_with": [
+                        "azurerm_ai_foundry",
+                        "azurerm_cognitive_account_project",
+                        "azurerm_cognitive_deployment",
+                    ],
+                },
+            },
             {
                 "operation": "group_shared_services",
                 "params": {

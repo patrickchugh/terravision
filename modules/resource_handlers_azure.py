@@ -4,12 +4,10 @@ Handles special cases for Azure resources including resource groups, virtual net
 network security groups, load balancers, and other Azure-specific relationships.
 """
 
-from typing import Dict, List, Any, Optional
+from typing import Any, Dict, Optional
 import modules.config.cloud_config_azure as cloud_config
 import modules.helpers as helpers
-import modules.resource_transformers as transformers
 from ast import literal_eval
-import re
 
 REVERSE_ARROW_LIST = cloud_config.AZURE_REVERSE_ARROW_LIST
 IMPLIED_CONNECTIONS = cloud_config.AZURE_IMPLIED_CONNECTIONS
@@ -36,6 +34,10 @@ def handle_special_cases(tfdata: Dict[str, Any]) -> Dict[str, Any]:
             if d in r:
                 tfdata["graphdict"][r] = []
     return tfdata
+
+
+def _type_of(node: str) -> str:
+    return helpers.get_no_module_name(node).split(".")[0]
 
 
 def azure_handle_nsg(tfdata: Dict[str, Any]) -> Dict[str, Any]:
@@ -112,121 +114,3 @@ def generate_azure_zone_node_name(
     # Azure zones are numbers; anything else is an unresolved expression
     zone = str(zone).strip("\"'")
     return f"tv_azurerm_zone.zone_{zone}" if zone.isdigit() else None
-
-
-# A reference to a resource inside an attribute: azurerm_key_vault.kv in
-# "${azurerm_key_vault.kv.id}", with any module.<name>. prefix it carries
-_REFERENCE = re.compile(r"(?:module\.[\w-]+\.)*(?:azurerm|azuread)_\w+\.[\w-]+")
-
-
-def _source_value(node: str, attribute: str, tfdata: Dict[str, Any]) -> str:
-    """An attribute as the Terraform source writes it.
-
-    The plan often knows a role assignment's principal_id and scope only
-    after apply, but the source still says which resources they come from:
-    principal_id = azurerm_user_assigned_identity.app.principal_id.
-    """
-    base = helpers.get_no_module_name(node).split("~")[0]
-    resource_type, _, name = base.partition(".")
-    name = name.split("[")[0]
-    for blocks in tfdata.get("all_resource", {}).values():
-        for block in blocks:
-            body = (
-                block.get(resource_type, {}).get(name)
-                if isinstance(block, dict)
-                else None
-            )
-            if isinstance(body, dict):
-                return str(body.get(attribute, ""))
-    return ""
-
-
-def _referenced_nodes(node: str, attribute: str, tfdata: Dict[str, Any]) -> List[str]:
-    """Graph nodes that one of node's attributes refers to."""
-    text = " ".join(
-        (
-            transformers.attribute_text(node, attribute, tfdata),
-            _source_value(node, attribute, tfdata),
-        )
-    )
-    references = set(_REFERENCE.findall(text))
-    found = []
-    for candidate in tfdata["graphdict"]:
-        base = helpers.without_own_index(candidate)
-        if candidate != node and any(
-            base == ref or base.endswith("." + ref) for ref in references
-        ):
-            found.append(candidate)
-    return found
-
-
-def _type_of(node: str) -> str:
-    return helpers.get_no_module_name(node).split(".")[0]
-
-
-def _grant_label(grant: str, link: Dict[str, Any], tfdata: Dict[str, Any]) -> str:
-    """What a grant allows: its role's name, or the link's fixed label."""
-    label = transformers.attribute_value(grant, link.get("label_attribute", ""), tfdata)
-    if not label and link.get("label_reference"):
-        # A custom role: name it after its azurerm_role_definition
-        roles = _referenced_nodes(grant, link["label_reference"], tfdata)
-        label = transformers.attribute_value(roles[0], "name", tfdata) if roles else ""
-    return label or link.get("label", "")
-
-
-def _add_permission_link(
-    tfdata: Dict[str, Any], source: str, target: str, label: str
-) -> None:
-    """Draw source -> target as a permission, with its label."""
-    links = tfdata["graphdict"][source]
-    if target not in links:
-        links.append(target)
-    meta = tfdata["meta_data"].setdefault(source, {})
-    if target not in meta.setdefault("permission_edges", []):
-        meta["permission_edges"].append(target)
-    if label:
-        meta.setdefault("edge_labels", []).append({target: label})
-
-
-def azure_handle_permission_links(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Draw each grant (AZURE_PERMISSION_LINKS) as a dashed, labelled arrow.
-
-    A role assignment says that a principal (a managed identity, a service
-    principal, a group, or a resource's own system-assigned identity) may use
-    a scope with a role. Drawn as a node its GUID name is noise, so instead:
-
-        azurerm_role_assignment.read_secrets
-            principal_id         = azurerm_user_assigned_identity.app.principal_id
-            scope                = azurerm_key_vault.secrets.id
-            role_definition_name = "Key Vault Secrets User"
-
-    becomes the arrow azurerm_user_assigned_identity.app ->
-    azurerm_key_vault.secrets labelled "Key Vault Secrets User". The arrow is
-    recorded in the origin's meta_data["permission_edges"], which drawing.py
-    reads to draw it dashed and to let it into the Shared Services box. The
-    grant itself is then removed from the graph.
-
-    Why not config-driven: grant ends are references resolved from both the
-    plan and the HCL source (including a resource's system-assigned identity)
-    and recorded as permission_edges and edge_labels for drawing; no
-    transformer reads all_resource or writes edge metadata, so this stays a
-    function driven by the AZURE_PERMISSION_LINKS table.
-    """
-
-    def ends(grant: str, attribute: str) -> List[str]:
-        """What a grant's attribute refers to; a box cannot be an arrow's end."""
-        nodes = _referenced_nodes(grant, attribute, tfdata)
-        return [n for n in nodes if not helpers.is_group(n)]
-
-    for link in cloud_config.AZURE_PERMISSION_LINKS:
-        grants = [
-            n for n in tfdata["graphdict"] if _type_of(n) == link["resource_type"]
-        ]
-        for grant in grants:
-            label = _grant_label(grant, link, tfdata)
-            targets = ends(grant, link["to_attribute"])
-            for source in ends(grant, link["from_attribute"]):
-                for target in targets:
-                    _add_permission_link(tfdata, source, target, label)
-            helpers.delete_node(tfdata, grant)
-    return tfdata

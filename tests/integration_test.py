@@ -251,6 +251,18 @@ def test_help() -> None:
             "agentcore-tfdata.json",
             "expected-agentcore.json",
         ),
+        # The same on Azure AI Foundry and on Google Cloud (issue #336): one
+        # box for the agent platform, one-way arrows from each part to what
+        # it uses, and grants as dashed arrows. Their Terraform is in
+        # tests/fixtures (ai_foundry_agent, agent_engine).
+        (
+            "azure-ai-foundry-agent-tfdata.json",
+            "expected-azure-ai-foundry-agent.json",
+        ),
+        (
+            "gcp-agent-engine-tfdata.json",
+            "expected-gcp-agent-engine.json",
+        ),
     ],
 )
 def test_graphdata_output(

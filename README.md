@@ -211,8 +211,8 @@ Already draw by hand? Generate the first version with TerraVision, then polish t
 | Provider         | Status          | Resource types |
 | ---------------- | --------------- | -------------- |
 | **AWS**          | ✅ Full support | 450 types      |
-| **Google Cloud** | ✅ Full support | 267 types      |
-| **Azure**        | ✅ Full support | 263 types      |
+| **Google Cloud** | ✅ Full support | 345 types      |
+| **Azure**        | ✅ Full support | 287 types      |
 
 Full list: [Node types](docs/node-types.md).
 

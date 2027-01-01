@@ -13,7 +13,8 @@ import xml.etree.ElementTree as ET
 from click.testing import CliRunner
 
 import modules.drawing as drawing
-from modules import resource_handlers_azure as handlers
+from modules.config.cloud_config_azure import AZURE_PERMISSION_LINKS
+from modules.resource_transformers import draw_grants
 from terravision.terravision import cli
 
 
@@ -53,7 +54,7 @@ def test_role_assignment_becomes_a_labelled_permission_arrow():
     tfdata["meta_data"]["azurerm_role_assignment.read_secrets"] = {
         "role_definition_name": "Key Vault Secrets User"
     }
-    tfdata = handlers.azure_handle_permission_links(tfdata)
+    tfdata = draw_grants(tfdata, AZURE_PERMISSION_LINKS)
     graph, meta = tfdata["graphdict"], tfdata["meta_data"]
     assert "azurerm_role_assignment.read_secrets" not in graph
     assert graph["azurerm_user_assigned_identity.app"] == ["azurerm_key_vault.secrets"]
@@ -80,7 +81,7 @@ def test_a_system_assigned_identity_draws_from_its_resource():
             }
         },
     )
-    tfdata = handlers.azure_handle_permission_links(tfdata)
+    tfdata = draw_grants(tfdata, AZURE_PERMISSION_LINKS)
     assert tfdata["graphdict"]["azurerm_kubernetes_cluster.aks"] == [
         "azurerm_container_registry.acr"
     ]
@@ -103,7 +104,7 @@ def test_a_custom_role_is_named_after_its_definition():
         },
     )
     tfdata["meta_data"]["azurerm_role_definition.deployer"] = {"name": "Deployer"}
-    tfdata = handlers.azure_handle_permission_links(tfdata)
+    tfdata = draw_grants(tfdata, AZURE_PERMISSION_LINKS)
     labels = tfdata["meta_data"]["azuread_service_principal.ci"]["edge_labels"]
     assert labels == [{"azurerm_storage_account.data": "Deployer"}]
 
@@ -124,7 +125,7 @@ def test_a_box_scope_draws_no_arrow():
             }
         },
     )
-    tfdata = handlers.azure_handle_permission_links(tfdata)
+    tfdata = draw_grants(tfdata, AZURE_PERMISSION_LINKS)
     assert tfdata["graphdict"]["azurerm_user_assigned_identity.app"] == []
     assert "azurerm_role_assignment.contributor" not in tfdata["graphdict"]
 
@@ -149,7 +150,7 @@ def test_entra_objects_are_boxed_and_memberships_become_arrows():
         RESOURCE_HANDLER_CONFIGS,
     )
 
-    tfdata = handlers.azure_handle_permission_links(tfdata)
+    tfdata = draw_grants(tfdata, AZURE_PERMISSION_LINKS)
     tfdata = resource_transformers.apply_transformation_pipeline(
         tfdata, RESOURCE_HANDLER_CONFIGS["azuread_"]["transformations"]
     )
@@ -257,7 +258,7 @@ def test_a_grant_survives_its_source_being_renamed_to_a_variant(monkeypatch):
     tfdata["meta_data"]["azurerm_role_assignment.firewall_secrets"] = {
         "role_definition_name": "Key Vault Secrets User"
     }
-    tfdata = handlers.azure_handle_permission_links(tfdata)
+    tfdata = draw_grants(tfdata, AZURE_PERMISSION_LINKS)
     tfdata = graphmaker.handle_variants(tfdata)
     appliance = "azurerm_virtual_machine_appliance.firewall"
     assert appliance in tfdata["graphdict"]  # renamed

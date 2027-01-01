@@ -307,7 +307,7 @@ TerraVision uses a **config-driven resource handler architecture** per constitut
 - **CO-010**: A new transformer is justified when 2+ handlers do a similar operation that existing transformers (or a new parameter on one) do not cover; it replaces the code in those handlers
 - **CO-011**: Configurations MUST include descriptive `description` field
 - **CO-012**: Parameters ending in `_function` or `_generator` auto-resolve to function references
-- **CO-013**: Transformer library SHOULD stay small (~30 operations, currently 17) and not grow per provider
+- **CO-013**: Transformer library SHOULD stay small (~30 operations, currently 19) and not grow per provider
 
 #### Handler Types
 
@@ -322,7 +322,7 @@ TerraVision uses a **config-driven resource handler architecture** per constitut
 - **Pure Function**: 5 of 32 (e.g., `aws_security_group`, `aws_lb`, `aws_eks`)
 
 **1. Pure Config-Driven** (Preferred)
-- Uses only declarative transformation building blocks (17 available transformers)
+- Uses only declarative transformation building blocks (19 available transformers)
 - Defined in `modules/config/resource_handler_configs_aws.py`
 - Example: `aws_elasticache_replication_group` (expansion + suffix matching)
 - **When to use**: Pattern matches existing transformers exactly

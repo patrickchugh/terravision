@@ -64,7 +64,7 @@ This led to:
 ### Solution
 
 The hybrid handler architecture provides:
-- **24 reusable transformation operations** in `modules/resource_transformers.py`
+- **19 reusable transformation operations** in `modules/resource_transformers.py`
 - **Configuration-driven handler definitions** in provider-specific config files
 - **Flexible execution**: Use config, code, or both as needed
 - **70% code reduction** for simple handlers (360 lines → 85 lines for 7 AWS handlers)
@@ -385,7 +385,7 @@ Uses only custom Python function for complex logic that can't be expressed with 
 
 ## Available Transformers
 
-All transformers are defined in `modules/resource_transformers.py`. These 17 can be named in a config's `transformations`; each function's docstring describes its parameters.
+All transformers are defined in `modules/resource_transformers.py`. These 19 can be named in a config's `transformations`; each function's docstring describes its parameters.
 
 | Transformer | What it does | Parameters |
 | --- | --- | --- |
@@ -396,13 +396,15 @@ All transformers are defined in `modules/resource_transformers.py`. These 17 can
 | `group_by_provider_region` | Into a box per region, when a type spans several | `resource_type`, `region_type`, `use_default_region`, `companion_types` |
 | `move_to_vpc_parent` | Up from subnets to the network above them | `resource_pattern`, `container_pattern`, `parent_pattern`, `through_pattern` |
 | `move_into_group` | Into one named box, or one per separate system | `resource_pattern`, `group_name`, `detach_incoming`, `skip_hidden`, `entry_patterns`, `shared_patterns` |
-| `group_shared_services` | Into the shared services box, or another named box, from `minimum` resources | `service_patterns`, `group_name`, `always_include`, `skip_contained`, `minimum` |
+| `group_shared_services` | Into the shared services box, or another named box, from `minimum` resources | `service_patterns`, `group_name`, `always_include`, `skip_contained`, `minimum`, `only_with` |
 | `auto_group_by_type` | Into a box per type, when there are many of one type | `resource_types`, `threshold`, `any_type_minimum`, `group_prefix` |
 | `link_via_shared_child` | source ← middle ← target becomes source → target | `source_pattern`, `target_pattern`, `remove_intermediate` |
 | `link_via_common_connection` | source → middle ← target becomes source → target | `source_pattern`, `target_pattern`, `remove_shared_connection` |
 | `link_peers_via_intermediary` | middle → a and middle → b becomes a → b | `intermediary_pattern`, `source_pattern`, `target_pattern`, `remove_intermediary` |
 | `create_transitive_links` | a → b → c becomes a → c | `source_pattern`, `intermediate_pattern`, `target_pattern`, `remove_intermediate` |
 | `link_by_metadata_pattern` | A link when an attribute contains some text | `source_pattern`, `target_resource`, `metadata_key`, `metadata_value_pattern` |
+| `point_along_references` | One arrow, from a resource to what it uses, or from a whole to its parts | `resource_patterns`, `parent_attributes` |
+| `draw_grants` | A grant (role assignment, IAM member) becomes a dashed, labelled arrow from the identity to what it may use | `grants` |
 | `bidirectional_link` | A link in both directions | `source_pattern`, `target_pattern`, `cleanup_reverse` |
 | `redirect_to_security_group` | Links to the network become links to the resource's security group | `resource_pattern`, `network_pattern`, `firewall_pattern` |
 | `delete_nodes` | Removes configuration parts another icon already shows | `resource_pattern`, `remove_from_parents` |
@@ -657,7 +659,7 @@ def aws_handle_efs(tfdata: Dict[str, Any]) -> Dict[str, Any]:
 - `modules/config/resource_handler_configs_azure.py` - Azure handler configs
 
 ### Transformer Functions
-- `modules/resource_transformers.py` - 24 reusable transformation building blocks
+- `modules/resource_transformers.py` - 19 reusable transformation building blocks
 
 ### Handler Functions
 - `modules/resource_handlers_aws.py` - AWS custom handler functions

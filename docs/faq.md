@@ -164,8 +164,8 @@ Create a `terravision.yml` in your Terraform directory. See the [Annotations Gui
 | Provider         | Status          | Resource types |
 | ---------------- | --------------- | -------------- |
 | **AWS**          | ✅ Full support | 450 types      |
-| **Google Cloud** | ✅ Full support | 267 types      |
-| **Azure**        | ✅ Full support | 263 types      |
+| **Google Cloud** | ✅ Full support | 345 types      |
+| **Azure**        | ✅ Full support | 287 types      |
 
 The full list is on the [Node types](node-types.md) page.
 

@@ -880,6 +880,7 @@ def group_shared_services(
     always_include: str = "aws_iam_group.of_services",
     skip_contained: bool = False,
     minimum: int = 1,
+    only_with: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """Group shared services into a shared services group.
 
@@ -893,6 +894,8 @@ def group_shared_services(
         skip_contained: Leave out resources already drawn inside another box
             (a subnet, security group or VPC), so no node sits in two boxes.
         minimum: Fewest matches worth a box; below it nothing is grouped.
+        only_with: Group only when a resource of one of these types is among
+            the matches: an AI account alone is not an agent platform.
 
     Returns:
         Updated tfdata with shared services grouped
@@ -913,6 +916,8 @@ def group_shared_services(
     # An empty box is worse than no box, and creating one unconditionally puts
     # a stray node in every diagram whether or not it has shared services
     if not always_include and len(matches) < max(minimum, 1):
+        return tfdata
+    if only_with and not any(p in node for p in only_with for node in matches):
         return tfdata
 
     def drawn_as(service: str) -> str:
@@ -1367,6 +1372,179 @@ def bidirectional_link(
             if cleanup_reverse:
                 helpers.safe_remove_connection(tfdata, target, source)
 
+    return tfdata
+
+
+# A reference to a resource inside an attribute: azurerm_key_vault.kv in
+# "${azurerm_key_vault.kv.id}", with any module.<name>. prefix it carries
+_REFERENCE = re.compile(
+    r"(?:module\.[\w-]+\.)*(?:aws|azurerm|azuread|google)_\w+\.[\w-]+"
+)
+
+
+def _source_value(node: str, attribute: str, tfdata: Dict[str, Any]) -> str:
+    """An attribute as the Terraform source writes it.
+
+    The plan often knows a role assignment's principal_id and scope only
+    after apply, but the source still says which resources they come from:
+    principal_id = azurerm_user_assigned_identity.app.principal_id.
+    """
+    base = helpers.get_no_module_name(node).split("~")[0]
+    resource_type, _, name = base.partition(".")
+    name = name.split("[")[0]
+    for found, body in _source_blocks(tfdata, resource_type):
+        if found == name and isinstance(body, dict):
+            return str(body.get(attribute, ""))
+    return ""
+
+
+def _referenced_nodes(node: str, attribute: str, tfdata: Dict[str, Any]) -> List[str]:
+    """Graph nodes that one of node's attributes refers to."""
+    text = " ".join(
+        (
+            attribute_text(node, attribute, tfdata),
+            _source_value(node, attribute, tfdata),
+        )
+    )
+    references = set(_REFERENCE.findall(text))
+    found = []
+    for candidate in tfdata["graphdict"]:
+        base = helpers.without_own_index(candidate)
+        if candidate != node and any(
+            base == ref or base.endswith("." + ref) for ref in references
+        ):
+            found.append(candidate)
+    return found
+
+
+def _grant_label(grant: str, link: Dict[str, Any], tfdata: Dict[str, Any]) -> str:
+    """What a grant allows: its role's name, or the link's fixed label."""
+    label = attribute_value(grant, link.get("label_attribute", ""), tfdata)
+    if not label and link.get("label_reference"):
+        # A custom role: name it after the resource that defines it
+        roles = _referenced_nodes(grant, link["label_reference"], tfdata)
+        label = attribute_value(roles[0], "name", tfdata) if roles else ""
+    return label or link.get("label", "")
+
+
+def _add_permission_link(
+    tfdata: Dict[str, Any], source: str, target: str, label: str
+) -> None:
+    """Draw source -> target as a permission, with its label."""
+    links = tfdata["graphdict"][source]
+    if target not in links:
+        links.append(target)
+    meta = tfdata["meta_data"].setdefault(source, {})
+    if target not in meta.setdefault("permission_edges", []):
+        meta["permission_edges"].append(target)
+    if label:
+        meta.setdefault("edge_labels", []).append({target: label})
+
+
+def draw_grants(tfdata: Dict[str, Any], grants: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Draw each grant as a dashed, labelled arrow instead of a node.
+
+    A role assignment says that a principal (a managed identity, a service
+    account, a group, or a resource's own identity) may use something with a
+    role. Drawn as a node its name is noise, so instead:
+
+        azurerm_role_assignment.read_secrets
+            principal_id         = azurerm_user_assigned_identity.app.principal_id
+            scope                = azurerm_key_vault.secrets.id
+            role_definition_name = "Key Vault Secrets User"
+
+    becomes the arrow azurerm_user_assigned_identity.app ->
+    azurerm_key_vault.secrets labelled "Key Vault Secrets User". The arrow is
+    recorded in the origin's meta_data["permission_edges"], which drawing.py
+    reads to draw it dashed and to let it into the Shared Services box. The
+    grant itself is then removed from the graph.
+
+    Args:
+        tfdata: Terraform data dictionary
+        grants: One entry per grant type: its resource_type, the attributes
+            that refer to each end (from_attribute, to_attribute), and a
+            label_attribute, a label_reference (the resource that names a
+            custom role) or a fixed label. With keep_unmatched, a grant with
+            an end that is not in the diagram (allUsers) stays a node
+
+    Returns:
+        Updated tfdata with grants drawn as arrows
+    """
+
+    def ends(grant: str, attribute: str) -> List[str]:
+        """What a grant's attribute refers to; a box cannot be an arrow's end."""
+        nodes = _referenced_nodes(grant, attribute, tfdata)
+        return [n for n in nodes if not helpers.is_group(n)]
+
+    for link in grants:
+        for grant in _of_type(list(tfdata["graphdict"]), link["resource_type"]):
+            label = _grant_label(grant, link, tfdata)
+            pairs = [
+                (source, target)
+                for source in ends(grant, link["from_attribute"])
+                for target in ends(grant, link["to_attribute"])
+            ]
+            if not pairs and link.get("keep_unmatched"):
+                continue
+            for source, target in pairs:
+                _add_permission_link(tfdata, source, target, label)
+            helpers.delete_node(tfdata, grant)
+    return tfdata
+
+
+def _between(tfdata: Dict[str, Any], node: str) -> List[str]:
+    """What a node is linked with by an arrow, in either direction."""
+    graph = tfdata["graphdict"]
+    others = dict.fromkeys([*graph[node], *(n for n in graph if node in graph[n])])
+    return [n for n in others if n in graph and n != node and not helpers.is_group(n)]
+
+
+def point_along_references(
+    tfdata: Dict[str, Any],
+    resource_patterns: List[str],
+    parent_attributes: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    """Point arrows from a resource to what it uses, and only that way.
+
+    Terraform's graph points from a resource to those that refer to it, and
+    the reference scan adds the opposite, so the two are drawn with an arrow
+    at both ends. Arrow lists by type (FORCED_ORIGIN) cannot settle it when
+    an agent is called by one container app and calls another.
+
+    Args:
+        tfdata: Terraform data dictionary
+        resource_patterns: What the types of the resources start with
+        parent_attributes: Attributes that name what a resource is part of,
+            as a model deployment is of its account: there the arrow points
+            from the whole to the part
+
+    Returns:
+        Updated tfdata with one arrow between each pair
+    """
+    graph = tfdata["graphdict"]
+    users = tfdata.get("original_graphdict", {})
+
+    def is_part(part: str, whole: str) -> bool:
+        return any(
+            reference_names_node(whole, attribute_text(part, attribute, tfdata), tfdata)
+            for attribute in parent_attributes or []
+        )
+
+    def settle(origin: str, target: str) -> None:
+        helpers.safe_remove_connection(tfdata, target, origin)
+        if target not in graph[origin]:
+            graph[origin].append(target)
+
+    patterns = tuple(resource_patterns)
+    for node in graph:
+        if not helpers.get_no_module_name(node).startswith(patterns):
+            continue
+        for other in _between(tfdata, node):
+            uses_it = node in users.get(other, [])
+            if is_part(other, node) or (uses_it and not is_part(node, other)):
+                settle(node, other)
+            elif is_part(node, other) or other in users.get(node, []):
+                settle(other, node)
     return tfdata
 
 

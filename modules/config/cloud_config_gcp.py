@@ -312,6 +312,8 @@ GCP_ACRONYMS_LIST = [
     "igm",
     "url",
     "http",
+    "ai",
+    "cx",
 ]
 
 # Drawn as nothing: plumbing with no architectural meaning. Like the AWS list,
@@ -322,6 +324,16 @@ GCP_HIDE_NODES = [
 ]
 
 GCP_NAME_REPLACEMENTS = {
+    "ces_agent": "CX Agent",
+    "dialogflow_cx_agent": "Dialogflow CX Agent",
+    "dialogflow_cx_flow": "Dialogflow CX Flow",
+    "dialogflow_cx_playbook": "Dialogflow CX Playbook",
+    "dialogflow_cx_tool": "Dialogflow CX Tool",
+    "dialogflow_cx_webhook": "Dialogflow CX Webhook",
+    "discovery_engine_data_store": "Vertex AI Search Data",
+    "discovery_engine_search_engine": "Vertex AI Search App",
+    "vertex_ai_endpoint_with_model_garden_deployment": "Model Garden Model",
+    "vertex_ai_reasoning_engine": "Vertex AI Agent Engine",
     "compute_instance": "VM Instance",
     "compute_network": "VPC",
     "compute_subnetwork": "Subnet",
