@@ -300,13 +300,15 @@ Two optional extras for a review:
 
 Opens a file from a diagram result in the user's default app (the image viewer for `.png`, draw.io
 for `.drawio`), or with `reveal: true` shows it in its folder. It works because the server runs on
-the user's own computer. Only files this server rendered can be opened; any other path is refused.
+the user's own computer. It opens files this server rendered, and files directly in the output folder that are
+named the way TerraVision names them (`.tvg.json`, `.annotations.yml`, `.drawio`, `.dot.png`, `-aws.html` and so on),
+so a diagram's buttons still work after the server restarts. Any other path is refused.
 
 ### `diagram_file`
 
 Returns a rendered file's contents to the diagram view. It is marked as app-only
-(`_meta.ui.visibility: ["app"]`) and, like `open_diagram_file`, refuses any file the server did not
-render.
+(`_meta.ui.visibility: ["app"]`) and, like `open_diagram_file`, follows the same rule for which files it
+reads.
 
 ### The diagram view (MCP Apps)
 

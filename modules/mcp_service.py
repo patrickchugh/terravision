@@ -150,8 +150,9 @@ def _validate_outfile(outfile: str) -> str:
         McpServiceError: If no usable name is left.
     """
     # Both separators on every platform, rather than os.path.sep/altsep, so
-    # "sub\\name" is treated the same on POSIX as on Windows.
-    name = re.split(r"[\\/]", (outfile or "").strip())[-1].strip()
+    # "sub\\name" is treated the same on POSIX as on Windows. A colon is one
+    # too: on Windows "D:name" is a path on another drive, not a file name.
+    name = re.split(r"[\\/:]", (outfile or "").strip())[-1].strip()
     for suffix in _OUTFILE_SUFFIXES:
         if name.lower().endswith(suffix) and len(name) > len(suffix):
             name = name[: -len(suffix)]
@@ -161,6 +162,39 @@ def _validate_outfile(outfile: str) -> str:
             f"outfile must name a file, such as 'architecture': {outfile!r}"
         )
     return name
+
+
+def _refuse_links(outdir: Path, name: str) -> None:
+    """Stop before writing if a file this call would write is a link.
+
+    The writers open their files by name, which follows a link and overwrites
+    whatever it points to. The output folder can be a checkout of someone
+    else's repository, so a link there is not the user's choice. Checked by
+    name rather than per format, as one call writes several files.
+
+    Raises:
+        McpServiceError: If ``<name>.*`` or ``<name>-<provider>.*`` is a link.
+    """
+    from modules.provider_detector import PROVIDER_PREFIXES
+
+    stems = (
+        name,
+        *(f"{name}-{provider}" for provider in set(PROVIDER_PREFIXES.values())),
+    )
+    starts = tuple(f"{stem}.".casefold() for stem in stems)
+    for entry in outdir.iterdir() if outdir.is_dir() else ():
+        if entry.name.casefold().startswith(starts) and entry.is_symlink():
+            raise McpServiceError(
+                f"{entry} is a link, and writing the diagram would overwrite "
+                "the file it points to. Remove the link or use another outfile."
+            )
+
+
+def _record_rendered(path: Path, outdir: Path) -> None:
+    """Remember a file this server wrote, if it really is in the output folder."""
+    resolved = path.resolve()
+    if resolved.parent == outdir.resolve():
+        _RENDERED.add(resolved)
 
 
 @contextlib.contextmanager
@@ -547,7 +581,7 @@ def _render_set(
                 f"Diagram generation reported success but {produced.name} was "
                 "not found. See the server log on stderr."
             )
-        _RENDERED.add(produced.resolve())
+        _record_rendered(produced, outdir)
         files[fmt] = produced
     return files
 
@@ -570,7 +604,7 @@ def _write_graph(tfdata: Dict[str, Any], outdir: Path, name: str, source: str) -
         graph = graphmaker.innermost_listings(tfdata) if tfdata.get("graphdict") else {}
         with open(target, "w", encoding="utf-8") as fh:
             json.dump(graph, fh, indent=2, sort_keys=True)
-    _RENDERED.add(target.resolve())
+    _record_rendered(target, outdir)
     return target
 
 
@@ -727,7 +761,7 @@ def _write_annotations(tfdata: Dict[str, Any], outdir: Path, name: str) -> Path:
             sort_keys=False,
             allow_unicode=True,
         )
-    _RENDERED.add(target.resolve())
+    _record_rendered(target, outdir)
     return target
 
 
@@ -836,6 +870,7 @@ def run_diagram(
         _check_attributes(attributes)
 
     with _guarded() as outdir:
+        _refuse_links(outdir, name)
         tfdata = _compile(
             source,
             varfile,
@@ -954,6 +989,7 @@ def run_interactive_html(
     name = _validate_outfile(outfile)
 
     with _guarded() as outdir:
+        _refuse_links(outdir, name)
         tfdata = _compile(
             source,
             varfile,
@@ -1001,6 +1037,7 @@ def run_interactive_html(
                 "not found. See the server log on stderr."
             )
 
+        _record_rendered(produced, outdir)
         result: Dict[str, Any] = {"path": str(produced), "provider": provider}
         if messages:
             result["messages"] = messages
@@ -1125,6 +1162,7 @@ def run_render_graph(
     name = _validate_outfile(outfile)
     outdir = get_output_dir()
     outdir.mkdir(parents=True, exist_ok=True)
+    _refuse_links(outdir, name)
     graph_path = outdir / f"{name}.tvg.json"
     with open(graph_path, "w", encoding="utf-8") as fh:
         json.dump(graph, fh, indent=2)
@@ -1150,16 +1188,21 @@ def run_render_graph(
     return result
 
 
-# File types a diagram call writes. Files of these types directly inside the
-# output folder can be opened and read.
-_OUTPUT_SUFFIXES = {".png", ".svg", ".pdf", ".drawio", ".json", ".yml", ".dot", ".html"}
+# Names a diagram call gives its files. Files named like this directly inside
+# the output folder can be opened and read; a package.json or index.html that
+# happens to be there cannot.
+_OUTPUT_NAME = re.compile(
+    r".+(\.tvg\.json|\.annotations\.yml|\.drawio|\.dot\.[a-z0-9]+"
+    r"|-(aws|azure|gcp)\.html)",
+    re.IGNORECASE,
+)
 
 
 def _rendered_file(path: str) -> Path:
     """Resolve ``path`` and check it is a diagram file this server may open.
 
-    Allowed: a file this process wrote, or a file of a type TerraVision
-    writes that sits directly in the configured output folder. The second
+    Allowed: a file this process wrote, or a file named the way TerraVision
+    names its files that sits directly in the configured output folder. The second
     rule keeps a diagram's buttons working after the server restarts (an
     update, an app restart), when this process never saw the file; before,
     every earlier diagram's buttons failed. Anything else, including a path
@@ -1182,7 +1225,7 @@ def _rendered_file(path: str) -> Path:
         if (
             outdir is not None
             and resolved.parent == outdir
-            and resolved.suffix.lower() in _OUTPUT_SUFFIXES
+            and _OUTPUT_NAME.fullmatch(resolved.name)
         ):
             return resolved
     raise McpServiceError(
