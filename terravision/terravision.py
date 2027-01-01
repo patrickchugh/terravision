@@ -10,6 +10,7 @@ import modules.agentcore_project as agentcore_project
 import modules.annotations as annotations
 import modules.drawing as drawing
 import modules.graphmaker as graphmaker
+import modules.gitlibs as gitlibs
 import modules.html_renderer as html_renderer
 import modules.helpers as helpers
 import modules.interpreter as interpreter
@@ -238,6 +239,7 @@ def compile_tfdata(
         Enriched tfdata dictionary with graphdict and metadata
     """
     already_processed = False
+    gitlibs.start_run()
     if planfile:
         validators.validate_pregenerated_inputs(planfile, graphfile, source)
         tfdata = tfwrapper.process_pregenerated_source(

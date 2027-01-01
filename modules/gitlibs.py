@@ -8,13 +8,16 @@ Terraform Enterprise. Supports SSH, HTTPS, and registry URL formats.
 import os
 import re
 import shutil
+import signal
 import stat
+import subprocess
 import tarfile
 import tempfile
+import threading
 import zipfile
 from pathlib import Path
 from sys import exit
-from typing import Dict, List, Tuple, Any, Optional
+from typing import Dict, List, Set, Tuple, Any, Optional
 from urllib.parse import urlparse
 
 import click
@@ -440,6 +443,16 @@ def _resolve_registry_download_url(
     return None
 
 
+def _is_registry_source(sourceURL: str) -> bool:
+    """Whether a source names a registry module, not a repository or archive."""
+    return not (
+        _is_http_archive(sourceURL)
+        or "git::" in sourceURL
+        or sourceURL.startswith("git@git")
+        or (helpers.check_for_domain(sourceURL) and _is_git_hosting_url(sourceURL))
+    )
+
+
 def get_clone_url(sourceURL: str, version_constraint: str = "") -> Tuple[str, str, str]:
     """Parse source URL and extract git clone URL, subfolder, and tag.
 
@@ -730,13 +743,6 @@ def _handle_registry_url(
         subfolder = subfolder_array[1].split("?")[0]
         gitaddress = subfolder_array[0]
 
-    # Check cache before fetching from registry
-    module_repo = gitaddress.replace("/", "_")
-    module_cache_path = os.path.join(MODULE_DIR, module_repo)
-
-    if os.path.exists(module_cache_path):
-        return gitaddress, subfolder, ""
-
     # Fetch module source URL from registry API
     r: Optional[requests.Response] = None
     try:
@@ -900,6 +906,227 @@ def _check_git_ref(ref: str, sourceURL: str) -> None:
         exit(1)
 
 
+# Longest wait, in seconds, to learn whether a saved copy is current. Some
+# firewalls leave a connection hanging instead of refusing it.
+CHECK_SECONDS: float = 5
+
+# What this run has found out: the commit each (repository, ref) is at, "" when
+# it could not be asked, and the hosts that did not answer in time.
+_remote_commits: Dict[Tuple[str, str], str] = {}
+_silent_hosts: Set[str] = set()
+
+
+# Set by git for the hooks it runs, to name the repository they belong to.
+# Any git command that inherits them works on that repository, whatever folder
+# it is told to use.
+_CALLING_REPOSITORY = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_NAMESPACE",
+    "GIT_PREFIX",
+)
+
+
+def _leave_calling_repository() -> None:
+    """Keep git away from the repository whose hook started TerraVision."""
+    for name in _CALLING_REPOSITORY:
+        os.environ.pop(name, None)
+
+
+def start_run() -> None:
+    """Forget the last run's checks: a server process outlives one diagram."""
+    _leave_calling_repository()
+    _remote_commits.clear()
+    _silent_hosts.clear()
+
+
+def _host(url: str) -> str:
+    """Host of a git or registry address, also of git@host:org/repo."""
+    address = url.split("://", 1)[-1].split("/", 1)[0]
+    return address.rsplit("@", 1)[-1].split(":", 1)[0]
+
+
+def _git_quietly(args: List[str], timeout: Optional[float] = None) -> Optional[str]:
+    """Run git without ever asking for a password; None when it fails.
+
+    Output goes to a file, not a pipe: git's own helper processes keep a pipe
+    open after git is stopped, and reading it would outlast the timeout.
+    """
+    _leave_calling_repository()
+    env = {
+        **os.environ,
+        "GIT_TERMINAL_PROMPT": "0",
+        "GCM_INTERACTIVE": "never",
+        "GIT_ASKPASS": "true",
+        "SSH_ASKPASS": "true",
+        "SSH_ASKPASS_REQUIRE": "never",
+    }
+    with tempfile.TemporaryFile() as output:
+        try:
+            process = subprocess.Popen(
+                ["git", *args],
+                stdin=subprocess.DEVNULL,
+                stdout=output,
+                stderr=subprocess.DEVNULL,
+                env=env,
+                start_new_session=True,  # no terminal for ssh to ask on
+            )
+        except OSError:
+            return None
+        try:
+            process.wait(timeout)
+        except subprocess.TimeoutExpired:
+            if os.name == "posix":
+                os.killpg(process.pid, signal.SIGKILL)
+            process.kill()
+            process.wait()
+            raise
+        output.seek(0)
+        text = output.read().decode("utf-8", "replace")
+    return text if process.returncode == 0 else None
+
+
+def _remote_commit(url: str, ref: str) -> str:
+    """Commit that *ref* (default branch if empty) is at now, "" if unknown."""
+    key = (url, ref)
+    if key in _remote_commits:
+        return _remote_commits[key]
+    _remote_commits[key] = ""
+    if _host(url) in _silent_hosts:
+        return ""
+    # Most specific last: git clone --branch prefers a branch to a tag, and a
+    # tag's ^{} entry is the commit it points to
+    names = (
+        [f"refs/tags/{ref}", f"refs/tags/{ref}^{{}}", f"refs/heads/{ref}"]
+        if ref
+        else ["HEAD"]
+    )
+    try:
+        listing = _git_quietly(["ls-remote", "--", url, *names], CHECK_SECONDS)
+    except subprocess.TimeoutExpired:
+        _silent_hosts.add(_host(url))
+        return ""
+    found = {}
+    for line in (listing or "").splitlines():
+        commit, _, name = line.partition("\t")
+        found[name] = commit
+    for name in names:
+        _remote_commits[key] = found.get(name, _remote_commits[key])
+    return _remote_commits[key]
+
+
+def _registry_answers(sourceURL: str) -> bool:
+    """Whether a module's registry can be reached, within CHECK_SECONDS."""
+    host = _host(sourceURL) if helpers.check_for_domain(sourceURL) else ""
+    host = host or "registry.terraform.io"
+    if host in _silent_hosts:
+        return False
+    answers = []
+
+    def ask() -> None:
+        try:
+            requests.get(
+                f"https://{host}/.well-known/terraform.json", timeout=CHECK_SECONDS
+            )
+            answers.append(True)
+        except requests.RequestException:
+            pass
+
+    # In a thread: the timeout of a request does not cover looking up the name
+    thread = threading.Thread(target=ask, daemon=True)
+    thread.start()
+    thread.join(CHECK_SECONDS)
+    if not answers:
+        _silent_hosts.add(host)
+    return bool(answers)
+
+
+def _saved_commit(codepath: str) -> str:
+    """Commit a saved copy is at, "" when it is not a complete clone."""
+    if not os.path.isdir(os.path.join(codepath, ".git")):
+        return ""
+    try:
+        return git.Repo(codepath).head.commit.hexsha
+    except (git.GitError, ValueError, OSError):
+        return ""
+
+
+def _update_saved_copy(codepath: str, url: str, ref: str, commit: str) -> bool:
+    """Bring a saved copy to *commit*; on failure it is left as it was."""
+    if _saved_commit(codepath):
+        in_copy = ["-C", codepath]
+        if (
+            _git_quietly([*in_copy, "fetch", "--quiet", "--", url, commit]) is not None
+            or _git_quietly([*in_copy, "fetch", "--quiet", "--", url, ref or "HEAD"])
+            is not None
+        ) and _git_quietly([*in_copy, "reset", "--hard", commit]) is not None:
+            return True
+    # Not a clone, or one git cannot update: download it again beside it
+    fresh = codepath + ".new"
+    try:
+        _clone_full_repo(url, "", ref, fresh)
+    except SystemExit:
+        return False
+    shutil.rmtree(codepath, ignore_errors=True)
+    if os.path.exists(codepath):
+        shutil.rmtree(fresh, ignore_errors=True)
+        return False
+    os.rename(fresh, codepath)
+    return True
+
+
+def _use_saved_copy(codepath: str, sourceURL: str, version: str) -> str:
+    """Folder of a module saved by an earlier run, updated if it has changed.
+
+    Works without a network: when the source cannot be asked, the saved copy
+    is used as it is.
+
+    Args:
+        codepath: Folder of the saved copy
+        sourceURL: Source URL of the module
+        version: Terraform version constraint
+
+    Returns:
+        Path of the module's folder in the saved copy
+    """
+    if _is_registry_source(sourceURL):
+        # Only the registry knows the repository, but the folder is in the source
+        url, ref = "", ""
+        subfolder = sourceURL.split("://", 1)[-1].partition("//")[2].split("?")[0]
+        if _registry_answers(sourceURL):
+            try:
+                url, subfolder, ref = get_clone_url(sourceURL, version)
+            except SystemExit:
+                pass
+    else:
+        url, subfolder, ref = get_clone_url(sourceURL, version)
+    subfolder = _safe_subfolder(subfolder, sourceURL)
+    _check_git_ref(ref, sourceURL)
+    folder = os.path.join(codepath, subfolder)
+
+    if url and _is_http_archive(url):
+        click.echo(f"  Using the saved copy of {sourceURL}")
+        return folder  # an archive has no commit to compare
+    commit = _remote_commit(url, ref) if url else ""
+    if commit and commit == _saved_commit(codepath):
+        click.echo(f"  Using the saved copy of {sourceURL}: nothing has changed")
+    elif commit and _update_saved_copy(codepath, url, ref, commit):
+        click.echo(f"  Updated the saved copy of {sourceURL}")
+    else:
+        click.echo(
+            click.style(
+                f"  Could not check {sourceURL} for changes: using the saved "
+                f"copy, which may be out of date",
+                fg="cyan",
+            )
+        )
+    return folder
+
+
 def _terraform_package(module_dir: str) -> str:
     """Folder of the whole package Terraform downloaded *module_dir* in.
 
@@ -958,8 +1185,9 @@ def clone_files(
     """Find a module's code, downloading it only when Terraform has not.
 
     Main entry point for retrieving Terraform module code. Uses the modules
-    Terraform downloaded (from terraform init) where they are, then
-    TerraVision's own cache, and finally clones from the remote source.
+    Terraform downloaded (from terraform init) where they are, then the copy
+    an earlier run saved, updated if it has changed, and finally clones from
+    the remote source.
 
     Args:
         sourceURL: Source URL of the module (git URL, registry URL, or local path)
@@ -983,12 +1211,6 @@ def clone_files(
         return _use_terraform_module(
             tf_module_dir, sourceURL, tempdir, module, module_key
         )
-
-    # Parse the URL to extract subfolder before sanitizing
-    # This is needed to handle registry modules with subfolders (e.g., module//subfolder)
-    githubURL, subfolder, git_tag = get_clone_url(sourceURL, version)
-    subfolder = _safe_subfolder(subfolder, sourceURL)
-    _check_git_ref(git_tag, sourceURL)
 
     # Extract the base URL without subfolder (before //) for cache path generation
     # This ensures that modules with subfolders (e.g., module//subfolder) are cached correctly
@@ -1040,9 +1262,12 @@ def clone_files(
     )
     codepath = os.path.join(MODULE_DIR, reponame) + f";{module};"
 
-    # Return cached module if it exists
     if os.path.exists(codepath):
-        return _handle_cached_module(codepath, tempdir, module, reponame, subfolder)
+        return _use_saved_copy(codepath, sourceURL, version)
+
+    githubURL, subfolder, git_tag = get_clone_url(sourceURL, version)
+    subfolder = _safe_subfolder(subfolder, sourceURL)
+    _check_git_ref(git_tag, sourceURL)
 
     # Clone new module
     if module != "main":
@@ -1067,51 +1292,6 @@ def clone_files(
     return os.path.join(codepath, subfolder)
 
 
-def _handle_cached_module(
-    codepath: str, tempdir: str, module: str, reponame: str, subfolder: str
-) -> str:
-    """Handle retrieval of cached module.
-
-    Returns path to cached module without re-downloading. Copies to temp
-    directory if needed for isolation.
-
-    Args:
-        codepath: Path to cached module
-        tempdir: Temporary directory for module copies
-        module: Module name
-        reponame: Repository name
-        subfolder: Subfolder path within the module (empty string if none)
-
-    Returns:
-        Path to cached module directory including subfolder
-    """
-    click.echo(
-        f"  Skipping download of module {reponame}, "
-        f"found existing folder in module cache"
-    )
-
-    temp_module_path = os.path.join(tempdir, f";{module};{reponame}")
-
-    # Determine correct module path
-    if f";{module};" in codepath and module != "main":
-        codepath_module = os.path.join(codepath, module)
-        if not os.path.exists(codepath_module):
-            codepath_module = codepath
-    else:
-        codepath_module = codepath
-
-    # Copy to temp directory if not already there
-    if not os.path.exists(temp_module_path):
-        if not os.path.exists(codepath_module):
-            codepath_module = codepath
-        shutil.copytree(codepath_module, temp_module_path)
-
-    # When subfolder is specified, navigate from codepath root (matches fresh clone behavior)
-    if subfolder:
-        return os.path.join(codepath, subfolder)
-    return codepath_module
-
-
 def _clone_full_repo(githubURL: str, subfolder: str, tag: str, codepath: str) -> str:
     """Clone entire repository.
 
@@ -1127,6 +1307,7 @@ def _clone_full_repo(githubURL: str, subfolder: str, tag: str, codepath: str) ->
     Returns:
         Subfolder path within cloned repository
     """
+    _leave_calling_repository()
     # Parse URL if not already a domain URL
     if not helpers.check_for_domain(githubURL):
         githubURL, subfolder, tag = get_clone_url(githubURL)

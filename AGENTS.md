@@ -629,7 +629,7 @@ See `specs/EXPECTED_JSON_MODIFICATION_POLICY.md` for complete policy.
 - Requires external dependencies: Graphviz (`dot`), Git, Terraform
 - **Optional**: Terragrunt v0.50+ (only needed when `--source` points to a Terragrunt project; auto-detected via `terragrunt.hcl` presence)
 - Security groups require special handling due to complex ingress/egress rules
-- Module paths must be resolvable (read in place from Terraform's `.terraform/modules`; only what is missing there is cloned to `~/.terravision/`)
+- Module paths must be resolvable (read in place from Terraform's `.terraform/modules`; only what is missing there is cloned to `~/.terravision/`, where later runs update it if it changed and use it as it is when offline)
 - JSON debug files from different TerraVision versions may not be compatible
 
 ### Resource Graph Depends on Terraform Plan (Critical)
