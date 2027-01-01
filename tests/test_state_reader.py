@@ -285,3 +285,60 @@ def test_visualise_shows_state_messages_or_stops(monkeypatch, tmp_path, fails):
     else:
         assert result.exit_code == 0 and "values from s.json" in result.output
         assert drawn == ["architecture-gcp"]
+
+
+def _attribute(name):
+    return {"type": "get_attr", "value": name}
+
+
+def _index(value):
+    kind = "number" if isinstance(value, int) else "string"
+    return {"type": "index", "value": {"value": value, "type": kind}}
+
+
+@pytest.mark.parametrize(
+    "paths,attributes,shown",
+    [
+        (
+            [[_attribute("triggers"), _index("conn")]],
+            {"triggers": {"conn": SECRET, "ok": "plain"}},
+            {"triggers": {"conn": "(sensitive)", "ok": "plain"}},
+        ),
+        (
+            [[_attribute("rules"), _index(1), _attribute("text")]],
+            {"rules": [{"text": "plain"}, {"text": SECRET}]},
+            {"rules": [{"text": "plain"}, {"text": "(sensitive)"}]},
+        ),
+        # An attribute that takes any type is stored beside its type
+        (
+            [[_attribute("input"), _index("text")]],
+            {"input": {"value": {"text": SECRET}, "type": ["object", {}]}},
+            {"input": {"value": {"text": "(sensitive)"}, "type": ["object", {}]}},
+        ),
+        # A step that cannot be read hides everything from there on
+        (
+            [[_attribute("rules"), {"type": "index", "value": {"value": None}}]],
+            {"rules": [SECRET], "ok": "plain"},
+            {"rules": "(sensitive)", "ok": "plain"},
+        ),
+        # The whole attribute and a part of it, in either order
+        (
+            [[_attribute("tags")], [_attribute("tags"), _index("a")]],
+            {"tags": {"a": SECRET, "b": SECRET}},
+            {"tags": "(sensitive)"},
+        ),
+        (
+            [[_attribute("tags"), _index("a")], [_attribute("tags")]],
+            {"tags": {"a": SECRET, "b": SECRET}},
+            {"tags": "(sensitive)"},
+        ),
+    ],
+)
+def test_raw_state_hides_values_inside_maps_and_lists(paths, attributes, shown):
+    resource = {
+        "mode": "managed",
+        "type": "null_resource",
+        "name": "x",
+        "instances": [{"attributes": attributes, "sensitive_attributes": paths}],
+    }
+    assert dict(state_reader._from_raw_state([resource])) == {"null_resource.x": shown}

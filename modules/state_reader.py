@@ -22,8 +22,9 @@ a secret (password, token, private key...), before anything reaches the page.
 
 import json
 import re
+from itertools import takewhile
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 REDACTED = "(sensitive)"
 
@@ -92,21 +93,36 @@ def _from_raw_state(resources: List[Dict[str, Any]]) -> Iterable[Tuple[str, Dict
             )
 
 
+def _step_name(step: Any) -> Optional[str]:
+    """The attribute, map key or list index a path step names, as text.
+
+    Raw state writes an attribute as {"value": "tags"} and a key or index as
+    {"value": {"value": 0, "type": "number"}}.
+    """
+    name = step.get("value") if isinstance(step, dict) else None
+    if isinstance(name, dict):
+        name = name.get("value")
+    return None if name is None or isinstance(name, (dict, list)) else str(name)
+
+
 def _paths_to_mask(paths: List[Any]) -> Dict[str, Any]:
-    """Raw state's list of sensitive paths, as a show-json style mask."""
+    """Raw state's list of sensitive paths, as a show-json style mask.
+
+    A path with a step that names nothing hides everything from there on.
+    """
     mask: Dict[str, Any] = {}
     for path in paths:
         steps = path if isinstance(path, list) else [path]
-        node = mask
-        names = [s.get("value") for s in steps if isinstance(s, dict) and "value" in s]
+        names = list(takewhile(lambda n: n is not None, map(_step_name, steps)))
         if not names:
             continue
+        node = mask
         for name in names[:-1]:
-            child = node.get(str(name))
-            if not isinstance(child, dict):
-                child = node[str(name)] = {}
-            node = child
-        node[str(names[-1])] = True
+            node = node.setdefault(name, {})
+            if node is True:
+                break  # all of it is hidden already
+        else:
+            node[names[-1]] = True
     return mask
 
 
@@ -140,7 +156,12 @@ def _redact(value: Any, mask: Any, key: str = "") -> Any:
         return REDACTED
     if isinstance(value, dict):
         sub = mask if isinstance(mask, dict) else {}
-        return {k: _redact(v, sub.get(k, False), k) for k, v in value.items()}
+        hidden = {k: _redact(v, sub.get(k, False), k) for k, v in value.items()}
+        if value.keys() == {"value", "type"}:
+            # Raw state keeps an attribute of any type beside its type, and
+            # leaves that step out of the paths
+            hidden["value"] = _redact(hidden["value"], sub, key)
+        return hidden
     if isinstance(value, list):
         return [_redact(v, _item_mask(mask, i), key) for i, v in enumerate(value)]
     return value
