@@ -563,7 +563,7 @@ def draw(
     iconsize: int,
     title: str,
 ) -> None:
-    """Draw architecture diagram from Terraform code."""
+    """Draw architecture diagram from Terraform or JSON files."""
     _install_excepthook(debug)
     _show_banner()
 

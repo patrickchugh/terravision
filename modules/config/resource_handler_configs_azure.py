@@ -6,8 +6,18 @@ Patterns support wildcards via substring matching.
 
 RESOURCE_HANDLER_CONFIGS = {
     "azurerm_virtual_network": {
-        "description": "Pure Function: Handle Azure Virtual Network relationships - network boundary containers",
-        "additional_handler_function": "azure_handle_vnet",
+        "description": "Pure Config-Driven: Draw each subnet in the virtual network its virtual_network_name refers to, and nowhere else",
+        "transformations": [
+            {
+                "operation": "place_by_reference",
+                "params": {
+                    "child_patterns": ["azurerm_subnet."],
+                    "attribute": "virtual_network_name",
+                    "parent_type": "azurerm_virtual_network",
+                    "only_parent": True,
+                },
+            },
+        ],
     },
     # NSG: resolve association resources into connections, place NSG in subnet as a node
     "azurerm_network_security_group": {
@@ -230,10 +240,31 @@ RESOURCE_HANDLER_CONFIGS = {
     # Runs last: sweeps up services that belong to no network boundary so they
     # stop floating loose around the diagram
     "azurerm_": {
-        "description": "Pure Config-Driven: Group shared services into a single Shared Services box",
+        "description": "Pure Config-Driven: Draw each VM in the subnet of its network interface and each zonal copy in its zone, and group shared services into a single Shared Services box",
+        "numbered_transformations": [
+            # A VM names its network interfaces, not its subnet. One with an
+            # interface in each of several subnets (a firewall) goes in the
+            # virtual network holding them, as these are drawn by hand
+            {
+                "operation": "place_by_reference",
+                "params": {
+                    "child_patterns": [
+                        "azurerm_virtual_machine.",
+                        "azurerm_linux_virtual_machine.",
+                        "azurerm_windows_virtual_machine.",
+                        # Renamed by AZURE_NODE_VARIANTS
+                        "azurerm_virtual_machine_appliance.",
+                    ],
+                    "attribute": "network_interface_ids",
+                    "parent_type": "azurerm_subnet",
+                    "beside_type": "azurerm_network_interface",
+                    "shared_parent_type": "azurerm_virtual_network",
+                },
+            },
+        ]
         # Each numbered VM, scale set or node pool instance in the box of its
         # availability zone, one box per zone in each subnet (issue #344)
-        "numbered_transformations": [
+        + [
             {
                 "operation": "insert_intermediate_node",
                 "params": {

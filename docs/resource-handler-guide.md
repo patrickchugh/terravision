@@ -19,14 +19,6 @@
    - [Hybrid Handler](#2-hybrid-handler)
    - [Pure Function Handler](#3-pure-function-handler)
 6. [Available Transformers](#available-transformers)
-   - [Resource Expansion](#resource-expansion-2-transformers)
-   - [Resource Grouping](#resource-grouping-4-transformers)
-   - [Connections](#connections-11-transformers)
-   - [Graph Manipulation](#graph-manipulation-1-transformer)
-   - [Metadata Operations](#metadata-operations-1-transformer)
-   - [Cleanup](#cleanup-1-transformer)
-   - [Variants](#variants-2-transformers)
-   - [Pipeline](#pipeline-1-orchestrator)
 7. [Resource Consolidation](#resource-consolidation)
 8. [Decision Guide](#decision-guide)
    - [Decision Tree](#decision-tree)
@@ -150,7 +142,7 @@ EC2 → Security Group (simple dependency arrow)
 
 ### Three Handler Types
 
-#### 1. Pure Config-Driven (7 AWS handlers)
+#### 1. Pure Config-Driven (23 AWS handlers)
 
 **Use when**: Simple, repetitive operations (expand, move, link, delete)
 
@@ -169,16 +161,9 @@ EC2 → Security Group (simple dependency arrow)
 }
 ```
 
-**Current AWS handlers**:
-- `aws_eks_node_group` - Expand per subnet
-- `aws_eks_fargate_profile` - Expand per subnet
-- `aws_autoscaling_group` - Link to subnets
-- `random_string` - Disconnect
-- `aws_vpc_endpoint` - Move and delete
-- `aws_db_subnet_group` - Move and delete
-- `aws_` (pattern) - Group shared services
+See [Current State (AWS)](#current-state-aws) for the list.
 
-#### 2. Hybrid (3 AWS handlers)
+#### 2. Hybrid (4 AWS handlers)
 
 **Use when**: Common operations + unique logic
 
@@ -198,12 +183,9 @@ EC2 → Security Group (simple dependency arrow)
 }
 ```
 
-**Current AWS handlers**:
-- `aws_subnet` - Metadata prep (before) + insert_intermediate_node transformer (51→39 lines, 24% reduction)
-- `aws_cloudfront_distribution` - Link transformers + custom origin parsing
-- `aws_efs_file_system` - Bidirectional link transformer + custom cleanup logic
+See [Current State (AWS)](#current-state-aws) for the list.
 
-#### 3. Pure Function (6 AWS handlers)
+#### 3. Pure Function (5 AWS handlers)
 
 **Use when**: Complex logic that can't be expressed declaratively
 
@@ -222,13 +204,7 @@ EC2 → Security Group (simple dependency arrow)
 }
 ```
 
-**Current AWS specific handlers**:
-- `aws_appautoscaling_target` - Count propagation + connection redirection
-- `aws_security_group` - Reverse relationships
-- `aws_lb` - Metadata parsing
-- `aws_ecs` - Conditional logic
-- `aws_eks` - Cluster grouping + Karpenter
-- `helm_release` - Chart-specific logic
+See [Current State (AWS)](#current-state-aws) for the list.
 
 ### Why Hybrid Architecture?
 
@@ -409,127 +385,29 @@ Uses only custom Python function for complex logic that can't be expressed with 
 
 ## Available Transformers
 
-All transformers are defined in `modules/resource_transformers.py`. Total: **23 generic transformers** + 1 pipeline orchestrator.
+All transformers are defined in `modules/resource_transformers.py`. These 17 can be named in a config's `transformations`; each function's docstring describes its parameters.
 
-### Resource Expansion (2 transformers)
+| Transformer | What it does | Parameters |
+| --- | --- | --- |
+| `expand_to_numbered_instances` | One copy per subnet (`~1`, `~2`), each in its own box | `resource_pattern`, `subnet_key`, `skip_if_numbered`, `inherit_connections`, `parent_pattern`, `default_parent_name`, `numbered_children` |
+| `expand_shared_children` | Each box gets its own copy of something it shares with others | `parent_pattern`, `child_pattern`, `skip_if_numbered` |
+| `insert_intermediate_node` | parent → child becomes parent → middle → child (VPC → AZ → subnet) | `parent_pattern`, `child_pattern`, `intermediate_node_generator`, `create_if_missing`, `one_per_parent`, `plan_metadata_keys` |
+| `place_by_reference` | Into the box an attribute names, when Terraform draws no link for it (a subnet's `virtual_network_name`) | `child_patterns`, `attribute`, `parent_type`, `beside_type`, `shared_parent_type`, `only_parent` |
+| `group_by_provider_region` | Into a box per region, when a type spans several | `resource_type`, `region_type`, `use_default_region`, `companion_types` |
+| `move_to_vpc_parent` | Up from subnets to the network above them | `resource_pattern`, `container_pattern`, `parent_pattern`, `through_pattern` |
+| `move_into_group` | Into one named box, or one per separate system | `resource_pattern`, `group_name`, `detach_incoming`, `skip_hidden`, `entry_patterns`, `shared_patterns` |
+| `group_shared_services` | Into the shared services box, or another named box, from `minimum` resources | `service_patterns`, `group_name`, `always_include`, `skip_contained`, `minimum` |
+| `auto_group_by_type` | Into a box per type, when there are many of one type | `resource_types`, `threshold`, `any_type_minimum`, `group_prefix` |
+| `link_via_shared_child` | source ← middle ← target becomes source → target | `source_pattern`, `target_pattern`, `remove_intermediate` |
+| `link_via_common_connection` | source → middle ← target becomes source → target | `source_pattern`, `target_pattern`, `remove_shared_connection` |
+| `link_peers_via_intermediary` | middle → a and middle → b becomes a → b | `intermediary_pattern`, `source_pattern`, `target_pattern`, `remove_intermediary` |
+| `create_transitive_links` | a → b → c becomes a → c | `source_pattern`, `intermediate_pattern`, `target_pattern`, `remove_intermediate` |
+| `link_by_metadata_pattern` | A link when an attribute contains some text | `source_pattern`, `target_resource`, `metadata_key`, `metadata_value_pattern` |
+| `bidirectional_link` | A link in both directions | `source_pattern`, `target_pattern`, `cleanup_reverse` |
+| `redirect_to_security_group` | Links to the network become links to the resource's security group | `resource_pattern`, `network_pattern`, `firewall_pattern` |
+| `delete_nodes` | Removes configuration parts another icon already shows | `resource_pattern`, `remove_from_parents` |
 
-- **expand_to_numbered_instances** - Create numbered instances per subnet (~1, ~2, ~3)
-  - Expands resources across multiple subnets with instance numbers
-  - Example: `aws_eks_node_group.workers` → `aws_eks_node_group.workers~1`, `aws_eks_node_group.workers~2`
-  - Parameters: `resource_pattern`, `subnet_key`, `skip_if_numbered`, `inherit_connections`
-  
-- **clone_with_suffix** - Duplicate resources with numbered suffixes
-  - Creates copies of resources with incremental numbers
-  - Parameters: `resource_pattern`, `count`
-
-### Resource Grouping (4 transformers)
-
-- **create_group_node** - Create container/group nodes
-  - Adds grouping nodes to organize related resources
-  - Parameters: `group_name`, `children`, `metadata`
-  
-- **group_shared_services** - Group shared services together (IAM, CloudWatch, etc.)
-  - Consolidates commonly shared resources into a single group
-  - Parameters: `service_patterns`, `group_name`
-  
-- **move_to_parent** - Move resources between parents
-  - Relocates resources in the hierarchy
-  - Parameters: `resource_pattern`, `from_parent_pattern`, `to_parent_pattern`
-  
-- **move_to_vpc_parent** - Move resources to VPC level
-  - Specifically moves resources from subnets to VPC parent level
-  - Parameters: `resource_pattern`
-
-**⚠️ For Resource Consolidation**: Use `AWS_CONSOLIDATED_NODES` in `cloud_config_aws.py` instead of transformers. See "Resource Consolidation" section below.
-
-### Connections (11 transformers)
-
-- **link_resources** - Create connections between resources
-  - Adds new edges in the graph
-  - Parameters: `source_pattern`, `target_pattern`, `bidirectional`
-  
-- **unlink_resources** - Remove connections between resources
-  - Deletes specific edges
-  - Parameters: `source_pattern`, `target_pattern`
-  
-- **unlink_from_parents** - Remove child from parent connections
-  - Breaks parent-child relationships
-  - Parameters: `resource_pattern`, `parent_filter`
-  
-- **redirect_connections** - Redirect connections to different resources
-  - Changes connection targets
-  - Parameters: `from_resource_pattern`, `to_resource_pattern`, `parent_pattern`
-  
-- **redirect_to_security_group** - Redirect to security groups if present
-  - Redirects VPC connections to security groups when they exist
-  - Parameters: `resource_pattern`
-  
-- **match_by_suffix** - Link resources with matching ~N suffixes
-  - Connects resources with the same instance number
-  - Parameters: `source_pattern`, `target_pattern`
-  
-- **link_via_shared_child** - Create direct links when resources share a child
-  - Detects when both source and target connect to same intermediate, creates direct link
-  - Parameters: `source_pattern`, `target_pattern`, `remove_intermediate`
-  
-- **link_by_metadata_pattern** - Create links based on metadata patterns
-  - Uses metadata to determine connections
-  - Parameters: `source_pattern`, `target_resource`, `metadata_key`, `metadata_value_pattern`
-  
-- **create_transitive_links** - Create transitive connections through intermediates
-  - Pattern: a→b→c becomes a→c
-  - Parameters: `source_pattern`, `intermediate_pattern`, `target_pattern`, `remove_intermediate`
-  
-- **link_peers_via_intermediary** - Link peer resources that share an intermediary
-  - Pattern: intermediate→peer1 + intermediate→peer2 becomes peer1→peer2
-  - Parameters: `intermediary_pattern`, `source_pattern`, `target_pattern`, `remove_intermediary`
-  
-- **bidirectional_link** - Create bidirectional connections between resources
-  - Ensures connections exist in both directions
-  - Parameters: `source_pattern`, `target_pattern`, `cleanup_reverse`
-  
-- **replace_connection_targets** - Replace old connection targets with new ones
-  - Swaps connection endpoints
-  - Parameters: `source_pattern`, `old_target_pattern`, `new_target_pattern`
-
-### Graph Manipulation (1 transformer)
-
-- **insert_intermediate_node** - Insert intermediate nodes between parents and children
-  - Transforms: parent→child into parent→intermediate→child
-  - Example: VPC→subnet becomes VPC→AZ→subnet
-  - Handles node creation, metadata copying, and connection rewiring
-  - Parameters: `parent_pattern`, `child_pattern`, `intermediate_node_generator`, `create_if_missing`
-
-### Metadata Operations (1 transformer)
-
-- **propagate_metadata** - Copy metadata from source to target resources
-  - Supports copying specific keys or all keys
-  - Supports `propagate_to_children: true` to copy to all children
-  - Direction: "forward", "reverse", or "bidirectional"
-  - Parameters: `source_pattern`, `target_pattern`, `metadata_keys`, `direction`, `copy_from_connections`, `propagate_to_children`
-
-### Cleanup (1 transformer)
-
-- **delete_nodes** - Delete nodes from graph
-  - Removes resources and optionally their connections
-  - Parameters: `resource_pattern`, `remove_from_parents`
-
-### Variants (2 transformers)
-
-- **apply_resource_variants** - Apply resource type variants (e.g., Fargate vs EC2)
-  - Changes resource types based on metadata
-  - Parameters: `resource_pattern`, `variant_map`, `metadata_key`
-  
-- **apply_all_variants** - Apply all variants globally
-  - Applies all configured variants across the graph based on provider config
-  - Parameters: none (uses provider-specific NODE_VARIANTS config)
-
-### Pipeline (1 orchestrator)
-
-- **apply_transformation_pipeline** - Execute sequence of transformations
-  - Runs multiple transformations in order
-  - Automatically resolves function parameters ending in `_function` or `_generator`
-  - Parameters: `transformations` (list of transformation configs)
+Parameters ending in `_function` or `_generator` are names of Python functions, resolved by `apply_transformation_pipeline`. To merge several resources into one node, use `AWS_CONSOLIDATED_NODES` instead (see below).
 
 ---
 
@@ -1047,50 +925,46 @@ def benchmark_handler(handler_name, tfdata):
 
 ## Current State (AWS)
 
-### Pure Config-Driven (7 handlers)
+### Pure Config-Driven (23 handlers)
 
-- **aws_eks_node_group** - Expand node groups per subnet
-- **aws_eks_fargate_profile** - Expand Fargate profiles per subnet
-- **aws_autoscaling_group** - Link ASG to subnets
-- **random_string** - Disconnect random resources
-- **aws_vpc_endpoint** - Move to VPC and delete
-- **aws_db_subnet_group** - Move to VPC, redirect to security groups
-- **aws_** (pattern match) - Group shared services
+- `aws_eks_node_group` - Expand EKS node groups to numbered instances per subnet
+- `aws_eks_fargate_profile` - Expand Fargate profiles to numbered instances per subnet
+- `aws_iam_instance_profile` - Bridge IAM role connections through instance profiles to target resources (launch templates, EC2, etc.)
+- `aws_iam_role_policy_attachment` - Bridge IAM role connections through policy attachments to target policy
+- `aws_autoscaling_group` - Expand autoscaling groups to numbered instances per subnet, each with its own launch template and scaling policies
+- `random_string` - Remove random string resources
+- `aws_customer_gateway` - Draw customer gateways, the AWS record of a router on the customer's premises, inside a corporate data centre box outside the AWS Cloud
+- `aws_db_subnet_group` - Move DB subnet groups from subnets to VPC, redirect to security groups
+- `aws_cloudfront_distribution` - Connect CloudFront to the load balancers and other origins it serves
+- `aws_api_gateway_rest_api` - Link consolidated API Gateway to Lambda via shared lambda_permission connection
+- `aws_route_table` - Give each subnet its own copy of a route table shared with its siblings - a node can only be drawn in one cluster, so sharing leaves the other subnets empty and they drift out of their parent
+- `aws_subnet` - Give each subnet its own copy of a shared NAT gateway, then create availability zone nodes and link to subnets, reading each subnet's zone from the plan
+- `aws_lambda_function` - Move Lambda functions from subnets to VPC level to avoid duplication
+- `aws_elasticache_replication_group` - Expand replication groups to numbered instances per subnet
+- `aws_elasticache_cluster` - Expand ElastiCache clusters to numbered instances per subnet
+- `aws_sagemaker_endpoint` - Delete endpoint_configuration (consolidation via AWS_CONSOLIDATED_NODES)
+- `aws_vpc` - Draw each VPC in a box for its region when the VPCs span more than one region (single-region diagrams get no region box)
+- `aws_s3_bucket_notification` - Link S3 notifications to targets + create transitive S3 bucket → target links
+- `aws_secretsmanager_secret` - Link Secrets Manager to rotation Lambda functions
+- `aws_glue_catalog_table` - Link Glue Catalog tables to the S3 buckets they read (tables reach their databases through the Terraform graph)
+- `aws_appsync_graphql_api` - Consolidate AppSync resources + delete resolver nodes (consolidation via AWS_CONSOLIDATED_NODES)
+- `aws_lambda_event_source_mapping` - Draw each event source (SQS, Kinesis, DynamoDB Streams) straight to the Lambda function it triggers, without the mapping node
+- `aws_` - Group shared services and auto-group duplicated resource types (runs last)
 
-**Code Reduction**: 360 lines → 85 lines (70% reduction)
+### Hybrid (4 handlers)
 
-### Hybrid (3 handlers)
+- `aws_appautoscaling_target` - Number an autoscaling target and its service per subnet, and draw the target in the subnet in place of the service
+- `aws_efs_file_system` - Handle EFS mount targets and file system relationships
+- `aws_s3_bucket` - Draw S3 buckets in boxes for their regions when they span more than one, with an arrow for each replication between them
+- `aws_bedrockagentcore_` - Link AgentCore Identity to the user pool a runtime's or gateway's JWT authorizer validates tokens against, and mark MCP and A2A parts
 
-- **aws_subnet** - Metadata prep (before) + `insert_intermediate_node` transformer
-  - Creates VPC→AZ→subnet structure
-  - 51 lines → 39 lines (24% reduction)
-  
-- **aws_cloudfront_distribution** - Link transformers + custom origin parsing
-  - Generic link operations + domain-specific parsing
-  
-- **aws_efs_file_system** - Bidirectional link transformer + custom cleanup logic
-  - Generic bidirectional linking + specific cleanup
+### Pure Function (5 handlers)
 
-### Pure Function (6 handlers - too complex for config)
-
-- **aws_appautoscaling_target** - Count propagation + connection redirection
-  - Logic too specific: conditional copying, policy filtering
-  - Improved: removed dangerous `try/except: pass`, added explicit checks
-  
-- **aws_security_group** - Complex reverse relationship logic
-  - Bidirectional manipulation, dynamic naming
-  
-- **aws_lb** - Metadata parsing and connection redirection
-  - Target group parsing, connection management
-  
-- **aws_ecs** - Chart-specific conditional logic
-  - Task definition parsing, service relationships
-  
-- **aws_eks** - Complex cluster grouping and Karpenter detection
-  - Cluster organization, Karpenter support detection
-  
-- **helm_release** - Chart-specific conditional logic
-  - Chart-specific behavior, conditional resource creation
+- `aws_security_group` - Process security group relationships and reverse connections
+- `aws_lb` - Handle load balancer type variants and connections
+- `aws_eks` - Handle EKS cluster and node group configurations
+- `helm_release` - Handle helm release resources
+- `aws_bedrockagentcore_gateway_target` - Link a gateway target to the Lambda it calls when its ARN is written out literally (AWS_FORCED_ORIGIN sets the arrow directions)
 
 ---
 
@@ -1120,12 +994,7 @@ def benchmark_handler(handler_name, tfdata):
 - Transformation sequence shows exact steps
 - Handler type (config/hybrid/function) is clear
 
-### 5. Code Reduction
-- 70% reduction for simple handlers (360 lines → 85 lines for 7 AWS handlers)
-- 24% reduction for hybrid handlers (51 lines → 39 lines for aws_subnet)
-- Less code to maintain, fewer bugs
-
-### 6. Flexibility
+### 5. Flexibility
 - Use the right tool for each handler
 - Config for simple, code for complex
 - Gradual migration path from function to config

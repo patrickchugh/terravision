@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from modules.resource_handlers_aws import aws_handle_vpc_region_grouping
+from modules.config.resource_handler_configs_aws import RESOURCE_HANDLER_CONFIGS
+from modules.resource_transformers import apply_transformation_pipeline
 
 PROVIDERS = {
     "main.tf": [
@@ -13,6 +14,11 @@ PROVIDERS = {
         {"aws": {"alias": "dr", "region": "eu-west-1"}},
     ]
 }
+
+
+def _group(tfdata):
+    steps = RESOURCE_HANDLER_CONFIGS["aws_vpc"]["transformations"]
+    return apply_transformation_pipeline(tfdata, steps)
 
 
 def _tfdata(vpcs):
@@ -25,23 +31,19 @@ def _tfdata(vpcs):
 
 
 def test_vpcs_in_two_regions_get_region_boxes():
-    tfdata = aws_handle_vpc_region_grouping(
-        _tfdata({"primary": {}, "dr": {"provider": "${aws.dr}"}})
-    )
+    tfdata = _group(_tfdata({"primary": {}, "dr": {"provider": "${aws.dr}"}}))
     graph = tfdata["graphdict"]
     assert graph["tv_aws_region.us-east-1"] == ["aws_vpc.primary"]
     assert graph["tv_aws_region.eu-west-1"] == ["aws_vpc.dr"]
 
 
 def test_a_single_region_gets_no_region_box():
-    tfdata = aws_handle_vpc_region_grouping(_tfdata({"a": {}, "b": {}}))
+    tfdata = _group(_tfdata({"a": {}, "b": {}}))
     assert not any(k.startswith("tv_aws_region") for k in tfdata["graphdict"])
 
 
 def test_an_unknown_alias_leaves_that_vpc_alone():
-    tfdata = aws_handle_vpc_region_grouping(
-        _tfdata({"primary": {}, "x": {"provider": "${aws.nope}"}})
-    )
+    tfdata = _group(_tfdata({"primary": {}, "x": {"provider": "${aws.nope}"}}))
     assert not any(k.startswith("tv_aws_region") for k in tfdata["graphdict"])
 
 

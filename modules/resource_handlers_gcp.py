@@ -110,25 +110,98 @@ def generate_zone_node_name(
     return zone_node
 
 
+def _has_type(node: str, prefix: str) -> bool:
+    return helpers.get_no_module_name(node).startswith(prefix)
+
+
+def _subnet_of_each_template(tfdata: Dict[str, Any]) -> Dict[str, str]:
+    """The subnet each instance template's network interface is in.
+
+    Read from original_graphdict, the Terraform graph before any change:
+    handlers run in an order that depends on the resources in the plan, and
+    another may have moved a template already.
+    """
+    return {
+        template: subnet
+        for subnet, links in tfdata.get(
+            "original_graphdict", tfdata["graphdict"]
+        ).items()
+        if _has_type(subnet, "google_compute_subnetwork")
+        for template in links
+        if _has_type(template, "google_compute_instance_template")
+    }
+
+
+def _zone_box_in_subnet(tfdata: Dict[str, Any], subnet: str, zone: str) -> str:
+    """The box for a zone inside one subnet, created if it has none yet.
+
+    Several subnets can have resources in the same zone. A box is drawn in
+    one parent only, so each subnet gets its own copy (zone, zone~2).
+    """
+    graph = tfdata["graphdict"]
+    base = f"tv_gcp_zone.{zone}".replace("-", "_")
+    for child in graph[subnet]:
+        if child.startswith(base):
+            return child
+    existing = sum(node.startswith(base) for node in graph)
+    box = f"{base}~{existing + 1}" if existing else base
+    graph[box] = []
+    tfdata["meta_data"].setdefault(box, {"zone": zone})
+    graph[subnet].append(box)
+    return box
+
+
+def _add_group_instances(
+    tfdata: Dict[str, Any], igm: str, zone_box: str, template: str
+) -> None:
+    """Draw the target_size instances a group manager runs, in its zone."""
+    graph = tfdata["graphdict"]
+    plan = tfdata.get("original_metadata", {}).get(igm, {})
+    try:
+        size = int(plan.get("target_size") or 0)
+    except (ValueError, TypeError):
+        return
+    for i in range(1, size + 1):
+        instance = (
+            f"google_compute_instance.{plan.get('base_instance_name', 'instance')}~{i}"
+        )
+        graph.setdefault(instance, [])
+        tfdata["meta_data"].setdefault(
+            instance,
+            {
+                "zone": plan.get("zone", "unknown-zone"),
+                "synthetic": True,
+                "instance_template": template,
+            },
+        )
+        # In the zone's box, with an arrow from the group that manages it
+        for node in (zone_box, igm):
+            if instance not in graph[node]:
+                graph[node].append(instance)
+
+
+def _delete_zones_outside_subnets(tfdata: Dict[str, Any]) -> None:
+    """Remove zone boxes no subnet holds, left when a group was moved."""
+    graph = tfdata["graphdict"]
+    held = {
+        child
+        for node, children in graph.items()
+        if _has_type(node, "google_compute_subnetwork")
+        for child in children
+    }
+    for node in list(graph):
+        if node.startswith("tv_gcp_zone.") and node not in held:
+            helpers.delete_node(tfdata, node, delete_meta_data=True)
+
+
 def gcp_link_igms_to_subnet_zones(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Link instance group managers to zones and create synthetic VM instances.
 
     IGMs are zonal resources that should be organized:
     Subnet → Zone → IGM → Synthetic VMs (based on target_size)
 
-    This handler:
-    1. Builds subnet→template mapping from original_graphdict (unmodified Terraform graph)
-    2. Finds all instance group manager resources
-    3. Traces through their template to find the associated subnet using the mapping
-    4. Creates zone nodes under the appropriate subnets
-    5. Links IGMs to their respective zones
-    6. Creates synthetic VM instances as children of the IGM based on target_size
-
-    Why use original_graphdict:
-    - Handler execution order isn't fully deterministic (depends on resource type processing order)
-    - By the time this handler runs, other handlers may have already moved templates
-    - original_graphdict contains the pristine Terraform relationships before any modifications
-    - This makes the handler robust regardless of execution order
+    Each group's template says which subnet it is in. The group and its
+    instances are drawn in a box for its zone inside that subnet.
 
     Args:
         tfdata: Terraform data dictionary
@@ -141,169 +214,36 @@ def gcp_link_igms_to_subnet_zones(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     instances are created under it; no transformer follows a two-step reference
     or creates nodes from a size attribute.
     """
-    # Deduplication: Mark handler as already run to prevent duplicate processing
-    # Since this handler processes ALL IGMs at once, it should only run once total
+    # One run handles every group, and it is called once per matching type
     if tfdata.get("_gcp_igm_zones_processed"):
         return tfdata
     tfdata["_gcp_igm_zones_processed"] = True
 
-    # Build subnet→template mapping from original_graphdict
-    # We must use the unmodified Terraform graph because handlers execute in an
-    # undefined order based on which resource types are encountered during processing.
-    # By the time ANY handler runs, other handlers may have already modified the graph.
-    # original_graphdict is the architectural solution for accessing pristine relationships.
-    template_to_subnet = {}
-    original_graph = tfdata.get("original_graphdict", tfdata["graphdict"])
-    for resource, children in original_graph.items():
-        if helpers.get_no_module_name(resource).startswith("google_compute_subnetwork"):
-            for child in children:
-                if helpers.get_no_module_name(child).startswith(
-                    "google_compute_instance_template"
-                ):
-                    template_to_subnet[child] = resource
-
-    # Find all instance group manager resources (zonal only, not regional)
-    igm_resources = [
-        k
-        for k in tfdata["graphdict"]
-        if helpers.get_no_module_name(k).startswith(
-            "google_compute_instance_group_manager"
-        )
-        and not helpers.get_no_module_name(k).startswith(
-            "google_compute_region_instance_group_manager"
-        )
-        and k not in tfdata.get("hidden", [])
+    graph = tfdata["graphdict"]
+    subnet_of = _subnet_of_each_template(tfdata)
+    hidden = tfdata.get("hidden", [])
+    # Zonal groups only: a regional one's type has another prefix
+    groups = [
+        node
+        for node in graph
+        if _has_type(node, "google_compute_instance_group_manager")
+        and node not in hidden
     ]
-
-    for igm in igm_resources:
-        # Find the template this IGM references (IGM → Template after arrow reversal)
-        template = None
-        igm_children = tfdata["graphdict"].get(igm, [])
-        for child in igm_children:
-            if helpers.get_no_module_name(child).startswith(
-                "google_compute_instance_template"
-            ):
-                template = child
-                break
-
-        if not template:
+    for igm in groups:
+        # IGM → template, after arrow reversal
+        template = next(
+            (n for n in graph[igm] if _has_type(n, "google_compute_instance_template")),
+            None,
+        )
+        subnet = subnet_of.get(template)
+        # A zone box needs a subnet to be drawn in (FR-008a)
+        if not template or subnet not in graph:
             continue
+        zone = tfdata.get("original_metadata", {}).get(igm, {}).get("zone")
+        zone_box = _zone_box_in_subnet(tfdata, subnet, zone or "unknown-zone")
+        if igm not in graph[zone_box]:
+            graph[zone_box].append(igm)
+        _add_group_instances(tfdata, igm, zone_box, template)
 
-        # Look up the subnet from our pre-built mapping
-        subnet = template_to_subnet.get(template)
-        if not subnet:
-            continue
-
-        # Get zone from IGM metadata
-        original_meta = tfdata.get("original_metadata", {}).get(igm, {})
-        zone = original_meta.get("zone", "unknown-zone")
-
-        # Generate zone node name unique to this subnet
-        # IMPORTANT: Multiple subnets can have resources in the same physical GCP zone.
-        # For diagram clarity, we create separate zone instances per subnet (e.g., zone~1, zone~2)
-        # to avoid the issue where one zone node can't be drawn in multiple subnet parents.
-        zone_base = f"tv_gcp_zone.{zone}".replace("-", "_")
-
-        # Find or create a unique zone instance for THIS SPECIFIC SUBNET
-        # Look for existing zone instances already linked to this subnet
-        existing_zones = [
-            child
-            for child in tfdata["graphdict"].get(subnet, [])
-            if child.startswith(zone_base)
-        ]
-
-        if existing_zones:
-            # Reuse existing zone for this subnet
-            zone_node = existing_zones[0]
-        else:
-            # Create new numbered zone instance unique to this subnet
-            # Count how many instances of this zone already exist globally
-            existing_zone_count = len(
-                [k for k in tfdata["graphdict"] if k.startswith(zone_base)]
-            )
-            if existing_zone_count == 0:
-                # First instance - use base name without number
-                zone_node = zone_base
-            else:
-                # Subsequent instances - use numbered format
-                zone_node = f"{zone_base}~{existing_zone_count + 1}"
-
-        # CRITICAL: Handler guard to prevent hierarchy gaps (FR-008a)
-        # Verify subnet exists in graphdict before creating zone
-        if subnet not in tfdata["graphdict"]:
-            # Subnet missing - skip zone creation to prevent orphaned zone
-            import logging
-
-            logging.warning(
-                f"Skipping zone creation for IGM {igm}: subnet {subnet} not found in graphdict. "
-                f"This prevents FR-008a violation (zones without subnet parent)"
-            )
-            continue
-
-        # Create zone node if it doesn't exist
-        if zone_node not in tfdata["graphdict"]:
-            tfdata["graphdict"][zone_node] = []
-        if zone_node not in tfdata["meta_data"]:
-            tfdata["meta_data"][zone_node] = {"zone": zone}
-
-        # Link subnet → zone (if not already linked)
-        if zone_node not in tfdata["graphdict"][subnet]:
-            tfdata["graphdict"][subnet].append(zone_node)
-
-        # Link zone → IGM
-        if igm not in tfdata["graphdict"][zone_node]:
-            tfdata["graphdict"][zone_node].append(igm)
-
-        # Step 6: Create synthetic VM instances based on target_size
-        target_size = original_meta.get("target_size")
-        base_instance_name = original_meta.get("base_instance_name", "instance")
-
-        if target_size:
-            # Create synthetic VM instances as children of IGM
-            try:
-                num_instances = int(target_size)
-                for i in range(1, num_instances + 1):
-                    vm_name = f"google_compute_instance.{base_instance_name}~{i}"
-
-                    # Create VM node in graphdict if it doesn't exist
-                    if vm_name not in tfdata["graphdict"]:
-                        tfdata["graphdict"][vm_name] = []
-
-                    # Set metadata for synthetic VM
-                    if vm_name not in tfdata["meta_data"]:
-                        tfdata["meta_data"][vm_name] = {
-                            "zone": zone,
-                            "synthetic": True,  # Mark as synthetic
-                            "instance_template": template,
-                        }
-
-                    # Link Zone → VM (place VM inside the zone)
-                    if vm_name not in tfdata["graphdict"][zone_node]:
-                        tfdata["graphdict"][zone_node].append(vm_name)
-
-                    # Link IGM → VM (arrow showing "managed by" relationship)
-                    if vm_name not in tfdata["graphdict"][igm]:
-                        tfdata["graphdict"][igm].append(vm_name)
-            except (ValueError, TypeError):
-                # If target_size is not a valid integer, skip synthetic VM creation
-                pass
-
-    # Cleanup: Remove orphaned zones (zones not linked from any subnet)
-    # This can happen if zones were created but then IGMs were moved elsewhere
-    all_zones = [k for k in tfdata["graphdict"] if k.startswith("tv_gcp_zone.")]
-    for zone in all_zones:
-        # Check if this zone is a child of any subnet
-        is_linked = False
-        for resource, children in tfdata["graphdict"].items():
-            if helpers.get_no_module_name(resource).startswith(
-                "google_compute_subnetwork"
-            ):
-                if zone in children:
-                    is_linked = True
-                    break
-
-        # If zone is not linked from any subnet, remove it
-        if not is_linked:
-            helpers.delete_node(tfdata, zone, delete_meta_data=True)
-
+    _delete_zones_outside_subnets(tfdata)
     return tfdata

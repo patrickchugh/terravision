@@ -3,7 +3,7 @@
 TerraVision plans against empty local state, so no subnet has an id yet. Two
 handlers used to lose their way because of that:
 
-* ``expand_autoscaling_groups_to_subnets`` matched subnets by id and treated an
+* ``aws_autoscaling_group`` expansion matched subnets by id and treated an
   unknown id as a wildcard, so an autoscaling group set to
   ``aws_subnet.private[*].id`` was copied into the public and data subnets too.
   It now expands into the subnets the expression names, and falls back to id
@@ -20,6 +20,12 @@ import pytest
 from modules import helpers
 from modules import resource_handlers_aws as aws
 from modules import resource_transformers as transformers
+from modules.config.resource_handler_configs_aws import RESOURCE_HANDLER_CONFIGS
+
+
+def _expand(tfdata):
+    steps = RESOURCE_HANDLER_CONFIGS["aws_autoscaling_group"]["transformations"]
+    return transformers.apply_transformation_pipeline(tfdata, steps)
 
 
 def _tfdata(graphdict, meta_data):
@@ -61,7 +67,7 @@ def test_autoscaling_group_expands_only_into_named_subnets(expression):
     meta_data["aws_autoscaling_group.app"] = {"vpc_zone_identifier": expression}
     meta_data["aws_launch_template.app"] = {}
 
-    result = aws.expand_autoscaling_groups_to_subnets(_tfdata(graphdict, meta_data))
+    result = _expand(_tfdata(graphdict, meta_data))
 
     placed = {
         s: [c for c in children if "aws_autoscaling_group" in c]
@@ -89,7 +95,7 @@ def test_autoscaling_group_falls_back_to_id_matching_when_no_subnet_is_named():
         "vpc_zone_identifier": "${data.aws_subnets.private.ids}"
     }
 
-    result = aws.expand_autoscaling_groups_to_subnets(_tfdata(graphdict, meta_data))
+    result = _expand(_tfdata(graphdict, meta_data))
 
     expanded = [
         n for n in result["graphdict"] if n.startswith("aws_autoscaling_group.app~")

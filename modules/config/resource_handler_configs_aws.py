@@ -70,8 +70,23 @@ RESOURCE_HANDLER_CONFIGS = {
         ],
     },
     "aws_autoscaling_group": {
-        "description": "Pure Function: Expand autoscaling groups, launch templates and policies to numbered instances per subnet",
-        "additional_handler_function": "expand_autoscaling_groups_to_subnets",
+        "description": "Pure Config-Driven: Expand autoscaling groups to numbered instances per subnet, each with its own launch template and scaling policies",
+        "transformations": [
+            {
+                "operation": "expand_to_numbered_instances",
+                "params": {
+                    "resource_pattern": "aws_autoscaling_group",
+                    "subnet_key": "vpc_zone_identifier",
+                    # A group is drawn as a box: its other links would pull
+                    # what they point at (an EKS cluster) inside it
+                    "inherit_connections": False,
+                    "numbered_children": [
+                        "aws_launch_template",
+                        "aws_autoscaling_policy",
+                    ],
+                },
+            },
+        ],
     },
     "random_string": {
         "description": "Pure Config-Driven: Remove random string resources",
@@ -307,12 +322,31 @@ RESOURCE_HANDLER_CONFIGS = {
         ],
     },
     "aws_vpc": {
-        "description": "Pure Function: Draw each VPC in a box for its region when the VPCs span more than one region (single-region diagrams get no region box)",
-        "additional_handler_function": "aws_handle_vpc_region_grouping",
+        "description": "Pure Config-Driven: Draw each VPC in a box for its region when the VPCs span more than one region (single-region diagrams get no region box)",
+        "transformations": [
+            {
+                "operation": "group_by_provider_region",
+                "params": {
+                    "resource_type": "aws_vpc",
+                    "region_type": "tv_aws_region",
+                },
+            },
+        ],
     },
     "aws_s3_bucket": {
-        "description": "Pure Function: Group S3 buckets by region for cross-region replication scenarios",
-        "additional_handler_function": "aws_handle_s3_cross_region_grouping",
+        "description": "Hybrid: Draw S3 buckets in boxes for their regions when they span more than one, with an arrow for each replication between them",
+        "transformations": [
+            {
+                "operation": "group_by_provider_region",
+                "params": {
+                    "resource_type": "aws_s3_bucket",
+                    "region_type": "tv_aws_region",
+                    "use_default_region": False,
+                    "companion_types": ["aws_s3_bucket_versioning"],
+                },
+            },
+        ],
+        "additional_handler_function": "aws_link_s3_replication",
     },
     "aws_s3_bucket_notification": {
         "description": "Pure Config-Driven: Link S3 notifications to targets + create transitive S3 bucket → target links",

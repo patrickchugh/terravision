@@ -313,13 +313,13 @@ TerraVision uses a **config-driven resource handler architecture** per constitut
 
 **Decision Hierarchy** (attempt in order):
 1. Pure Config-Driven (preferred)
-2. Hybrid (common)
+2. Hybrid
 3. Pure Function (only when necessary)
 
 **Current AWS Handler Distribution**:
-- **Pure Config-Driven**: ~7% (e.g., `aws_eks_node_group`, `aws_elasticache_replication_group`)
-- **Hybrid**: ~79% (e.g., `aws_subnet`, `aws_cloudfront_distribution`, `aws_api_gateway_rest_api`)
-- **Pure Function**: ~14% (e.g., `aws_security_group`, `aws_lb`, `aws_sfn_state_machine`)
+- **Pure Config-Driven**: 23 of 32 (e.g., `aws_eks_node_group`, `aws_elasticache_replication_group`)
+- **Hybrid**: 4 of 32 (e.g., `aws_appautoscaling_target`, `aws_efs_file_system`, `aws_s3_bucket`)
+- **Pure Function**: 5 of 32 (e.g., `aws_security_group`, `aws_lb`, `aws_eks`)
 
 **1. Pure Config-Driven** (Preferred)
 - Uses only declarative transformation building blocks (17 available transformers)
@@ -327,19 +327,18 @@ TerraVision uses a **config-driven resource handler architecture** per constitut
 - Example: `aws_elasticache_replication_group` (expansion + suffix matching)
 - **When to use**: Pattern matches existing transformers exactly
 
-**2. Hybrid** (Most Common)
+**2. Hybrid**
 - Uses transformations + custom Python function
 - Transformations run first (or last via `handler_execution_order`)
 - Examples:
-  - `aws_subnet` (metadata prep + insert_intermediate_node transformer)
-  - `aws_cloudfront_distribution` (link transformers + origin parsing)
-  - `aws_api_gateway_rest_api` (consolidation + integration URI parsing)
+  - `aws_s3_bucket` (region boxes by transformer + an arrow for each replication rule)
+  - `aws_efs_file_system` (links by transformer + mount target handling)
 - **When to use**: Generic operations + unique parsing/matching logic
 
 **3. Pure Function** (Complex Logic Only)
 - Uses only custom Python code
 - Defined in `resource_handlers_aws.py`, referenced in config
-- Examples: `aws_security_group`, `aws_sfn_state_machine` (JSON parsing)
+- Examples: `aws_security_group`, `aws_eks`
 - **When to use**: Complex conditional logic with multiple branches that transformers cannot express declaratively
 
 #### Configuration Location
