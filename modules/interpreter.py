@@ -4,7 +4,7 @@ Handles resolution of Terraform variables, locals, data sources, and module outp
 Processes resource metadata and manages variable substitution across modules.
 """
 
-from typing import Dict, List, Any, Optional, Tuple
+from typing import Dict, Iterator, List, Any, Optional, Tuple
 import modules.fileparser as fileparser
 import modules.helpers as helpers
 from modules.plan_resolver import (
@@ -78,6 +78,35 @@ def resolve_all_variables(
     return tfdata
 
 
+def _output_for_reference(
+    output_value: Any, mod: str, eval_string: str, tfdata: Dict[str, Any]
+) -> Tuple[Any, bool]:
+    """Value of a module output as *eval_string* asks for it, and if it is final."""
+    # Module outputs can be object/map/list literals (e.g.
+    # `output "vpc" { value = { id = ..., cidr = ... } }`).
+    # The wildcard branches below and the str.replace in the caller
+    # both require a string, so coerce non-string types
+    # to their literal HCL-ish representation.
+    if not isinstance(output_value, str):
+        output_value = str(output_value)
+    if "*.id" not in output_value:
+        return output_value, False
+    # Handle wildcard ID references
+    if "*.id" in eval_string:
+        return tfdata["meta_data"][output_value]["count"], True
+    # Handle specific array index references
+    if "[" in eval_string and "]" in eval_string:
+        index = int(helpers.find_between(eval_string, "[", "]").replace(" ", ""))
+        resource = (
+            helpers.strip_var_curlies(output_value)
+            .replace(".*.id", "")
+            .replace(".*", "")
+            .strip()
+        )
+        return f"module.{mod}.{resource}[{index}]", True
+    return output_value, False
+
+
 def handle_module_vars(eval_string: str, tfdata: Dict[str, Any]) -> str:
     """Resolve module output variable references.
 
@@ -99,24 +128,10 @@ def handle_module_vars(eval_string: str, tfdata: Dict[str, Any]) -> str:
             if outputname in i.keys() and helpers.output_file_matches_module(
                 file, mod, tfdata
             ):
-                outvalue = i[outputname]["value"]
-                # Module outputs can be object/map/list literals (e.g.
-                # `output "vpc" { value = { id = ..., cidr = ... } }`).
-                # The wildcard branches below and the str.replace at the
-                # bottom both require a string, so coerce non-string types
-                # to their literal HCL-ish representation.
-                if not isinstance(outvalue, str):
-                    outvalue = str(outvalue)
-                # Handle wildcard ID references
-                if "*.id" in outvalue and "*.id" in eval_string:
-                    outvalue = tfdata["meta_data"][outvalue]["count"]
-                    break
-                # Handle specific array index references
-                if "*.id" in outvalue and "[" in eval_string and "]" in eval_string:
-                    index = int(
-                        helpers.find_between(eval_string, "[", "]").replace(" ", "")
-                    )
-                    outvalue = f"module.{mod}.{helpers.strip_var_curlies(outvalue).replace('.*.id', '').replace('.*', '').strip()}[{index}]"
+                outvalue, final = _output_for_reference(
+                    i[outputname]["value"], mod, eval_string, tfdata
+                )
+                if final:
                     break
     # Replace module variable with resolved value
     stringarray = eval_string.split(".")
@@ -129,6 +144,38 @@ def handle_module_vars(eval_string: str, tfdata: Dict[str, Any]) -> str:
     return eval_string
 
 
+def _resolve_module_argument(
+    key: str, value: Any, module_source: str, tfdata: Dict[str, Any]
+) -> Any:
+    """Value of one module argument with module and variable references resolved."""
+    # Resolve module output references
+    if "module." in str(value) and key != "depends_on":
+        value = handle_module_vars(str(value), tfdata)
+    # Resolve variable references
+    if "var." not in str(value):
+        return value
+    main_variables = tfdata["variable_map"]["main"]
+    if not isinstance(value, list):
+        return helpers.replace_variables(value, module_source, main_variables, False)
+    for i in range(len(value)):
+        value[i] = helpers.replace_variables(
+            value[i], module_source, main_variables, False
+        )
+    return value
+
+
+def _inject_module_arguments(
+    module: str, params: Dict[str, Any], tfdata: Dict[str, Any]
+) -> None:
+    """Add what one module call passes in to that module's variables."""
+    module_source = params["source"]
+    for key, value in params.items():
+        value = _resolve_module_argument(key, value, module_source, tfdata)
+        # Add resolved value to variable map for downstream use
+        if key != "source" and key != "version":
+            tfdata["variable_map"][module][key] = value
+
+
 def inject_module_variables(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Inject parent module variables into child modules.
 
@@ -139,36 +186,52 @@ def inject_module_variables(tfdata: Dict[str, Any]) -> Dict[str, Any]:
         Updated tfdata with module variables injected
     """
     # Loop through all module definitions
-    for file, module_list in tfdata["all_module"].items():
+    for module_list in tfdata["all_module"].values():
         for module_items in module_list:
             for module, params in module_items.items():
-                module_source = params["source"]
-                # Process each parameter passed to the module
-                for key, value in params.items():
-                    # Resolve module output references
-                    if "module." in str(value) and key != "depends_on":
-                        value = handle_module_vars(str(value), tfdata)
-                    # Resolve variable references
-                    if "var." in str(value):
-                        if isinstance(value, list):
-                            for i in range(len(value)):
-                                value[i] = helpers.replace_variables(
-                                    value[i],
-                                    module_source,
-                                    tfdata["variable_map"]["main"],
-                                    False,
-                                )
-                        else:
-                            value = helpers.replace_variables(
-                                value,
-                                module_source,
-                                tfdata["variable_map"]["main"],
-                                False,
-                            )
-                    # Add resolved value to variable map for downstream use
-                    if key != "source" and key != "version":
-                        tfdata["variable_map"][module][key] = value
+                _inject_module_arguments(module, params, tfdata)
     return tfdata
+
+
+def _has_reference(value: str) -> bool:
+    """Whether a value still names a variable, local, data source or output."""
+    return (
+        "var." in value
+        or "local." in value
+        or "data." in value
+        or ("module." in value and not re.search(r"module\.[\w-]+\.aws_", value))
+    )
+
+
+def _resolve_attribute(
+    resource: str, key: str, attr_list: Dict[str, Any], tfdata: Dict[str, Any]
+) -> str:
+    """Resolve the references in one attribute, as far as they can be."""
+    value = str(attr_list[key])
+    _FRV_STATE["calls"] = 0  # per-attribute budget for the cost cap
+    _FRV_STATE["warned"] = 0  # warn at most once per attribute
+    if key in ("depends_on", "original_count"):
+        return value
+    # Iteratively resolve all variable references. A value seen before is
+    # either one that no longer changes, or a cycle (e.g. local.A → local.B →
+    # local.A), where find_replace_values keeps producing a different string
+    # each iteration without ever fully resolving it.
+    seen_values: set = set()
+    while _has_reference(value):
+        if value in seen_values:
+            click.echo(
+                click.style(
+                    f"   WARNING: Cannot fully resolve {resource}.{key}, unresolved references remain",
+                    fg="yellow",
+                )
+            )
+            break
+        seen_values.add(value)
+        # Older debug files record per_team["a"]; variables are
+        # filed under the module block's name, per_team
+        mod = str(attr_list["module"]).split("[", 1)[0]
+        value = find_replace_values(value, mod, tfdata)
+    return value
 
 
 def handle_metadata_vars(tfdata: Dict[str, Any]) -> Dict[str, Any]:
@@ -185,53 +248,9 @@ def handle_metadata_vars(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     _FRV_STACK.clear()
     # Loop through each resource's metadata attributes
     for resource, attr_list in tfdata["meta_data"].items():
-        for key, orig_value in attr_list.items():
-            value = str(orig_value)
-            _FRV_STATE["calls"] = 0  # per-attribute budget for the cost cap
-            _FRV_STATE["warned"] = 0  # warn at most once per attribute
-            # Iteratively resolve all variable references.
-            # Track seen values to detect cycles (e.g. local.A → local.B → local.A)
-            # where find_replace_values keeps producing a different string each
-            # iteration without ever fully resolving it. The existing `value ==
-            # old_value` guard only catches fixed points, not cycles.
-            _seen_values: set = set()
-            while (
-                (
-                    "var." in value
-                    or "local." in value
-                    or "data." in value
-                    or (
-                        "module." in value
-                        and not re.search(r"module\.[\w-]+\.aws_", value)
-                    )
-                )
-                and key != "depends_on"
-                and key != "original_count"
-            ):
-                if value in _seen_values:
-                    click.echo(
-                        click.style(
-                            f"   WARNING: Cannot fully resolve {resource}.{key}, unresolved references remain",
-                            fg="yellow",
-                        )
-                    )
-                    break
-                _seen_values.add(value)
-                # Older debug files record per_team["a"]; variables are
-                # filed under the module block's name, per_team
-                mod = str(attr_list["module"]).split("[", 1)[0]
-                old_value = value
-                value = find_replace_values(value, mod, tfdata)
-                if value == old_value:
-                    click.echo(
-                        click.style(
-                            f"   WARNING: Cannot fully resolve {resource}.{key}, unresolved references remain",
-                            fg="yellow",
-                        )
-                    )
-                    break
+        for key in attr_list:
             # Update metadata with resolved value
-            tfdata["meta_data"][resource][key] = value
+            attr_list[key] = _resolve_attribute(resource, key, attr_list, tfdata)
     return tfdata
 
 
@@ -291,33 +310,102 @@ def replace_local_values(
         if not isinstance(value, str):
             value = str(value)
         lookup = helpers.cleanup(localitem.split("local.")[1])
-        if tfdata["all_locals"]:
-            # Check if local exists in current module
-            if (
-                module in tfdata["all_locals"]
-                and lookup in tfdata["all_locals"][module].keys()
-            ):
-                replacement_value = tfdata["all_locals"][module].get(lookup)
-                value = helpers.find_replace(localitem, str(replacement_value), value)
-            else:
-                # Fall back to main module locals
-                if tfdata["all_locals"].get("main"):
-                    if lookup in tfdata["all_locals"]["main"].keys():
-                        replacement_value = tfdata["all_locals"]["main"].get(lookup)
-                        value = helpers.find_replace(
-                            localitem, str(replacement_value), value
-                        )
-                    else:
-                        value = value.replace(localitem, "None")
-                        click.echo(
-                            f"   WARNING: Cannot resolve {localitem}, assigning empty value in module {module}"
-                        )
-        else:
-            # No locals defined
-            value = helpers.find_replace(localitem, "None", value)
+        all_locals = tfdata["all_locals"]
+        if not all_locals:
             click.echo(f"    ERROR: Cannot find definition for local var {localitem}")
             sys.exit(1)
+        # The local's own module first, then the main module
+        if module in all_locals and lookup in all_locals[module].keys():
+            module_locals = all_locals[module]
+        else:
+            module_locals = all_locals.get("main")
+        if not module_locals:
+            continue
+        if lookup in module_locals.keys():
+            value = helpers.find_replace(localitem, str(module_locals[lookup]), value)
+        else:
+            value = value.replace(localitem, "None")
+            click.echo(
+                f"   WARNING: Cannot resolve {localitem}, assigning empty value in module {module}"
+            )
     return value
+
+
+def _module_output_values(
+    mod: str, outputname: str, tfdata: Dict[str, Any]
+) -> Iterator[str]:
+    """Each value the output files of module *mod* declare for *outputname*."""
+    for ofile in tfdata["all_output"].keys():
+        if not helpers.output_file_matches_module(ofile, mod, tfdata):
+            continue
+        for i in tfdata["all_output"][ofile]:
+            if outputname in i.keys():
+                yield _coerce_output_value(i[outputname]["value"])
+
+
+def _names_indexed_output(module_var: str) -> bool:
+    """Whether a reference is one item of an output, e.g. module.vpc.subnets[0]."""
+    return (
+        "module." in module_var
+        # module.vpc.aws_subnet.x[0] is a resource, not an output
+        and not re.search(r"module\.[\w-]+\.aws_", module_var)
+        and "[" in module_var
+        and "[*]" not in module_var
+    )
+
+
+def _output_has_references(out_val: str, module_var: str) -> bool:
+    """Whether an output's value holds references to resolve first."""
+    return (
+        ("module." in out_val and bool(re.search(r"module\.\w+\.aws_", module_var)))
+        or "var." in out_val
+        or "local." in out_val
+    )
+
+
+def _substitute_output(
+    value: str,
+    module_var: str,
+    mod: str,
+    out_val: str,
+    tfdata: Dict[str, Any],
+    recursion_depth: int,
+) -> str:
+    """Put an output's value in place of the reference to it."""
+    full_name = f"module.{mod}.{module_var}"
+    # Handle specific array index references
+    if _names_indexed_output(module_var) and "*.id" in out_val:
+        value = value.replace(module_var, full_name)
+        value = value.replace(module_var, out_val)
+        index = helpers.find_between(module_var, "[", "]").replace(" ", "")
+        return helpers.strip_var_curlies(value.replace(".*.id", f"[{index}]")).strip()
+    # Recursively resolve if output contains other variables
+    if _output_has_references(out_val, module_var):
+        return find_replace_values(value, mod, tfdata, recursion_depth + 1)
+    # Direct replacement with output value
+    if full_name not in value:
+        value = value.replace(module_var, full_name)
+    value = value.replace(module_var, out_val)
+    value = helpers.remove_terraform_functions(value)
+    return helpers.cleanup_curlies(value).strip()
+
+
+def _plan_value_or_unknown(
+    value: str, module_var: str, module: str, tfdata: Dict[str, Any]
+) -> str:
+    """Resolve a reference no output file answers from the plan, or mark it."""
+    # Try plan-based fallback (terraform plan JSON has resolved values)
+    plan_value = resolve_module_ref_from_plan(module_var, tfdata)
+    if plan_value is not None:
+        return value.replace(module_var, plan_value)
+    if is_hcl_function_suffix(module_var):
+        # False-positive regex match on HCL builtin (tomap/flatten/for/...);
+        # leave value alone and don't warn.
+        return value
+    click.echo(
+        f"   WARNING: Cannot resolve {module_var}, assigning UNKNOWN value in module {module}"
+    )
+    return value.replace(module_var, '"UNKNOWN"')
 
 
 def replace_module_vars(
@@ -341,87 +429,94 @@ def replace_module_vars(
     """
     # Loop through each module variable reference
     for module_var in found_list:
-        if "module." in value:
-            cleantext = module_var
-            splitlist = cleantext.split(".")
-            outputname = helpers.find_between(cleantext, splitlist[1] + ".", " ")
-            oldvalue = value
-            mod = value.split("module.")[1].split(".")[0]
-            # Search through output files for matching module
-            for ofile in tfdata["all_output"].keys():
-                if helpers.output_file_matches_module(ofile, mod, tfdata):
-                    # Found the right output file for this module
-                    for i in tfdata["all_output"][ofile]:
-                        if outputname in i.keys():
-                            out_val = _coerce_output_value(i[outputname]["value"])
-                            # Check if this is a module output reference (not a resource)
-                            if "module." in module_var and not re.search(
-                                r"module\.[\w-]+\.aws_", module_var
-                            ):
-                                # Handle specific array index references
-                                if (
-                                    "[" in module_var
-                                    and "[*]" not in module_var
-                                    and "*.id" in out_val
-                                ):
-                                    value = value.replace(
-                                        module_var, f"module.{mod}.{module_var}"
-                                    )
-                                    value = value.replace(module_var, out_val)
-                                    index = helpers.find_between(
-                                        module_var, "[", "]"
-                                    ).replace(" ", "")
-                                    value = helpers.strip_var_curlies(
-                                        value.replace(".*.id", f"[{index}]")
-                                    ).strip()
-                                    continue
-                            # Recursively resolve if output contains other variables
-                            if (
-                                (
-                                    "module." in out_val
-                                    and not not re.search(
-                                        r"module\.\w+\.aws_", module_var
-                                    )
-                                )
-                                or "var." in out_val
-                                or "local." in out_val
-                            ):
-                                value = find_replace_values(
-                                    value, mod, tfdata, recursion_depth + 1
-                                )
-                                continue
-                            else:
-                                # Direct replacement with output value
-                                if (
-                                    not f"module.{mod}.{module_var}" in value
-                                    and f"module.{mod}.{module_var}" not in module_var
-                                ):
-                                    value = value.replace(
-                                        module_var, f"module.{mod}.{module_var}"
-                                    )
-                                value = value.replace(module_var, out_val)
-                                value = helpers.remove_terraform_functions(value)
-                                value = helpers.cleanup_curlies(value).strip()
-                else:
-                    continue
-            # Mark as unknown if no resolution found
-            if value == oldvalue and not re.search(r"module\.[\w-]+\.aws_", module_var):
-                # Try plan-based fallback (terraform plan JSON has resolved values)
-                plan_value = resolve_module_ref_from_plan(module_var, tfdata)
-                if plan_value is not None:
-                    value = value.replace(module_var, plan_value)
-                elif is_hcl_function_suffix(module_var):
-                    # False-positive regex match on HCL builtin (tomap/flatten/for/...);
-                    # leave value alone and don't warn.
-                    pass
-                else:
-                    value = value.replace(module_var, '"UNKNOWN"')
-                    click.echo(
-                        f"   WARNING: Cannot resolve {module_var}, assigning UNKNOWN value in module {module}"
-                    )
-            # Clean up wildcard ID references
-            if "[" in value and "*.id" in value:
-                value = (value.replace(".*.id", "")).strip()
+        if "module." not in value:
+            continue
+        outputname = helpers.find_between(
+            module_var, module_var.split(".")[1] + ".", " "
+        )
+        oldvalue = value
+        mod = value.split("module.")[1].split(".")[0]
+        for out_val in _module_output_values(mod, outputname, tfdata):
+            value = _substitute_output(
+                value, module_var, mod, out_val, tfdata, recursion_depth
+            )
+        if value == oldvalue and not re.search(r"module\.[\w-]+\.aws_", module_var):
+            value = _plan_value_or_unknown(value, module_var, module, tfdata)
+        # Clean up wildcard ID references
+        if "[" in value and "*.id" in value:
+            value = (value.replace(".*.id", "")).strip()
+    return value
+
+
+def _object_attribute_text(obj: Dict[str, Any], key: str) -> str:
+    """One attribute of an object variable as text, strings in quotes."""
+    keyvalue = obj[key] if key in obj.keys() else obj
+    if isinstance(keyvalue, str) and not keyvalue.startswith(("[", "{")):
+        return f'"{keyvalue}"'
+    return str(keyvalue)
+
+
+def _other_module_with(
+    lookup: str, module: str, variable_map: Dict[str, Any]
+) -> Optional[str]:
+    """Module whose variables mention *lookup*, the current one if it does."""
+    module_list = helpers.list_of_parents(variable_map, lookup)
+    if module in module_list:
+        return module
+    return module_list[0] if module_list else None
+
+
+def _substitute_known_var(
+    value: str,
+    varitem: str,
+    lookup: str,
+    varobject_found_list: List[str],
+    module_variables: Dict[str, Any],
+) -> str:
+    """Put a variable's value from its own module in place of the reference."""
+    known = module_variables[lookup]
+    # Handle object-type variables (e.g., var.config.key)
+    object_references = [item for item in varobject_found_list if lookup in item]
+    if object_references:
+        varitem = object_references[-1]
+    if value.count(lookup) >= 2:
+        return value.replace(varitem, str(known) + " ", 1)
+    if object_references and isinstance(known, dict):
+        # Extract key from object variable
+        attribute = _object_attribute_text(known, varitem.split(".")[2])
+        return value.replace(varitem, attribute, 1)
+    if object_references and known != "":
+        return value.replace(varitem, str(known) + " ", 1)
+    # Handle simple variable replacement
+    replacement_value = str(known)
+    if '"' not in replacement_value and not replacement_value.startswith("["):
+        replacement_value = f'"{replacement_value}"'
+    return value.replace(varitem, replacement_value, 1)
+
+
+def _substitute_listed_var(
+    value: str, varitem: str, lookup: str, module: str, tfdata: Dict[str, Any]
+) -> Any:
+    """Use the value of a variable no module holds, or stop if it has none."""
+    if lookup in tfdata["variable_list"]:
+        replacement = tfdata["variable_list"][lookup]
+        if value.strip() == varitem:
+            # Whole value is this reference; keep the raw object
+            value = replacement
+        else:
+            value = value.replace(varitem, str(replacement), 1)
+    if not value:
+        click.echo(
+            click.style(
+                f"\nWARNING: No variable value supplied for {varitem} but it is referenced in module {module} ",
+                fg="white",
+                bold=True,
+            )
+        )
+        click.echo(
+            "Consider passing a valid Terraform .tfvars variable file with the --varfile parameter\n"
+        )
+        sys.exit(1)
     return value
 
 
@@ -444,6 +539,7 @@ def replace_var_values(
     Returns:
         String with variables resolved to actual values
     """
+    module = module or "main"
     # Loop through each variable reference
     for varitem in found_list:
         # A previous replacement may have resolved to a dict/list (e.g. a
@@ -451,100 +547,27 @@ def replace_var_values(
         # substituted (GitHub issue #206)
         if not isinstance(value, str):
             value = str(value)
-        varitem_lower = varitem.lower()
         # Extract variable name from reference
-        lookup = (
-            varitem_lower.split("var.")[1]
-            .lower()
-            .replace("}", "")
-            .replace(" ", "")
-            .replace(".", "")
-        )
-        if not module:
-            module = "main"
-        # Check if variable exists in current module and is resolved
-        if module not in tfdata["variable_map"]:
+        lookup = varitem.lower().split("var.")[1]
+        lookup = lookup.replace("}", "").replace(" ", "").replace(".", "")
+        variable_map = tfdata["variable_map"]
+        if module not in variable_map:
             return value
-        if (lookup in tfdata["variable_map"][module].keys()) and (
-            "var." + lookup not in str(tfdata["variable_map"][module][lookup])
-        ):
-            # Handle object-type variables (e.g., var.config.key)
-            obj = ""
-            for item in varobject_found_list:
-                if lookup in item:
-                    obj = tfdata["variable_map"][module][lookup]
-                    varitem = item
-            # Extract key from object variable
-            if value.count(lookup) < 2 and obj != "" and isinstance(obj, dict):
-                key = varitem.split(".")[2]
-                if key in obj.keys():
-                    keyvalue = obj[key]
-                else:
-                    keyvalue = obj
-                # Add quotes to string values
-                if (
-                    isinstance(keyvalue, str)
-                    and not keyvalue.startswith("[")
-                    and not keyvalue.startswith("{")
-                ):
-                    keyvalue = f'"{keyvalue}"'
-                value = value.replace(varitem, str(keyvalue), 1)
-            # Handle simple variable replacement
-            elif value.count(lookup) < 2 and obj == "":
-                replacement_value = str(tfdata["variable_map"][module].get(lookup))
-                if (
-                    isinstance(replacement_value, str)
-                    and '"' not in replacement_value
-                    and not replacement_value.startswith("[")
-                ):
-                    replacement_value = f'"{replacement_value}"'
-                value = value.replace(varitem, replacement_value, 1)
-            else:
-                value = value.replace(
-                    varitem, str(tfdata["variable_map"][module][lookup]) + " ", 1
-                )
-        # Variable exists but still contains unresolved references
-        elif lookup in tfdata["variable_map"][module].keys():
-            if "var." in str(tfdata["variable_map"][module].get(lookup)):
-                value = helpers.find_replace(varitem, '"UNKNOWN"', value)
-            else:
-                value = value.replace(
-                    varitem, str(tfdata["variable_map"][module].get(lookup)), 1
-                )
-            break
+        # Check if variable exists in current module and is resolved
+        if lookup in variable_map[module].keys():
+            if "var." + lookup in str(variable_map[module][lookup]):
+                # Variable exists but still contains unresolved references
+                return helpers.find_replace(varitem, '"UNKNOWN"', value)
+            value = _substitute_known_var(
+                value, varitem, lookup, varobject_found_list, variable_map[module]
+            )
+            continue
         # Search parent modules for variable
-        elif helpers.list_of_parents(tfdata["variable_map"], lookup):
-            module_list = helpers.list_of_parents(tfdata["variable_map"], lookup)
-            module_name = (
-                [m for m in module_list if m == module][0]
-                if [m for m in module_list if m == module]
-                else module_list[0]
-            )
-            value = value.replace(
-                varitem, str(tfdata["variable_map"][module_name].get(lookup)), 1
-            )
-            break
-        # Variable not found anywhere
-        else:
-            if lookup.lower() in tfdata["variable_list"]:
-                replacement = tfdata["variable_list"][lookup.lower()]
-                if value.strip() == varitem:
-                    # Whole value is this reference; keep the raw object
-                    value = replacement
-                else:
-                    value = value.replace(varitem, str(replacement), 1)
-            if not value:
-                click.echo(
-                    click.style(
-                        f"\nWARNING: No variable value supplied for {varitem} but it is referenced in module {module} ",
-                        fg="white",
-                        bold=True,
-                    )
-                )
-                click.echo(
-                    "Consider passing a valid Terraform .tfvars variable file with the --varfile parameter\n"
-                )
-                sys.exit(1)
+        module_name = _other_module_with(lookup, module, variable_map)
+        if module_name is not None:
+            return value.replace(varitem, str(variable_map[module_name].get(lookup)), 1)
+        # Variable not found in any module
+        value = _substitute_listed_var(value, varitem, lookup, module, tfdata)
     return value
 
 
@@ -828,6 +851,24 @@ def parse_resource_node(resource_node: str) -> Tuple[str, str]:
     return parts[0], ".".join(parts[1:])
 
 
+def _blocks_named(
+    resource_type: str, name: str, tfdata: Dict[str, Any]
+) -> Iterator[Tuple[str, Dict[str, Any]]]:
+    """Each element of all_resource that holds a block of this name, by file."""
+    for file, resource_list in tfdata["all_resource"].items():
+        for item in resource_list:
+            if name in item.get(resource_type, {}):
+                yield str(file), item
+
+
+def _file_in_module(file: str, module: str, tfdata: Dict[str, Any]) -> bool:
+    """Whether a source file belongs to the module call *module*."""
+    return (
+        helpers.output_file_matches_module(file, module, tfdata)
+        or f"{os.sep}modules{os.sep}{module}{os.sep}" in file
+    )
+
+
 def find_resource_in_all_resource(
     resource_type: str, base_name: str, resource_node: str, tfdata: Dict[str, Any]
 ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
@@ -852,23 +893,46 @@ def find_resource_in_all_resource(
     innermost = ".".join(parts[calls[-1] :]) if calls else address
     module = parts[calls[-1] + 1] if calls else ""
 
-    bare: List[Tuple[str, Dict[str, Any]]] = []
     for wanted in dict.fromkeys((address, innermost)):
-        for resource_list in tfdata["all_resource"].values():
-            for item in resource_list:
-                if wanted in item.get(resource_type, {}):
-                    return item, wanted
-    for file, resource_list in tfdata["all_resource"].items():
-        for item in resource_list:
-            if base_name in item.get(resource_type, {}):
-                bare.append((str(file), item))
+        for _, item in _blocks_named(resource_type, wanted, tfdata):
+            return item, wanted
+    bare = list(_blocks_named(resource_type, base_name, tfdata))
     for file, item in bare:
-        if module and (
-            helpers.output_file_matches_module(file, module, tfdata)
-            or f"{os.sep}modules{os.sep}{module}{os.sep}" in file
-        ):
+        if module and _file_in_module(file, module, tfdata):
             return item, base_name
     return (bare[0][1], base_name) if bare else (None, None)
+
+
+def _without_empty_values(attributes: Dict[str, Any]) -> Dict[str, Any]:
+    """Drop empty and not-yet-known values, which add no info and clutter."""
+    return {
+        k: v
+        for k, v in attributes.items()
+        if v is not True and v not in ("", {}, [], None)
+    }
+
+
+def _add_source_attributes(
+    resource_node: str,
+    source_attributes: Dict[str, Any],
+    tfdata: Dict[str, Any],
+    meta_data: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Merge a resource's .tf attributes over the ones from the plan."""
+    if resource_node not in tfdata["original_metadata"]:
+        print("Key is not in container: ", resource_node)
+        return meta_data
+    omd = dict(tfdata["original_metadata"][resource_node])
+    # Instances of one module call share this .tf element, so
+    # give each its own copy of the nested blocks
+    md = copy.deepcopy(source_attributes)
+    if md.get("count"):
+        md["original_count"] = str(md["count"])
+    omd.update(md)
+    meta_data[resource_node] = _without_empty_values(omd)
+    if "~" in resource_node or meta_data[resource_node].get("count"):
+        meta_data = handle_numbered_nodes(resource_node, tfdata, meta_data)
+    return meta_data
 
 
 def merge_metadata(tfdata: Dict[str, Any]) -> Dict[str, Any]:
@@ -907,40 +971,82 @@ def merge_metadata(tfdata: Dict[str, Any]) -> Dict[str, Any]:
             meta_data, tfdata = handle_implied_resources(
                 item, resource_type, actual_key, tfdata, meta_data
             )
-            if resource_node in tfdata["original_metadata"]:
-                omd = dict(tfdata["original_metadata"][resource_node])
-                # Instances of one module call share this .tf element, so
-                # give each its own copy of the nested blocks
-                md = copy.deepcopy(item[resource_type][actual_key])
-                if md.get("count"):
-                    md["original_count"] = str(md["count"])
-                omd.update(md)
-                # Clean up metadata by removing empty values which add no info and clutter metadata
-                omd = {
-                    k: v
-                    for k, v in omd.items()
-                    if v is not True
-                    and v != ""
-                    and v != {}
-                    and v != []
-                    and v is not None
-                }
-                meta_data[resource_node] = omd
-                if "~" in resource_node or meta_data[resource_node].get("count"):
-                    meta_data = handle_numbered_nodes(resource_node, tfdata, meta_data)
-            else:
-                print("Key is not in container: ", resource_node)
+            meta_data = _add_source_attributes(
+                resource_node, item[resource_type][actual_key], tfdata, meta_data
+            )
             tfdata["meta_data"] = meta_data
         elif resource_node in tfdata["original_metadata"]:
             # No source block to read (a generated or unparsed file): the
             # plan's own values, not those of some other resource
-            meta_data[resource_node] = {
-                k: v
-                for k, v in tfdata["original_metadata"][resource_node].items()
-                if v is not True and v not in ("", {}, [], None)
-            }
+            meta_data[resource_node] = _without_empty_values(
+                tfdata["original_metadata"][resource_node]
+            )
             tfdata["meta_data"] = meta_data
     return tfdata
+
+
+def _default_value(declaration: Dict[str, Any]) -> Any:
+    """Default of a variable block, strings in quotes, "" when it has none."""
+    if "default" not in declaration:
+        return ""
+    default = declaration["default"]
+    return f'"{default}"' if isinstance(default, str) else default
+
+
+def _add_variable_defaults(
+    tfdata: Dict[str, Any], var_data: Dict[str, Any], var_mappings: Dict[str, Any]
+) -> None:
+    """Record the default of every variable the source files declare."""
+    module_folders = tfdata.get("module_source_dict") or {}
+    for var_source_file, var_list in tfdata["all_variable"].items():
+        source = {"source_dir": str(Path(var_source_file).parent)}
+        # Map variables to their modules
+        matching = [
+            m for m, folder in module_folders.items() if folder in str(var_source_file)
+        ]
+        declarations = [pair for item in var_list for pair in item.items()]
+        for var_name, declaration in declarations:
+            var_value = _default_value(declaration)
+            var_data[var_name.lower()] = var_value
+            # Add to main module if no module match
+            if not matching:
+                var_mappings.setdefault("main", dict(source))[var_name] = var_value
+            # Add to matched modules
+            for mod in matching:
+                mod_variables = var_mappings.setdefault(mod, dict(source))
+                mod_variables[var_name.lower()] = var_value
+
+
+def _add_module_arguments(
+    tfdata: Dict[str, Any], var_data: Dict[str, Any], var_mappings: Dict[str, Any]
+) -> None:
+    """Record what each module call passes in, over the module's own defaults."""
+    for modulelist in tfdata["all_module"].values():
+        for module in modulelist:
+            for mod, params in module.items():
+                for variable in params:
+                    var_data[variable] = params[variable]
+                    var_mappings.setdefault(mod, {})[variable] = params[variable]
+
+
+def _add_varfile_values(
+    tfdata: Dict[str, Any],
+    already_processed: bool,
+    var_data: Dict[str, Any],
+    var_mappings: Dict[str, Any],
+) -> None:
+    """Override defaults with user-supplied varfile values.
+
+    Values captured at parse time (varfile_values) take priority so replaying
+    a --debug tfdata.json works without the original .tfvars files on disk.
+    """
+    varfile_values = tfdata.get("varfile_values")
+    if varfile_values is None and not already_processed:
+        # Older debug dumps / direct callers: read varfiles from disk
+        varfile_values = fileparser.load_varfile_values(tfdata.get("varfile_list", []))
+    for uservar, uservalue in (varfile_values or {}).items():
+        var_data[uservar.lower()] = uservalue
+        var_mappings.setdefault("main", {})[uservar.lower()] = uservalue
 
 
 def get_variable_values(
@@ -964,67 +1070,14 @@ def get_variable_values(
     )
     if not tfdata.get("all_variable"):
         tfdata["all_variable"] = dict()
-    var_data = dict()
-    var_mappings = dict()
-    matching = list()
-    # Load default values from variable definitions in source files
-    for var_source_file, var_list in tfdata["all_variable"].items():
-        var_source_dir = str(Path(var_source_file).parent)
-        for item in var_list:
-            for k in item.keys():
-                var_name = k
-                # Extract default value if present
-                if "default" in item[k]:
-                    var_value = item[k]["default"]
-                    if isinstance(var_value, str):
-                        var_value = f'"{var_value}"'
-                else:
-                    var_value = ""
-                var_data[var_name.lower()] = var_value
-                # Map variables to their modules
-                if tfdata.get("module_source_dict"):
-                    matching = [
-                        m
-                        for m in tfdata["module_source_dict"]
-                        if tfdata["module_source_dict"][m] in str(var_source_file)
-                    ]
-                # Add to main module if no module match
-                if not matching:
-                    if not var_mappings.get("main"):
-                        var_mappings["main"] = {"source_dir": var_source_dir}
-                    var_mappings["main"][var_name] = var_value
-                # Add to matched modules
-                for mod in matching:
-                    if not var_mappings.get(mod):
-                        var_mappings[mod] = {}
-                        var_mappings[mod]["source_dir"] = var_source_dir
-                    var_mappings[mod][var_name.lower()] = var_value
+    var_data: Dict[str, Any] = dict()
+    var_mappings: Dict[str, Any] = dict()
+    _add_variable_defaults(tfdata, var_data, var_mappings)
     # Add module parameters as variables
     if tfdata.get("module_source_dict"):
-        for file, modulelist in tfdata["all_module"].items():
-            for module in modulelist:
-                for mod, params in module.items():
-                    for variable in params:
-                        var_data[variable] = params[variable]
-                        if not var_mappings.get(mod):
-                            var_mappings[mod] = {}
-                        var_mappings[mod][variable] = params[variable]
-    # Override defaults with user-supplied varfile values. Values captured
-    # at parse time (varfile_values) take priority so replaying a --debug
-    # tfdata.json works without the original .tfvars files on disk.
-    if tfdata.get("all_variable"):
-        varfile_values = tfdata.get("varfile_values")
-        if varfile_values is None and not already_processed:
-            # Older debug dumps / direct callers: read varfiles from disk
-            varfile_values = fileparser.load_varfile_values(
-                tfdata.get("varfile_list", [])
-            )
-        # Apply user-supplied values
-        for uservar, uservalue in (varfile_values or {}).items():
-            var_data[uservar.lower()] = uservalue
-            if not var_mappings.get("main"):
-                var_mappings["main"] = {}
-            var_mappings["main"][uservar.lower()] = uservalue
+        _add_module_arguments(tfdata, var_data, var_mappings)
+    if tfdata["all_variable"]:
+        _add_varfile_values(tfdata, already_processed, var_data, var_mappings)
     # Store results in tfdata
     tfdata["variable_list"] = var_data
     tfdata["variable_map"] = var_mappings

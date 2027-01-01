@@ -5,6 +5,7 @@ including Git repositories (GitHub, GitLab, Bitbucket), Terraform Registry, and
 Terraform Enterprise. Supports SSH, HTTPS, and registry URL formats.
 """
 
+import operator
 import os
 import re
 import shutil
@@ -17,7 +18,7 @@ import threading
 import zipfile
 from pathlib import Path
 from sys import exit
-from typing import Dict, List, Set, Tuple, Any, Optional
+from typing import Dict, List, NoReturn, Set, Tuple, Any, Optional
 from urllib.parse import urlparse
 
 import click
@@ -50,6 +51,47 @@ def _parse_version(version_str: str) -> Optional[Tuple[int, ...]]:
         return None
 
 
+# How a version must compare with the one a constraint names. Longer symbols
+# come first, so ">=" is not read as ">".
+_COMPARISONS = (
+    (">=", operator.ge),
+    ("<=", operator.le),
+    (">", operator.gt),
+    ("<", operator.lt),
+    ("=", operator.eq),
+)
+
+
+def _is_compatible(version: Tuple[int, ...], bound: str) -> bool:
+    """Whether a version satisfies ``~> bound``.
+
+    ~> X.Y means >= X.Y, < (X+1).0
+    ~> X.Y.Z means >= X.Y.Z, < X.(Y+1).0
+    """
+    min_ver = _parse_version(bound)
+    if min_ver is None:
+        return False
+    if len(min_ver) <= 2:
+        max_ver = (min_ver[0] + 1, 0, 0)
+    else:
+        max_ver = (min_ver[0], min_ver[1] + 1, 0)
+    return min_ver <= version < max_ver
+
+
+def _satisfies(version: Tuple[int, ...], constraint: str) -> bool:
+    """Whether a version satisfies one constraint, such as ">= 5.0"."""
+    if constraint.startswith("~>"):
+        return _is_compatible(version, constraint[2:].strip())
+    # Without an operator it is a bare version string
+    compare, bound_text = operator.eq, constraint
+    for symbol, comparison in _COMPARISONS:
+        if constraint.startswith(symbol):
+            compare, bound_text = comparison, constraint[len(symbol) :].strip()
+            break
+    bound = _parse_version(bound_text)
+    return bound is not None and compare(version, bound)
+
+
 def _resolve_version_constraint(constraint: str, versions: List[str]) -> Optional[str]:
     """Resolve a Terraform version constraint against available versions.
 
@@ -62,55 +104,11 @@ def _resolve_version_constraint(constraint: str, versions: List[str]) -> Optiona
 
     # Parse individual constraints from comma-separated string
     constraints = [c.strip() for c in constraint.split(",")]
-
-    def matches(ver_str: str) -> bool:
-        ver = _parse_version(ver_str)
-        if ver is None:
-            return False
-        for cons in constraints:
-            cons = cons.strip()
-            if cons.startswith("~>"):
-                bound = cons[2:].strip()
-                bound_parts = bound.split(".")
-                min_ver = _parse_version(bound)
-                if min_ver is None:
-                    return False
-                # ~> X.Y means >= X.Y, < (X+1).0
-                # ~> X.Y.Z means >= X.Y.Z, < X.(Y+1).0
-                if len(bound_parts) <= 2:
-                    max_ver = (min_ver[0] + 1, 0, 0)
-                else:
-                    max_ver = (min_ver[0], min_ver[1] + 1, 0)
-                if not (min_ver <= ver < max_ver):
-                    return False
-            elif cons.startswith(">="):
-                bound = _parse_version(cons[2:].strip())
-                if bound is None or ver < bound:
-                    return False
-            elif cons.startswith("<="):
-                bound = _parse_version(cons[2:].strip())
-                if bound is None or ver > bound:
-                    return False
-            elif cons.startswith(">"):
-                bound = _parse_version(cons[1:].strip())
-                if bound is None or ver <= bound:
-                    return False
-            elif cons.startswith("<"):
-                bound = _parse_version(cons[1:].strip())
-                if bound is None or ver >= bound:
-                    return False
-            elif cons.startswith("="):
-                bound = _parse_version(cons[1:].strip())
-                if bound is None or ver != bound:
-                    return False
-            else:
-                # Bare version string
-                bound = _parse_version(cons)
-                if bound is None or ver != bound:
-                    return False
-        return True
-
-    matching = [v for v in versions if matches(v)]
+    matching = []
+    for candidate in versions:
+        version = _parse_version(candidate)
+        if version is not None and all(_satisfies(version, c) for c in constraints):
+            matching.append(candidate)
     if not matching:
         return None
     matching.sort(key=_parse_version)
@@ -489,6 +487,36 @@ def get_clone_url(sourceURL: str, version_constraint: str = "") -> Tuple[str, st
     return _handle_registry_url(sourceURL, version_constraint)
 
 
+# Protocols whose own // does not start a subfolder
+_HTTP_PROTOCOLS = ("https://", "http://")
+_GIT_PROTOCOLS = (*_HTTP_PROTOCOLS, "ssh://")
+
+
+def _split_subfolder(
+    address: str, protocols: Tuple[str, ...]
+) -> Tuple[str, Optional[str]]:
+    """Split an address at the // before its subfolder.
+
+    Args:
+        address: Module address, such as "https://host/repo//modules/vpc?ref=v1"
+        protocols: Protocols to skip the // of
+
+    Returns:
+        The address before the //, and all that follows it (None without a //)
+    """
+    start = address.find("//") + 2 if address.startswith(protocols) else 0
+    base, separator, subfolder = address[start:].partition("//")
+    return address[:start] + base, subfolder if separator else None
+
+
+def _split_ref(address: str) -> Tuple[str, str]:
+    """Split an address at its ?ref=, the tag or branch it asks for."""
+    if "?ref" not in address:
+        return address, ""
+    parts = address.split("?ref=")
+    return parts[0], parts[1]
+
+
 def _handle_git_prefix_url(sourceURL: str) -> Tuple[str, str, str]:
     """Handle URLs with git:: prefix.
 
@@ -501,14 +529,8 @@ def _handle_git_prefix_url(sourceURL: str) -> Tuple[str, str, str]:
     Returns:
         Tuple of (git_address, subfolder, git_tag)
     """
-    subfolder = ""
-    git_tag = ""
-
     # Remove git:: prefix, keeping the rest (ssh://, https://, etc.)
-    if "git::" in sourceURL:
-        gitaddress = sourceURL.split("git::", 1)[1]
-    else:
-        gitaddress = sourceURL
+    gitaddress = sourceURL.split("git::", 1)[-1]
 
     # Normalize GitHub and GitLab SSH URLs to SCP-style (only when not using ssh:// protocol)
     if not gitaddress.startswith("ssh://"):
@@ -516,33 +538,14 @@ def _handle_git_prefix_url(sourceURL: str) -> Tuple[str, str, str]:
         gitaddress = gitaddress.replace("git@gitlab.com/", "git@gitlab.com:")
 
     # Extract subfolder if present (indicated by // after protocol)
-    # For protocol-based URLs (https://, http://, ssh://), skip past the protocol //
-    if gitaddress.startswith(("https://", "http://", "ssh://")):
-        protocol_end = gitaddress.find("//") + 2
-        remaining = gitaddress[protocol_end:]
-        has_subfolder = "//" in remaining
-        if has_subfolder:
-            repo_part, subfolder_part = remaining.split("//", 1)
-            subfolder = subfolder_part.split("?")[0]
-            gitaddress = gitaddress[:protocol_end] + repo_part
-            if "?ref" in subfolder_part:
-                git_tag = subfolder_part.split("?ref=")[1]
-        elif "?ref" in gitaddress:
-            git_tag = gitaddress.split("?ref=")[1]
-            gitaddress = gitaddress.split("?ref=")[0]
-    else:
-        has_subfolder = "//" in gitaddress
-        if has_subfolder:
-            subfolder_array = gitaddress.split("//")
-            subfolder = subfolder_array[1].split("?")[0]
-            gitaddress = subfolder_array[0]
-            if "?ref" in subfolder_array[1]:
-                git_tag = subfolder_array[1].split("?ref=")[1]
-        elif "?ref" in gitaddress:
-            gitaddress = gitaddress.split("?ref=")[0]
-            git_tag = sourceURL.split("?ref=")[1]
-
-    return gitaddress, subfolder, git_tag
+    repository, subfolder = _split_subfolder(gitaddress, _GIT_PROTOCOLS)
+    if subfolder is None:
+        repository, git_tag = _split_ref(gitaddress)
+        return repository, "", git_tag
+    if not gitaddress.startswith(_GIT_PROTOCOLS):
+        # An SCP-style address ends at a second //
+        subfolder = subfolder.split("//")[0]
+    return repository, subfolder.split("?")[0], _split_ref(subfolder)[1]
 
 
 def _handle_http_archive_url(sourceURL: str) -> Tuple[str, str, str]:
@@ -577,6 +580,22 @@ def _handle_http_archive_url(sourceURL: str) -> Tuple[str, str, str]:
     return url, subfolder, ""
 
 
+def _split_repository_path(sourceURL: str) -> Tuple[str, str]:
+    """Split domain/owner/repo/subfolder/path into repository and subfolder."""
+    parts = sourceURL.rstrip("/").split("/")
+    if sourceURL.startswith(_HTTP_PROTOCOLS):
+        # HTTPS URL: https://domain/owner/repo[.git] or https://domain/owner/repo/subfolder
+        if len(parts) > 5:
+            return "/".join(parts[:5]), "/".join(parts[5:])
+        return sourceURL, ""
+    if len(parts) > 3:
+        # Non-HTTP URL: domain/owner/repo/subfolder
+        return "https://" + "/".join(parts[:3]), "/".join(parts[3:])
+    if "http" in sourceURL:
+        return sourceURL, ""
+    return "https://" + sourceURL, ""
+
+
 def _handle_domain_url(sourceURL: str) -> Tuple[str, str, str]:
     """Handle direct domain URLs.
 
@@ -589,57 +608,135 @@ def _handle_domain_url(sourceURL: str) -> Tuple[str, str, str]:
     Returns:
         Tuple of (github_url, subfolder, git_tag)
     """
-    subfolder = ""
-    git_tag = ""
-
     # Extract git tag/branch reference if present
-    if "?ref" in sourceURL:
-        git_tag = sourceURL.split("?ref=")[1]
-        sourceURL = sourceURL.split("?ref=")[0]
+    sourceURL, git_tag = _split_ref(sourceURL)
 
-    # Parse URL structure for subfolder
-    if sourceURL.count("//") > 1:
-        # URL with // separator: https://domain/repo//subfolder
-        if sourceURL.startswith(("http://", "https://")):
-            # Find protocol end, then split on // for subfolder
-            protocol_end = sourceURL.find("//") + 2
-            remaining = sourceURL[protocol_end:]
-            if "//" in remaining:
-                repo_part, subfolder = remaining.split("//", 1)
-                subfolder = subfolder.split("?")[0]
-                githubURL = sourceURL[:protocol_end] + repo_part
-        else:
-            # Non-HTTP URL with // separator
-            parts = sourceURL.split("//", 1)
-            githubURL = parts[0]
-            subfolder = parts[1].split("?")[0] if len(parts) > 1 else ""
+    githubURL, subfolder = _split_subfolder(sourceURL, _HTTP_PROTOCOLS)
+    if subfolder is None:
+        githubURL, subfolder = _split_repository_path(sourceURL)
+        return githubURL, subfolder, git_tag
+    # e.g. github.com/owner/repo//subfolder, which names no protocol
+    if sourceURL.count("//") == 1:
+        githubURL = "https://" + githubURL
+    return githubURL, subfolder.split("?")[0], git_tag
+
+
+def _stop(message: str) -> NoReturn:
+    """Show an error and end the run."""
+    click.echo(click.style(f"\nERROR: {message}", fg="red", bold=True))
+    exit(1)
+
+
+def _discover_registry(hostname: str) -> str:
+    """Address of a private registry's module API (Terraform service discovery)."""
+    discovery_url = f"https://{hostname}/.well-known/terraform.json"
+    try:
+        disc_resp = requests.get(discovery_url, timeout=10)
+        disc_resp.raise_for_status()
+        discovery = disc_resp.json()
+    except (requests.RequestException, ValueError):
+        _stop(
+            f"Service discovery failed for {hostname}. "
+            f"Could not reach {discovery_url}"
+        )
+
+    modules_v1 = discovery.get("modules.v1")
+    if not modules_v1:
+        _stop(f"modules.v1 not found in service discovery response from {hostname}")
+
+    domain = modules_v1
+    if modules_v1.startswith("/"):
+        domain = f"https://{hostname}{modules_v1}"
+    if not domain.endswith("/"):
+        domain += "/"
+    click.echo(f"    Registry URL (service discovery): {domain}")
+    return domain
+
+
+def _registry_headers(hostname: str, domain: str) -> Dict[str, str]:
+    """Sign-in for a private registry, from TF_TOKEN_<sanitized_hostname>.
+
+    The token belongs to *hostname*. Discovery may name another host for
+    modules.v1 (*domain*), and the token must not travel there or in clear text.
+    """
+    token_env_var = "TF_TOKEN_" + hostname.replace(".", "_").replace("-", "_")
+    token = os.environ.get(token_env_var)
+    target = urlparse(domain)
+    same_host = target.scheme == "https" and target.netloc == hostname
+    if token and same_host:
+        return {"Authorization": "Bearer " + token}
+    if token:
+        warning = (
+            f"{hostname} names {target.netloc or domain} for "
+            f"modules; {token_env_var} is only sent to "
+            f"https://{hostname}, trying anonymous access"
+        )
     else:
-        # Check for // subfolder in non-HTTP URLs (e.g., github.com/owner/repo//subfolder)
-        if "//" in sourceURL and not sourceURL.startswith(("http://", "https://")):
-            parts = sourceURL.split("//", 1)
-            githubURL = "https://" + parts[0]
-            subfolder = parts[1].split("?")[0]
-        else:
-            # URL with path segments: domain/owner/repo/subfolder/path
-            parts = sourceURL.rstrip("/").split("/")
-            if sourceURL.startswith(("http://", "https://")):
-                # HTTPS URL: https://domain/owner/repo[.git] or https://domain/owner/repo/subfolder
-                if len(parts) > 5:
-                    githubURL = "/".join(parts[:5])
-                    subfolder = "/".join(parts[5:])
-                else:
-                    githubURL = sourceURL
-            elif len(parts) > 3:
-                # Non-HTTP URL: domain/owner/repo/subfolder
-                githubURL = "/".join(parts[:3])
-                subfolder = "/".join(parts[3:])
-                githubURL = "https://" + githubURL
-            else:
-                githubURL = sourceURL
-                if "http" not in githubURL:
-                    githubURL = "https://" + githubURL
+        warning = f"{token_env_var} not set; trying anonymous registry access"
+    click.echo(click.style(f"    WARNING: {warning}", fg="yellow"))
+    return {}
 
-    return githubURL, subfolder, git_tag
+
+def _registry_archive_url(
+    domain: str, gitaddress: str, version_constraint: str, headers: Dict[str, str]
+) -> str:
+    """Archive address of a module whose registry names no repository, or "".
+
+    Private registries such as Artifactory can expose module metadata only via
+    /versions and provide the actual archive URL through /<version>/download.
+    """
+    try:
+        versions_resp = requests.get(
+            f"{domain}{gitaddress}/versions", headers=headers, timeout=10
+        )
+        versions_resp.raise_for_status()
+        resolved_version = _select_registry_version(
+            version_constraint, _extract_registry_versions(versions_resp.json())
+        )
+        if not resolved_version:
+            return ""
+        download_url = _resolve_registry_download_url(
+            domain, gitaddress, resolved_version, headers
+        )
+    except (requests.RequestException, ValueError) as e:
+        # Keep going — the generic registry error is reported when
+        # no source URL could be resolved at all
+        click.echo(f"  WARNING: Private registry version lookup failed: {e}")
+        return ""
+    if not download_url:
+        return ""
+    click.echo(
+        f"  Resolved private registry module '{gitaddress}' to {resolved_version}"
+    )
+    return download_url
+
+
+def _registry_version_tag(
+    module_url: str,
+    version_constraint: str,
+    available_versions: List[str],
+    headers: Dict[str, str],
+) -> str:
+    """Git tag of the newest version a constraint allows, or "" for the latest."""
+    resolved = _resolve_version_constraint(version_constraint, available_versions)
+    if not resolved:
+        return ""
+    # Fetch the specific version to get its git tag
+    try:
+        ver_resp = requests.get(
+            module_url + "/" + resolved, headers=headers, timeout=10
+        )
+        git_tag = ver_resp.json().get("tag", "")
+    except (requests.RequestException, ValueError):
+        click.echo(f"  WARNING: Could not resolve version {resolved}, using latest")
+        return ""
+    if not git_tag:
+        return ""
+    click.echo(
+        f"  Resolved version constraint '{version_constraint}' "
+        f"to {resolved} (tag: {git_tag})"
+    )
+    return git_tag
 
 
 def _handle_registry_url(
@@ -667,71 +764,8 @@ def _handle_registry_url(
         registrypath = sourceURL.split(hostname, 1)
         gitaddress = registrypath[1] if len(registrypath) > 1 else ""
         gitaddress = gitaddress.lstrip("/")
-
-        # Terraform service discovery
-        discovery_url = f"https://{hostname}/.well-known/terraform.json"
-        try:
-            disc_resp = requests.get(discovery_url, timeout=10)
-            disc_resp.raise_for_status()
-            discovery = disc_resp.json()
-        except (requests.RequestException, ValueError):
-            click.echo(
-                click.style(
-                    f"\nERROR: Service discovery failed for {hostname}. "
-                    f"Could not reach {discovery_url}",
-                    fg="red",
-                    bold=True,
-                )
-            )
-            exit(1)
-
-        modules_v1 = discovery.get("modules.v1")
-        if not modules_v1:
-            click.echo(
-                click.style(
-                    f"\nERROR: modules.v1 not found in service discovery "
-                    f"response from {hostname}",
-                    fg="red",
-                    bold=True,
-                )
-            )
-            exit(1)
-
-        if modules_v1.startswith("/"):
-            domain = f"https://{hostname}{modules_v1}"
-        else:
-            domain = modules_v1
-        if not domain.endswith("/"):
-            domain += "/"
-        click.echo(f"    Registry URL (service discovery): {domain}")
-
-        # Optional auth via TF_TOKEN_<sanitized_hostname>
-        token_env_var = "TF_TOKEN_" + hostname.replace(".", "_").replace("-", "_")
-        token = os.environ.get(token_env_var)
-
-        # The token belongs to this host. Discovery may name another one for
-        # modules.v1, and the token must not travel there or in clear text.
-        target = urlparse(domain)
-        same_host = target.scheme == "https" and target.netloc == hostname
-        if token and same_host:
-            headers = {"Authorization": "Bearer " + token}
-        elif token:
-            click.echo(
-                click.style(
-                    f"    WARNING: {hostname} names {target.netloc or domain} for "
-                    f"modules; {token_env_var} is only sent to "
-                    f"https://{hostname}, trying anonymous access",
-                    fg="yellow",
-                )
-            )
-        else:
-            click.echo(
-                click.style(
-                    f"    WARNING: {token_env_var} not set; "
-                    f"trying anonymous registry access",
-                    fg="yellow",
-                )
-            )
+        domain = _discover_registry(hostname)
+        headers = _registry_headers(hostname, domain)
     else:
         # Public Terraform Registry
         domain = "https://registry.terraform.io/v1/modules/"
@@ -751,69 +785,27 @@ def _handle_registry_url(
         resp_json = {}
         githubURL = ""
 
-    # Private registries such as Artifactory can expose module metadata only via
-    # /versions and provide the actual archive URL through /<version>/download.
     available_versions = _extract_registry_versions(resp_json)
     if not githubURL:
-        versions_endpoint = f"{domain}{gitaddress}/versions"
-        try:
-            versions_resp = requests.get(versions_endpoint, headers=headers, timeout=10)
-            versions_resp.raise_for_status()
-            versions_json = versions_resp.json()
-            available_versions = _extract_registry_versions(versions_json)
-            resolved_version = _select_registry_version(
-                version_constraint, available_versions
-            )
-            if resolved_version:
-                download_url = _resolve_registry_download_url(
-                    domain, gitaddress, resolved_version, headers
-                )
-                if download_url:
-                    click.echo(
-                        f"  Resolved private registry module '{gitaddress}' "
-                        f"to {resolved_version}"
-                    )
-                    return download_url, subfolder, ""
-        except (requests.RequestException, ValueError) as e:
-            # Keep going — the generic registry error below is reported when
-            # no source URL could be resolved at all
-            click.echo(f"  WARNING: Private registry version lookup failed: {e}")
-
-    if not githubURL:
+        download_url = _registry_archive_url(
+            domain, gitaddress, version_constraint, headers
+        )
+        if download_url:
+            return download_url, subfolder, ""
         status_code = r.status_code if r is not None else "unknown"
         reason = r.reason if r is not None else "unknown"
-        click.echo(
-            click.style(
-                f"\nERROR: Cannot connect to module registry. "
-                f"Check authorisation token, server address and network settings\n\n "
-                f"Code: {status_code} - {reason}",
-                fg="red",
-                bold=True,
-            )
+        _stop(
+            f"Cannot connect to module registry. "
+            f"Check authorisation token, server address and network settings\n\n "
+            f"Code: {status_code} - {reason}"
         )
-        exit(1)
 
     # Resolve version constraint to a git tag
     git_tag = ""
     if version_constraint:
-        resolved = _resolve_version_constraint(version_constraint, available_versions)
-        if resolved:
-            # Fetch the specific version to get its git tag
-            try:
-                ver_resp = requests.get(
-                    domain + gitaddress + "/" + resolved, headers=headers, timeout=10
-                )
-                ver_tag = ver_resp.json().get("tag", "")
-                if ver_tag:
-                    git_tag = ver_tag
-                    click.echo(
-                        f"  Resolved version constraint '{version_constraint}' "
-                        f"to {resolved} (tag: {git_tag})"
-                    )
-            except (requests.RequestException, ValueError):
-                click.echo(
-                    f"  WARNING: Could not resolve version {resolved}, " f"using latest"
-                )
+        git_tag = _registry_version_tag(
+            domain + gitaddress, version_constraint, available_versions, headers
+        )
 
     return githubURL, subfolder, git_tag
 
@@ -1172,6 +1164,26 @@ def _use_terraform_module(
     return os.path.normpath(os.path.join(link, os.path.relpath(module_dir, package)))
 
 
+def _without_subfolder(sourceURL: str) -> str:
+    """A module's source without its //subfolder.
+
+    Names the saved copy, so that modules in different subfolders of one
+    source (e.g., module//subfolder) are cached correctly.
+    """
+    # s3::/gcs:: prefixed URLs (e.g., s3::https://...//subfolder)
+    if sourceURL.startswith(("s3::", "gcs::")):
+        prefix, address = sourceURL.split("::", 1)
+        if not address.startswith(_HTTP_PROTOCOLS):
+            return sourceURL
+        return f"{prefix}::{_split_subfolder(address, _HTTP_PROTOCOLS)[0]}"
+    # git:: prefixed URLs (e.g., git::https://...//subfolder), also SCP-style
+    if sourceURL.startswith("git::"):
+        address = sourceURL.removeprefix("git::")
+        return "git::" + _split_subfolder(address, _GIT_PROTOCOLS)[0]
+    # HTTP(S) URLs, registry sources, etc.
+    return _split_subfolder(sourceURL, _HTTP_PROTOCOLS)[0]
+
+
 def clone_files(
     sourceURL: str,
     tempdir: str,
@@ -1210,50 +1222,10 @@ def clone_files(
             tf_module_dir, sourceURL, tempdir, module, module_key
         )
 
-    # Extract the base URL without subfolder (before //) for cache path generation
-    # This ensures that modules with subfolders (e.g., module//subfolder) are cached correctly
-    base_source_url = sourceURL
-
-    # Handle s3::/gcs:: prefixed URLs (e.g., s3::https://...//subfolder)
-    if sourceURL.startswith(("s3::", "gcs::")):
-        stripped = sourceURL.split("::", 1)[1]
-        if stripped.startswith(("http://", "https://")):
-            protocol_end = stripped.find("//") + 2
-            remaining = stripped[protocol_end:]
-            if "//" in remaining:
-                prefix = sourceURL.split("::", 1)[0] + "::"
-                base_source_url = (
-                    prefix + stripped[:protocol_end] + remaining.split("//", 1)[0]
-                )
-    # Handle git:: prefixed URLs (e.g., git::https://...//subfolder)
-    elif sourceURL.startswith("git::"):
-        remaining_after_prefix = sourceURL[5:]  # Remove "git::" prefix
-        if remaining_after_prefix.startswith(("http://", "https://", "ssh://")):
-            # Protocol-based URL - skip past protocol //, then check for subfolder //
-            protocol_end = remaining_after_prefix.find("//") + 2
-            after_protocol = remaining_after_prefix[protocol_end:]
-            if "//" in after_protocol:
-                base_source_url = (
-                    "git::"
-                    + remaining_after_prefix[:protocol_end]
-                    + after_protocol.split("//", 1)[0]
-                )
-        elif "//" in remaining_after_prefix:
-            # SCP-style git URL or other format with subfolder
-            base_source_url = "git::" + remaining_after_prefix.split("//", 1)[0]
-    elif sourceURL.startswith(("http://", "https://")):
-        # For HTTP(S) URLs, find protocol end then check for // in remaining part
-        protocol_end = sourceURL.find("//") + 2
-        remaining = sourceURL[protocol_end:]
-        if "//" in remaining:
-            base_source_url = sourceURL[:protocol_end] + remaining.split("//", 1)[0]
-    elif "//" in sourceURL:
-        # For non-HTTP URLs (registry, etc.), split on //
-        base_source_url = sourceURL.split("//", 1)[0]
-
     # Sanitize repo name for cross-platform filesystem compatibility
     reponame = (
-        base_source_url.replace("/", "_")
+        _without_subfolder(sourceURL)
+        .replace("/", "_")
         .replace("?", "_")
         .replace(":", "_")
         .replace("=", "_")
@@ -1275,17 +1247,15 @@ def clone_files(
     if _is_http_archive(githubURL) or _is_http_archive(sourceURL):
         # HTTP archive (e.g., .tgz, .zip from S3, GCS, or any HTTP server)
         _download_and_extract_archive(githubURL, codepath)
-    elif helpers.check_for_domain(str(sourceURL)):
-        # Remote source: clone the repository
-        _clone_full_repo(githubURL, subfolder, git_tag, codepath)
     else:
-        # Local path or registry URL: clone the repository
+        # Remote source or registry URL: clone the repository
         _clone_full_repo(githubURL, subfolder, git_tag, codepath)
-        click.echo(
-            click.style(
-                f"  Retrieved code from registry source: {sourceURL}", fg="green"
+        if not helpers.check_for_domain(str(sourceURL)):
+            click.echo(
+                click.style(
+                    f"  Retrieved code from registry source: {sourceURL}", fg="green"
+                )
             )
-        )
 
     return os.path.join(codepath, subfolder)
 

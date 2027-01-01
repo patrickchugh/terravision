@@ -229,5 +229,26 @@ class TestHandleNumberedNodes(unittest.TestCase):
         self.assertEqual(result["resource[0]"]["count"], 1)
 
 
+class TestObjectVariables(unittest.TestCase):
+    """var.config.key takes one attribute of an object variable."""
+
+    def _resolve(self, value, config):
+        tfdata = {"variable_map": {"main": {"config": config}}, "variable_list": {}}
+        return replace_var_values(
+            ["var.config"], ["var.config.size"], value, "main", tfdata
+        )
+
+    def test_attribute_is_quoted(self):
+        self.assertEqual(self._resolve("var.config.size", {"size": "big"}), '"big"')
+
+    def test_missing_attribute_gives_the_whole_object(self):
+        self.assertEqual(self._resolve("var.config.size", {"a": 1}), "{'a': 1}")
+
+    def test_unresolved_variable_is_unknown(self):
+        self.assertEqual(
+            self._resolve("var.config.size", "var.config"), '"UNKNOWN".size'
+        )
+
+
 if __name__ == "__main__":
     unittest.main(exit=False)

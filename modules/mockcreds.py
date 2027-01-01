@@ -122,22 +122,26 @@ def providers_in_lock(codepath: str) -> Set[str]:
     return set(re.findall(r'provider\s+"[^"]*/([\w-]+)"', _lock_file(codepath)))
 
 
+def _parse_tf_file(path: str) -> Dict[str, Any]:
+    """One file's parsed HCL, or {} with a warning when it cannot be read."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return helpers.load_hcl(handle)
+    except (OSError, ValueError, LarkError) as err:
+        # One unreadable file must not stop the run: its provider blocks
+        # are then not overridden, and the plan says so if that matters
+        reason = str(err).splitlines()[0] if str(err) else type(err).__name__
+        print(f"  WARNING: cannot read {path} for provider blocks: {reason}")
+        return {}
+
+
 def provider_blocks(codepath: str) -> Dict[str, Dict[str, Dict[str, Any]]]:
     """Provider name -> alias ("" for the default) -> its block in the code."""
     found: Dict[str, Dict[str, Dict[str, Any]]] = {}
     for path in sorted(glob.glob(os.path.join(codepath, "*.tf"))):
         if os.path.basename(path).endswith("_override.tf"):
             continue
-        try:
-            with open(path, encoding="utf-8") as handle:
-                parsed = helpers.load_hcl(handle)
-        except (OSError, ValueError, LarkError) as err:
-            # One unreadable file must not stop the run: its provider blocks
-            # are then not overridden, and the plan says so if that matters
-            reason = str(err).splitlines()[0] if str(err) else type(err).__name__
-            print(f"  WARNING: cannot read {path} for provider blocks: {reason}")
-            continue
-        for block in parsed.get("provider", []):
+        for block in _parse_tf_file(path).get("provider", []):
             for name, config in block.items():
                 config = config if isinstance(config, dict) else {}
                 alias = str(config.get("alias") or "")

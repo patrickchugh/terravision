@@ -16,7 +16,7 @@ Strategy:
    recurse with the fully-qualified absolute path.
 """
 
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 # HCL built-in function names that can false-positive as module attributes
 # when the regex in interpreter.py over-matches (see issue #190).
@@ -85,6 +85,31 @@ def is_hcl_function_suffix(module_var: str) -> bool:
     return last in _HCL_FUNCTION_NAMES
 
 
+def _find_output(parts: List[str], plan: Dict[str, Any]) -> Tuple[Dict[str, Any], str]:
+    """Follow a split reference down the module calls to the output it names.
+
+    Returns:
+        The output's expression ({} if no such output is declared) and the
+        address of the module that declares it ("" for the root module)
+    """
+    current_config = (plan.get("configuration") or {}).get("root_module") or {}
+    module_path_parts: List[str] = []
+    for part in parts[1:-1]:
+        name = part.split("[")[0]
+        module_calls = current_config.get("module_calls") or {}
+        if name not in module_calls:
+            break
+        current_config = module_calls[name].get("module") or {}
+        module_path_parts.append(part)
+    # The part after the last module found names the output
+    output_name = parts[1 + len(module_path_parts)]
+    outputs = current_config.get("outputs") or {}
+    expression = outputs.get(output_name, {}).get("expression") or {}
+    if not module_path_parts:
+        return expression, ""
+    return expression, "module." + ".".join(module_path_parts)
+
+
 def resolve_module_ref_from_plan(
     module_var: str,
     tfdata: Dict[str, Any],
@@ -113,48 +138,18 @@ def resolve_module_ref_from_plan(
     _visited = _visited | {module_var}
 
     plan = tfdata.get("plandata") or {}
-    config_root = (plan.get("configuration") or {}).get("root_module") or {}
     planned = plan.get("planned_values") or {}
 
     parts = module_var.split(".")
     if len(parts) < 3 or parts[0] != "module":
         return None
 
-    current_config = config_root
-    module_path_parts: List[str] = []
-    i = 1
-    while i < len(parts) - 1:
-        name = parts[i].split("[")[0]
-        mc = current_config.get("module_calls") or {}
-        if name not in mc:
-            break
-        current_config = mc[name].get("module") or {}
-        module_path_parts.append(parts[i])
-        i += 1
-
-    if i >= len(parts):
-        return None
-
-    output_name = parts[i]
-    outputs = current_config.get("outputs") or {}
-    if output_name not in outputs:
-        return None
-
-    expr = outputs[output_name].get("expression") or {}
-
+    expr, module_address = _find_output(parts, plan)
     if "constant_value" in expr:
         val = expr["constant_value"]
         return None if val is None else str(val)
 
-    refs = expr.get("references") or []
-    if not refs:
-        return None
-
-    module_address = (
-        "module." + ".".join(module_path_parts) if module_path_parts else ""
-    )
-
-    for ref in refs:
+    for ref in expr.get("references") or []:
         resolved = _resolve_reference(
             ref, module_address, planned, tfdata, prefer, _visited
         )
@@ -169,6 +164,16 @@ def resolve_module_ref_to_value(
 ) -> Optional[str]:
     """Convenience wrapper: resolve ``module.X.Y`` to its string value."""
     return resolve_module_ref_from_plan(module_var, tfdata, prefer="value")
+
+
+def _identifying_value(values: Dict[str, Any], attr: Optional[str]) -> Optional[str]:
+    """The attribute asked for, or else one that identifies the resource."""
+    # The attribute may be missing, or null (known-after-apply)
+    wanted = [attr] if attr else []
+    for candidate in (*wanted, "id", "arn", "name", "cidr_block"):
+        if values.get(candidate) is not None:
+            return str(values[candidate])
+    return None
 
 
 def _resolve_reference(
@@ -189,44 +194,22 @@ def _resolve_reference(
     if len(parts) < 2:
         return None
 
-    resource_type = parts[0]
-    resource_name = parts[1]
     attr = parts[2] if len(parts) >= 3 else None
+    target_addr = f"{parts[0]}.{parts[1]}"
+    if module_address:
+        target_addr = f"{module_address}.{target_addr}"
 
-    target_addr = (
-        f"{module_address}.{resource_type}.{resource_name}"
-        if module_address
-        else f"{resource_type}.{resource_name}"
-    )
-
-    # Address-preferred mode: return target address even if values are empty.
-    # Graph code (add_relations) needs the address to create edges; a
-    # computed-after-apply null in planned_values shouldn't block that.
+    # Address-preferred mode: return target address even if values are empty
+    # or the plan didn't surface the resource. Graph code (add_relations)
+    # needs the address to create edges; a computed-after-apply null in
+    # planned_values shouldn't block that.
     if prefer == "address":
-        resources = _find_module_resources(module_address, planned_values)
-        for r in resources:
-            if r.get("address") == target_addr:
-                return target_addr
-        # Resource not found in planned_values — still return the address;
-        # it's a valid reference even if the plan didn't surface the resource.
         return target_addr
 
     # Value-preferred mode: return the resolved attribute value.
-    resources = _find_module_resources(module_address, planned_values)
-    for r in resources:
-        if r.get("address") != target_addr:
-            continue
-        values = r.get("values") or {}
-        if attr:
-            val = values.get(attr)
-            if val is not None:
-                return str(val)
-        # Either no attr requested, or attr was null (known-after-apply).
-        # Try common identifying attrs as fallback.
-        for candidate in ("id", "arn", "name", "cidr_block"):
-            if candidate in values and values[candidate] is not None:
-                return str(values[candidate])
-        return None
+    for r in _find_module_resources(module_address, planned_values):
+        if r.get("address") == target_addr:
+            return _identifying_value(r.get("values") or {}, attr)
     return None
 
 
