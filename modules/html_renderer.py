@@ -16,7 +16,7 @@ import re
 import webbrowser
 from html import escape as _html_escape
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, Iterator, List
 
 
 def _favicon_data_uri() -> str:
@@ -34,6 +34,26 @@ def _favicon_data_uri() -> str:
     return "data:image/svg+xml;base64," + base64.b64encode(path.read_bytes()).decode(
         "ascii"
     )
+
+
+def _with_html_extension(outfile: str) -> str:
+    """The output file name, ending in .html."""
+    return outfile if outfile.endswith(".html") else outfile + ".html"
+
+
+def _open_in_browser(output_path: str) -> None:
+    """Open the finished page in the user's browser.
+
+    On WSL, webbrowser.open's xdg-open fallback is broken, so route through
+    wslview; everywhere else use webbrowser.open.
+    """
+    from modules.helpers import is_wsl, wsl_open
+
+    abs_path = os.path.abspath(output_path)
+    if is_wsl():
+        wsl_open(abs_path)
+    else:
+        webbrowser.open(f"file://{abs_path}")
 
 
 def render_html(
@@ -55,21 +75,12 @@ def render_html(
     )
 
     # Handle empty graph edge case
-    graphdict = tfdata.get("graphdict", {})
-    if not graphdict:
-        if not outfile.endswith(".html"):
-            outfile = outfile + ".html"
-        output_path = _write_empty_diagram(outfile)
+    if not tfdata.get("graphdict", {}):
+        output_path = _write_empty_diagram(_with_html_extension(outfile))
         click.echo(f"  Output file: {output_path}")
         click.echo("  Completed (no resources found)")
         if show:
-            abs_path = os.path.abspath(output_path)
-            from modules.helpers import is_wsl, wsl_open
-
-            if is_wsl():
-                wsl_open(abs_path)
-            else:
-                webbrowser.open(f"file://{abs_path}")
+            _open_in_browser(output_path)
         return
 
     # Generate SVG with embedded icons using local Graphviz
@@ -101,26 +112,34 @@ def render_html(
         "title", "TerraVision Architecture Diagram"
     )
 
-    # Ensure .html extension
-    if not outfile.endswith(".html"):
-        outfile = outfile + ".html"
-
     # Assemble and write the HTML file
-    output_path = _assemble_html(svg_string, metadata_json, outfile, title)
+    output_path = _assemble_html(
+        svg_string, metadata_json, _with_html_extension(outfile), title
+    )
     click.echo(f"  Output file: {output_path}")
     click.echo("  Completed!")
 
-    # Auto-open in browser if requested. On WSL, webbrowser.open's
-    # xdg-open fallback is broken, so route through wslview;
-    # everywhere else keep the original webbrowser.open path.
     if show:
-        abs_path = os.path.abspath(output_path)
-        from modules.helpers import is_wsl, wsl_open
+        _open_in_browser(output_path)
 
-        if is_wsl():
-            wsl_open(abs_path)
-        else:
-            webbrowser.open(f"file://{abs_path}")
+
+def _variant_types(tfdata: Dict[str, Any]) -> Dict[str, set]:
+    """Resource type -> the variant types it may be drawn as."""
+    from modules.config_loader import load_config
+    from modules.provider_detector import get_primary_provider_or_default
+
+    try:
+        provider = get_primary_provider_or_default(tfdata)
+        entries = getattr(
+            load_config(provider), f"{provider.upper()}_NODE_VARIANTS", {}
+        )
+    except Exception:  # noqa: BLE001 - a graph without provider config
+        return {}
+    variants = {}
+    for base, choices in entries.items():
+        values = choices.get("values", choices) if isinstance(choices, dict) else {}
+        variants[base] = {v for v in values.values() if isinstance(v, str)}
+    return variants
 
 
 def _findings_by_drawn_node(
@@ -138,25 +157,8 @@ def _findings_by_drawn_node(
     group ``alb`` as ``alb_elb``). Try those in turn; a finding that matches
     no drawn node stays in the page's findings list only.
     """
-    from modules.config_loader import load_config
-    from modules.provider_detector import get_primary_provider_or_default
-
-    try:
-        provider = get_primary_provider_or_default(tfdata)
-        config = load_config(provider)
-        consolidated = {
-            prefix: details.get("resource_name", "")
-            for entry in getattr(config, f"{provider.upper()}_CONSOLIDATED_NODES", [])
-            for prefix, details in entry.items()
-        }
-        variants = {}
-        for base, choices in getattr(
-            config, f"{provider.upper()}_NODE_VARIANTS", {}
-        ).items():
-            values = choices.get("values", choices) if isinstance(choices, dict) else {}
-            variants[base] = {v for v in values.values() if isinstance(v, str)}
-    except Exception:  # noqa: BLE001 - a graph without provider config
-        consolidated, variants = {}, {}
+    consolidated = _consolidated_prefixes(tfdata)
+    variants = _variant_types(tfdata)
 
     def strip(name: str) -> str:
         return re.sub(r"\[[^\]]*\]$", "", name.split("~")[0])
@@ -165,11 +167,11 @@ def _findings_by_drawn_node(
         return re.sub(r"^(module\.[^.\[]+(\[[^\]]+\])?\.)+", "", strip(name))
 
     def kind_name(name: str):
-        parts = short(name).split(".", 1)
-        return parts[0], parts[1] if len(parts) > 1 else ""
+        kind, _, rest = short(name).partition(".")
+        return kind, rest
 
-    result: Dict[str, list] = {}
-    for address, items in by_address.items():
+    def drawn_nodes_for(address: str) -> List[str]:
+        """The drawn nodes the first rule that matches any finds."""
         kind, name = kind_name(address)
         rules = [
             lambda d: address in (d, d.split("~")[0])
@@ -190,12 +192,12 @@ def _findings_by_drawn_node(
             lambda d: kind_name(d)[0] == kind
             and sum(1 for o in drawn if kind_name(o)[0] == kind) == 1,
         ]
-        targets = []
-        for rule in rules:
-            targets = [d for d in drawn if rule(d)]
-            if targets:
-                break
-        for target in targets:
+        matches = ([d for d in drawn if rule(d)] for rule in rules)
+        return next((found for found in matches if found), [])
+
+    result: Dict[str, list] = {}
+    for address, items in by_address.items():
+        for target in drawn_nodes_for(address):
             bucket = result.setdefault(target, [])
             bucket.extend(i for i in items if i not in bucket)
     return result
@@ -330,6 +332,22 @@ def _module_and_type(node: str) -> tuple[str, str]:
     return "", node
 
 
+def _types_share_a_prefix(one: str, other: str) -> bool:
+    """Whether one type's name starts with the other's."""
+    return one.startswith(other) or other.startswith(one)
+
+
+def _add_siblings(siblings: Dict[str, List[str]], members: List[str]) -> None:
+    """Record each of ``members`` as a fellow of all the others."""
+    if len(members) < 2:
+        return
+    for member in members:
+        known = siblings.get(member, [])
+        siblings[member] = known + [
+            m for m in members if m != member and m not in known
+        ]
+
+
 def _resource_siblings(tfdata: Dict[str, Any]) -> Dict[str, List[str]]:
     """Plan resources to offer beside each node in the details panel.
 
@@ -349,34 +367,63 @@ def _resource_siblings(tfdata: Dict[str, Any]) -> Dict[str, List[str]]:
             merged.setdefault((module, prefix), []).append(node)
 
     siblings: Dict[str, List[str]] = {}
-
-    def add(members: List[str]) -> None:
-        for member in members if len(members) > 1 else ():
-            known = siblings.get(member, [])
-            siblings[member] = known + [
-                m for m in members if m != member and m not in known
-            ]
-
     for (module, prefix), members in merged.items():
         if prefixes[prefix]:
             name = f"{module}.{prefixes[prefix]}" if module else prefixes[prefix]
             siblings[name] = members
-        add(members)
+        _add_siblings(siblings, members)
     for resources in by_module.values():
         resources.sort(key=lambda r: r[0])
         for kind, node in resources:
             related = [
-                n
-                for k, n in resources
-                if n != node and (k.startswith(kind) or kind.startswith(k))
+                n for k, n in resources if n != node and _types_share_a_prefix(k, kind)
             ]
-            add([node, *related])
+            _add_siblings(siblings, [node, *related])
     return siblings
 
 
 _COPY_SUFFIX = re.compile(r"~\d+$")
 _INDEX = re.compile(r"\[[^\]]*\]")
 _ONE_EXPRESSION = re.compile(r"\$\{(.*)\}", re.DOTALL)
+
+
+def _source_types(tfdata: Dict[str, Any]) -> Iterator[tuple[str, Dict[str, Any]]]:
+    """Each resource type in the parsed .tf source, with its resources by name."""
+    for resources in (tfdata.get("all_resource") or {}).values():
+        for element in resources if isinstance(resources, list) else []:
+            if isinstance(element, dict):
+                yield from element.items()
+
+
+def _source_blocks(tfdata: Dict[str, Any]) -> Iterator[tuple[str, Dict[str, Any]]]:
+    """Each resource in the .tf source: its address and its attributes."""
+    for rtype, named in _source_types(tfdata):
+        for name, attrs in named.items() if isinstance(named, dict) else ():
+            if isinstance(attrs, dict):
+                in_module = name.startswith("module.")
+                yield name if in_module else f"{rtype}.{name}", attrs
+
+
+def _computed_attributes(attrs: Dict[str, Any]) -> Dict[str, Any]:
+    """The attributes whose value is an expression, as written."""
+    return {
+        k: _show_expression(v)
+        for k, v in attrs.items()
+        if "${" in json.dumps(v, default=str)
+    }
+
+
+def _source_addresses(address: str) -> tuple[str, str]:
+    """The source block names a plan address may come from, best first.
+
+    aws_subnet.a[0]~1 and module.m["k"].aws_x.y come from the blocks
+    aws_subnet.a and module.m.aws_x.y; a nested module's resources are
+    named after the innermost call.
+    """
+    base = _INDEX.sub("", _COPY_SUFFIX.sub("", address))
+    parts = base.split(".")
+    calls = [i for i, part in enumerate(parts[:-2]) if part == "module"]
+    return base, ".".join(parts[calls[-1] :]) if calls else base
 
 
 def _code_expressions(tfdata: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
@@ -391,33 +438,13 @@ def _code_expressions(tfdata: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     out: the plan already shows them.
     """
     blocks: Dict[str, Dict[str, Any]] = {}
-    for resources in (tfdata.get("all_resource") or {}).values():
-        for element in resources if isinstance(resources, list) else []:
-            if not isinstance(element, dict):
-                continue
-            for rtype, named in element.items():
-                if not isinstance(named, dict):
-                    continue
-                for name, attrs in named.items():
-                    if not isinstance(attrs, dict):
-                        continue
-                    address = name if name.startswith("module.") else f"{rtype}.{name}"
-                    found = {
-                        k: _show_expression(v)
-                        for k, v in attrs.items()
-                        if "${" in json.dumps(v, default=str)
-                    }
-                    if found:
-                        blocks.setdefault(address, found)
+    for address, attrs in _source_blocks(tfdata):
+        found = _computed_attributes(attrs)
+        if found:
+            blocks.setdefault(address, found)
     result = {}
     for address in tfdata.get("original_metadata") or {}:
-        # aws_subnet.a[0]~1 and module.m["k"].aws_x.y come from the blocks
-        # aws_subnet.a and module.m.aws_x.y; a nested module's resources are
-        # named after the innermost call
-        base = _INDEX.sub("", _COPY_SUFFIX.sub("", address))
-        parts = base.split(".")
-        calls = [i for i, part in enumerate(parts[:-2]) if part == "module"]
-        innermost = ".".join(parts[calls[-1] :]) if calls else base
+        base, innermost = _source_addresses(address)
         found = blocks.get(base) or blocks.get(innermost)
         if found:
             result[address] = found
@@ -469,34 +496,40 @@ def _clean_metadata_dict(attrs: Dict[str, Any]) -> Dict[str, Any]:
     return cleaned
 
 
+def _parse_python_repr(text: str) -> dict | list | None:
+    """The dict or list that ``text`` is Python's repr of, or None."""
+    if (text[:1], text[-1:]) not in (("[", "]"), ("{", "}")):
+        return None
+    try:
+        parsed = ast.literal_eval(text)
+    except (ValueError, SyntaxError):
+        return None
+    return parsed if isinstance(parsed, (list, dict)) else None
+
+
+def _normalize_string(key: str, value: str) -> Any:
+    """A string attribute as the dict, list or decoded text it stands for."""
+    stripped = value.strip()
+    parsed = _parse_python_repr(stripped)
+    if parsed is not None:
+        # Recursively normalize nested values
+        return _deep_normalize(parsed)
+
+    # Detect base64-encoded user_data fields and decode them
+    if key in ("user_data", "user_data_base64") and len(stripped) > 16:
+        decoded_text = _try_decode_base64(stripped)
+        if decoded_text is not None:
+            return decoded_text
+
+    # Clean up interpreter artifacts: trailing whitespace and surrounding quotes
+    return _clean_string_value(stripped)
+
+
 def _normalize_value(key: str, value: Any) -> Any:
     """Convert Python repr strings back to dicts/lists, decode base64 user_data,
     and clean up interpreter artifacts (extra quotes/whitespace)."""
-    # If string, try to parse Python repr back into a real object
     if isinstance(value, str):
-        stripped = value.strip()
-        # Detect Python list/dict repr
-        if (stripped.startswith("[") and stripped.endswith("]")) or (
-            stripped.startswith("{") and stripped.endswith("}")
-        ):
-            try:
-                parsed = ast.literal_eval(stripped)
-                if isinstance(parsed, (list, dict)):
-                    # Recursively normalize nested values
-                    return _deep_normalize(parsed)
-            except (ValueError, SyntaxError):
-                pass
-
-        # Detect base64-encoded user_data fields and decode them
-        if key in ("user_data", "user_data_base64") and len(stripped) > 16:
-            decoded_text = _try_decode_base64(stripped)
-            if decoded_text is not None:
-                return decoded_text
-
-        # Clean up interpreter artifacts: trailing whitespace and surrounding quotes
-        cleaned = _clean_string_value(stripped)
-        if cleaned != value:
-            return cleaned
+        return _normalize_string(key, value)
 
     # Ensure the value is JSON-serializable
     try:
