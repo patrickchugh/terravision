@@ -1,11 +1,14 @@
 """Agent platforms on Azure and Google Cloud drawn as one system (issue #336)."""
 
 import json
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-from modules import helpers
+from modules import azure_signin, helpers
 from modules.config.cloud_config_azure import AZURE_NODE_VARIANTS
 from modules.config.resource_handler_configs_gcp import GCP_PERMISSION_LINKS
 from modules.resource_transformers import (
@@ -14,7 +17,8 @@ from modules.resource_transformers import (
     point_along_references,
 )
 
-JSON_DIR = Path(__file__).parent / "json"
+TESTS_DIR = Path(__file__).parent
+JSON_DIR = TESTS_DIR / "json"
 
 AGENT = "google_vertex_ai_reasoning_engine.agent"
 CALLER, TOOL = "google_cloud_run_v2_service.web", "google_cloud_run_v2_service.tool"
@@ -160,3 +164,38 @@ def test_an_ai_account_is_drawn_as_its_kind(kind, drawn_as):
     )
     assert variant == drawn_as
     assert "azurerm_cognitive_account" in AZURE_NODE_VARIANTS
+
+
+# -------------------------------------------------- With today's providers
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    "fixture,name",
+    [
+        pytest.param(
+            "azure_terraform/ai_foundry_agent",
+            "azure-ai-foundry-agent",
+            marks=pytest.mark.skipif(
+                not azure_signin.is_supported(), reason="--mockcreds is Linux only"
+            ),
+        ),
+        ("gcp_terraform/agent_engine", "gcp-agent-engine"),
+    ],
+)
+def test_the_newest_provider_gives_the_same_diagram(fixture, name, tmp_path):
+    """New resource types change most often; no cloud login is used."""
+    code = tmp_path / "code"
+    shutil.copytree(
+        TESTS_DIR / "fixtures" / fixture,
+        code,
+        ignore=shutil.ignore_patterns(".terraform*"),
+    )
+    script = TESTS_DIR.parent / "terravision" / "terravision.py"
+    command = [sys.executable, str(script), "graphdata"]
+    options = ["--source", str(code), "--outfile", "graph.json", "--mockcreds"]
+    result = subprocess.run(
+        [*command, *options], cwd=tmp_path, capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-3000:]
+    assert json.loads((tmp_path / "graph.json").read_text()) == _expected(name)
