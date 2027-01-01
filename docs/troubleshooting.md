@@ -156,7 +156,7 @@ cat ~/.terraformrc
 
 **Problem**: `terraform plan` inside TerraVision fails with "no valid credential sources", "could not find default credentials" or similar.
 
-**Solution**: for AWS and Google Cloud code, TerraVision retries with placeholder credentials by itself; pass `--mockcreds` to use them from the start. Code whose data sources look up existing resources still needs real credentials, and Azure is not supported yet. See [Draw prod without prod access](draw-any-environment.md).
+**Solution**: TerraVision retries with placeholder credentials by itself; pass `--mockcreds` to use them from the start. Code whose data sources look up existing resources still needs real credentials, and so does Azure code on macOS or Windows (run the Docker image there instead, or sign in with `az login`). See [Draw prod without prod access](draw-any-environment.md).
 
 #### "No resources found"
 

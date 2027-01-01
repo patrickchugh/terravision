@@ -10,9 +10,11 @@ import os
 import re
 import copy
 import shutil
+from contextlib import nullcontext
 from pathlib import Path
 import subprocess
 import click
+import modules.azure_signin as azure_signin
 import modules.gitlibs as gitlibs
 import modules.mockcreds as mockcreds
 import modules.helpers as helpers
@@ -317,7 +319,7 @@ def _select_workspace(workspace, debug):
         )
 
 
-def _run_terraform_plan(vfiles, tfplan_path, debug, mock=False):
+def _run_terraform_plan(vfiles, tfplan_path, debug, env=None):
     """Run terraform plan to a binary plan file and return the result.
 
     Output is captured so a failure can be inspected (missing credentials,
@@ -334,13 +336,12 @@ def _run_terraform_plan(vfiles, tfplan_path, debug, mock=False):
     for vf in vfiles:
         plan_cmd.extend(["-var-file", vf])
     plan_cmd.extend(["-out", tfplan_path])
-    env = mockcreds.mock_env(_tf_env()) if mock else _tf_env()
     result = subprocess.run(
         plan_cmd,
         capture_output=True,
         text=True,
         stdin=subprocess.DEVNULL,
-        env=env,
+        env=env or _tf_env(),
     )
     if debug:
         click.echo(result.stdout)
@@ -358,14 +359,25 @@ def _plan_failed(result, debug):
     )
 
 
-def _enable_mockcreds(codepath, override_dest):
-    """Add placeholder-credential provider blocks to the run-time override."""
-    if mockcreds.needs_azure_login(codepath):
+def _plan_with_placeholders(codepath, override_dest, vfiles, tfplan_path, debug):
+    """Plan with placeholder credentials in the run-time override file.
+
+    Azure providers need somewhere to sign in, so a stand-in service runs on
+    this machine until the plan is done.
+    """
+    azure = mockcreds.uses_azure(codepath)
+    if azure and not azure_signin.is_supported():
         _tf_error(mockcreds.AZURE_NEEDS_LOGIN)
-    blocks = mockcreds.mock_blocks(codepath)
-    if override_dest and blocks:
-        with open(override_dest, "a") as handle:
-            handle.write("\n" + blocks)
+    service = azure_signin.SignInServer(temp_dir.name) if azure else nullcontext()
+    with service as signin:
+        blocks = mockcreds.mock_blocks(codepath, signin.host if signin else "")
+        if override_dest and blocks:
+            with open(override_dest, "a") as handle:
+                handle.write("\n" + blocks)
+        env = mockcreds.mock_env(_tf_env())
+        if signin:
+            env["SSL_CERT_FILE"] = signin.trust_file
+        return _run_terraform_plan(vfiles, tfplan_path, debug, env)
 
 
 def _plan_with_credentials_fallback(
@@ -375,16 +387,18 @@ def _plan_with_credentials_fallback(
 
     Returns whether the plan that worked used placeholder credentials.
     """
+    plan_args = (vfiles, tfplan_path, debug)
     if use_mock:
-        _enable_mockcreds(codepath, override_dest)
-    result = _run_terraform_plan(vfiles, tfplan_path, debug, mock=use_mock)
+        result = _plan_with_placeholders(codepath, override_dest, *plan_args)
+    else:
+        result = _run_terraform_plan(*plan_args, _tf_env())
     output = (result.stderr or "") + (result.stdout or "")
     if (
         result.returncode != 0
         and not use_mock
         and mockcreds.is_credential_error(output)
     ):
-        if mockcreds.needs_azure_login(codepath):
+        if mockcreds.uses_azure(codepath) and not azure_signin.is_supported():
             click.echo(click.style(f"\n{mockcreds.AZURE_NEEDS_LOGIN}", fg="yellow"))
             _plan_failed(result, debug)
         click.echo(
@@ -396,8 +410,7 @@ def _plan_with_credentials_fallback(
             )
         )
         use_mock = True
-        _enable_mockcreds(codepath, override_dest)
-        result = _run_terraform_plan(vfiles, tfplan_path, debug, mock=True)
+        result = _plan_with_placeholders(codepath, override_dest, *plan_args)
         output = (result.stderr or "") + (result.stdout or "")
     if result.returncode != 0:
         lookups = mockcreds.data_sources_in_error(output) if use_mock else []

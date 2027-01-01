@@ -125,8 +125,7 @@ dname: str = os.path.dirname(abspath)
 MODULE_DIR: str = str(Path(Path.home(), ".terravision", "module_cache"))
 
 # Create module cache directory if it doesn't exist
-if not os.path.exists(MODULE_DIR):
-    os.makedirs(MODULE_DIR)
+os.makedirs(MODULE_DIR, exist_ok=True)
 
 
 class CloneProgress(RemoteProgress):
@@ -738,10 +737,9 @@ def _handle_registry_url(
         domain = "https://registry.terraform.io/v1/modules/"
 
     # Extract subfolder if present
-    if sourceURL.count("//") >= 1:
-        subfolder_array = sourceURL.split("//")
-        subfolder = subfolder_array[1].split("?")[0]
-        gitaddress = subfolder_array[0]
+    if "//" in gitaddress:
+        gitaddress, subfolder = gitaddress.split("//")[:2]
+        subfolder = subfolder.split("?")[0]
 
     # Fetch module source URL from registry API
     r: Optional[requests.Response] = None

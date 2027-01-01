@@ -502,7 +502,7 @@ def cli(ctx) -> None:
     "--mockcreds",
     is_flag=True,
     default=False,
-    help="Plan AWS or Google Cloud code with placeholder credentials, for no cloud access at all (also tried automatically when credentials are missing). Data sources that look up existing resources still need real credentials; Azure always does",
+    help="Plan with placeholder credentials, for no cloud access at all (also tried automatically when credentials are missing). Data sources that look up existing resources still need real credentials, and so does Azure on macOS and Windows",
 )
 @click.option(
     "--engine",
@@ -691,7 +691,7 @@ def draw(
     "--mockcreds",
     is_flag=True,
     default=False,
-    help="Plan AWS or Google Cloud code with placeholder credentials, for no cloud access at all (also tried automatically when credentials are missing). Data sources that look up existing resources still need real credentials; Azure always does",
+    help="Plan with placeholder credentials, for no cloud access at all (also tried automatically when credentials are missing). Data sources that look up existing resources still need real credentials, and so does Azure on macOS and Windows",
 )
 @click.option(
     "--engine",
@@ -833,7 +833,7 @@ def graphdata(
     "--mockcreds",
     is_flag=True,
     default=False,
-    help="Plan AWS or Google Cloud code with placeholder credentials, for no cloud access at all (also tried automatically when credentials are missing). Data sources that look up existing resources still need real credentials; Azure always does",
+    help="Plan with placeholder credentials, for no cloud access at all (also tried automatically when credentials are missing). Data sources that look up existing resources still need real credentials, and so does Azure on macOS and Windows",
 )
 @click.option(
     "--engine",

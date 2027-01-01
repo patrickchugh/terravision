@@ -64,10 +64,11 @@ RUN /poetry/bin/poetry export --extras mcp --format requirements.txt --output re
 FROM alpine:3.23 AS base
 
 # Runtime packages only: graphviz provides dot, neato and gvpr; git fetches
-# modules; bash, curl, unzip and gpgv are for tfenv. Every Python dependency
+# modules; bash, curl, unzip and gpgv are for tfenv; openssl is for planning
+# Azure code without a login (--mockcreds). Every Python dependency
 # installs from a prebuilt wheel, so no compiler is needed.
 RUN apk update && \
-    apk add --no-cache git python3 graphviz curl unzip bash gpgv && \
+    apk add --no-cache git python3 graphviz curl unzip bash gpgv openssl && \
     rm /usr/lib/python*/EXTERNALLY-MANAGED && \
     python3 -m ensurepip && \
     addgroup -S -g 1000 terravision && \

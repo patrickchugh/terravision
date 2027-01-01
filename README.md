@@ -21,7 +21,7 @@
 
 TerraVision is a free, open-source **cloud architecture diagram generator** for AWS, Azure and Google Cloud that works in both directions: **design to code** (describe it to your AI assistant, get the diagram, then the Terraform) and **code to diagram** (draw what your Terraform deploys).
 
-Ask your AI assistant for a cloud architecture diagram, in plain words, and get the diagram a cloud architect would draw: the official AWS, Azure and GCP icons, with every resource in its VPC, subnet, zone or resource group. From a description, from your Terraform code, or the other way round, with the Terraform written from the diagram. TerraVision runs on your own computer and needs no cloud access.
+Ask your AI assistant for a cloud architecture diagram, in plain words, and get the diagram a cloud architect would draw: the official AWS, Azure and GCP icons, with every resource in its VPC, subnet, zone or resource group. From a description, from your Terraform code, or the other way round, with the Terraform written from the diagram. TerraVision runs on your own computer and never calls a cloud API.
 
 > ### Draw prod without prod access.
 > TerraVision draws what your Terraform *will* deploy, from the code alone. The infrastructure doesn't have to exist yet, and you need no access to any account it deploys to. Live cloud scanners can't do that. **[See how →](https://patrickchugh.github.io/terravision/draw-any-environment/)**
@@ -183,7 +183,7 @@ A `terravision.yml` next to the Terraform adds the title, numbered flows and con
 - ✅ **Draw prod without prod access**: the infrastructure need not exist and you need no access to the account it deploys to; one codebase draws dev, staging and prod from their variables files ([how](https://patrickchugh.github.io/terravision/draw-any-environment/))
 - ✅ **Official icons and conventions**: AWS, Azure and GCP icons, with every resource in its VPC, subnet, zone or resource group
 - ✅ **JSON graph input**: describe an architecture in a few lines of JSON, no custom DSL to learn ([Graph Format](docs/graph-format.md))
-- ✅ **100% client-side**: runs locally, needs no cloud access, your code never leaves your machine
+- ✅ **100% client-side**: runs locally, never calls a cloud API, your code never leaves your machine; code that looks nothing up in your account can be drawn with no cloud credentials at all ([how](https://patrickchugh.github.io/terravision/draw-any-environment/))
 - ✅ **Interactive HTML for reviews**: click any resource for its settings and the code behind them, with deployed values from a state file and security findings from Checkov or Trivy ([how](https://patrickchugh.github.io/terravision/usage-guide/#terravision-visualise))
 - ✅ **Editable draw.io output**, flow annotations (YAML or AI-generated via Ollama or Bedrock), Terragrunt support, free and open source
 
@@ -261,7 +261,7 @@ terravision draw --source https://github.com/user/repo.git//subfolder --show # p
 terravision draw --source ./path-to-your-terraform --varfile prod.tfvars     # draw prod without prod access
 terravision visualise --source ./path-to-your-terraform --show               # interactive HTML
 terravision visualise --source ./infra --state state.json --security auto    # with deployed values and security findings
-terravision draw --source ./path-to-your-terraform --mockcreds               # no cloud credentials at hand (AWS, Google Cloud)
+terravision draw --source ./path-to-your-terraform --mockcreds               # no cloud credentials at hand
 ```
 
 The diagram is derived from `terraform plan`, so it shows what the code actually deploys: conditionals, `count`, `for_each` and modules are resolved. Eraser and friends draw what the AI imagines; TerraVision proves what the code deploys.

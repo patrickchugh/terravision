@@ -23,7 +23,7 @@ hide:
 [![GitHub stars](https://img.shields.io/github/stars/patrickchugh/terravision?style=flat-square)](https://github.com/patrickchugh/terravision/stargazers)
 [![License](https://img.shields.io/github/license/patrickchugh/terravision?style=flat-square)](https://github.com/patrickchugh/terravision/blob/main/LICENSE)
 
-Ask your AI assistant for a cloud architecture diagram, in plain words, and get the diagram a cloud architect would draw: the official AWS, Azure and GCP icons, with every resource in its VPC, subnet, zone or resource group. From a description, from your Terraform code, or the other way round, with the Terraform written from the diagram. TerraVision runs on your own computer and needs no cloud access.
+Ask your AI assistant for a cloud architecture diagram, in plain words, and get the diagram a cloud architect would draw: the official AWS, Azure and GCP icons, with every resource in its VPC, subnet, zone or resource group. From a description, from your Terraform code, or the other way round, with the Terraform written from the diagram. TerraVision runs on your own computer and never calls a cloud API.
 
 !!! tip "Draw prod without prod access."
 
@@ -241,7 +241,7 @@ New here? Designing something new: [AI cloud architecture diagram generator](ai-
 
     ---
 
-    Designed with security in mind. No cloud access required, runs locally, and your code never leaves your machine.
+    Designed with security in mind. Runs locally, never calls a cloud API, and your code never leaves your machine.
 
 -   :material-pipe:{ .lg .middle } **CI/CD ready**
 

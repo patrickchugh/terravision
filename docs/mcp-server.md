@@ -334,7 +334,7 @@ permissions beyond writing to the clipboard.
 | `simplified` | Drop networking containers and show only services |
 | `annotate` | Path to a `terravision.yml` [annotation file](annotations.md) |
 | `upgrade` | Run `terraform init -upgrade` to refresh modules |
-| `mockcreds` | Plan AWS or Google Cloud code with placeholder credentials, for a sandbox with no cloud access (also tried automatically when a plan fails for lack of credentials) |
+| `mockcreds` | Plan with placeholder credentials, for a sandbox with no cloud access (also tried automatically when a plan fails for lack of credentials) |
 
 `generate_diagram` and `generate_interactive_html` also take `outfile`, `use_tf_names`,
 `use_resource_names`, `fontsize`, `iconsize` and `title` (overrides a title in the annotation file);

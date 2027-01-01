@@ -194,11 +194,11 @@ _UpgradeArg = Annotated[
 _MockcredsArg = Annotated[
     bool,
     Field(
-        description="Plan AWS or Google Cloud Terraform with placeholder "
-        "credentials, for a sandbox with no cloud access. Also tried "
-        "automatically when a plan fails for lack of credentials. Data "
-        "sources that look up existing resources still need real "
-        "credentials; Azure always needs a login."
+        description="Plan Terraform with placeholder credentials, for a "
+        "sandbox with no cloud access. Also tried automatically when a plan "
+        "fails for lack of credentials. Data sources that look up existing "
+        "resources still need real credentials, and so does Azure on macOS "
+        "and Windows."
     ),
 ]
 _SimplifiedArg = Annotated[
@@ -438,9 +438,9 @@ def build_server() -> MCPServer:
         call can take minutes. Any environment can be drawn from its
         variables file (varfile) without access to its account, except code
         that looks things up while planning (data sources reading existing
-        resources, terraform_remote_state, assume_role). For AWS and Google
-        Cloud, a plan with no usable credentials is retried with placeholder
-        ones (mockcreds=true forces this); Azure needs a login.
+        resources, terraform_remote_state, assume_role). A plan with no
+        usable credentials is retried with placeholder ones (mockcreds=true
+        forces this); Azure on macOS and Windows needs a login.
 
         Returns {"path", "format", "provider", "title", "files"}, plus a
         preview image. "files" holds the PNG, SVG, draw.io file and the
