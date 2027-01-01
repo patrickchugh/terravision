@@ -370,3 +370,99 @@ class TestDownloadAndExtractArchive:
             _download_and_extract_archive(
                 "https://example.com/mod.zip", str(tmp_path / "dest")
             )
+
+
+@pytest.mark.parametrize(
+    "constraint, expected",
+    [
+        ("~> 1.2", "1.10.0"),
+        ("~> 1.2.0", "1.2.3"),
+        (">= 1.2.0, < 1.10.0", "1.2.3"),
+        ("<= 1.2.3", "1.2.3"),
+        ("> 1.10.0", "2.0.0"),
+        ("= 1.2.0", "1.2.0"),
+        ("1.2.0", "1.2.0"),
+        ("> 2.0.0", None),
+        ("~> latest", None),
+        ("", None),
+    ],
+)
+def test_version_constraints(constraint, expected):
+    versions = ["2.0.0", "1.2.0", "1.10.0", "1.2.3", "3.0.0-beta"]
+    assert gitlibs._resolve_version_constraint(constraint, versions) == expected
+
+
+@pytest.mark.parametrize(
+    "source, expected",
+    [
+        ("github.com/o/r", ("https://github.com/o/r", "", "")),
+        ("github.com/o/r/sub/x", ("https://github.com/o/r", "sub/x", "")),
+        ("github.com/o/r//sub?ref=v1", ("https://github.com/o/r", "sub", "v1")),
+        ("https://github.com/o/r.git", ("https://github.com/o/r.git", "", "")),
+        ("https://github.com/o/r/sub/x", ("https://github.com/o/r", "sub/x", "")),
+        ("https://gitlab.com/o/r//a/b?ref=v2", ("https://gitlab.com/o/r", "a/b", "v2")),
+    ],
+)
+def test_git_hosting_addresses(source, expected):
+    assert get_clone_url(source) == expected
+
+
+@pytest.mark.parametrize(
+    "source, expected",
+    [
+        ("s3::https://b.example/m.zip//sub", "s3::https://b.example/m.zip"),
+        ("git::https://h.example/r.git//sub?ref=v1", "git::https://h.example/r.git"),
+        ("git::git@h.example:o/r.git//sub", "git::git@h.example:o/r.git"),
+        ("https://h.example/r//sub", "https://h.example/r"),
+        ("ns/name/aws//modules/x", "ns/name/aws"),
+    ],
+)
+def test_saved_copies_are_named_without_the_subfolder(
+    source, expected, monkeypatch, tmp_path
+):
+    cloned = []
+    monkeypatch.setattr(gitlibs, "MODULE_DIR", str(tmp_path))
+    monkeypatch.setattr(gitlibs, "get_clone_url", lambda *a: ("https://x", "sub", ""))
+    monkeypatch.setattr(
+        gitlibs, "_clone_full_repo", lambda *args: cloned.append(args[-1])
+    )
+    monkeypatch.setattr(
+        gitlibs, "_download_and_extract_archive", lambda *args: cloned.append(args[-1])
+    )
+    gitlibs.clone_files(source, str(tmp_path / "run"), "net")
+    for character in "/?:=":
+        expected = expected.replace(character, "_")
+    assert cloned == [str(tmp_path / f"{expected};net;")]
+
+
+def test_a_registry_that_only_offers_archives(monkeypatch):
+    """Artifactory names no repository, only versions and their archives."""
+
+    class Reply:
+        status_code, reason = 200, "OK"
+
+        def __init__(self, payload, headers=None):
+            self.payload, self.headers = payload, headers or {}
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return self.payload
+
+    def get(url, **_):
+        return Reply({"versions": ["1.0.0", "1.4.0"]} if "/versions" in url else {})
+
+    archive = {"X-Terraform-Get": "https://dl.example/m.tgz"}
+    asked = []
+    monkeypatch.setattr(gitlibs.requests, "get", get)
+    monkeypatch.setattr(
+        gitlibs.requests,
+        "head",
+        lambda url, **_: asked.append(url) or Reply({}, archive),
+    )
+    result = get_clone_url("ns/name/aws//modules/x", "~> 1.0")
+    assert result == ("https://dl.example/m.tgz", "modules/x", "")
+    assert asked == [
+        "https://registry.terraform.io/v1/modules/ns/name/aws/1.4.0/download"
+    ]
