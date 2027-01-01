@@ -422,7 +422,7 @@ def handle_sg_relationships(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     )
     for node in bound_nodes:
         copied: List[str] = []
-        if _type_of(node) not in GROUP_NODES:
+        if not helpers.is_group(node):
             copied = _bind_to_security_groups(tfdata, node)
         _put_groups_in_boxes(tfdata, node, skip_groups=copied)
     return tfdata

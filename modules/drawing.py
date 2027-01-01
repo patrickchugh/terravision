@@ -665,11 +665,7 @@ def _plan_group_links(tfdata: Dict[str, Any]) -> None:
     in the diagram, such as a peering to another account's VPC, keeps its
     icon: it is all that shows the link exists.
     """
-    groups = [
-        node
-        for node in tfdata["graphdict"]
-        if helpers.get_no_module_name(node).split(".")[0] in GROUP_NODES
-    ]
+    groups = [node for node in tfdata["graphdict"] if helpers.is_group(node)]
     tfdata["group_link_nodes"] = sorted(
         {link for link, _, _, _ in _group_link_ends(tfdata, groups)}
     )
@@ -800,7 +796,7 @@ def _box_of_each_member(tfdata: Dict[str, Any]) -> Dict[str, str]:
         if box_type not in LOGICAL_GROUP_NODES or box.split(".")[-1] in BOX_LINK_SKIP:
             continue
         for member in members:
-            if helpers.get_no_module_name(member).split(".")[0] not in GROUP_NODES:
+            if not helpers.is_group(member):
                 member_box[member] = box
     return member_box
 
@@ -1348,7 +1344,7 @@ def handle_nodes(
     for node_connection in tfdata["graphdict"].get(resource) or []:
         node_type = helpers.get_no_module_name(node_connection).split(".")[0]
         if (
-            node_type in GROUP_NODES
+            helpers.is_group(node_connection)
             or node_type not in avl_classes
             or node_connection == resource
         ):
@@ -1568,16 +1564,12 @@ def _members_of_nested_groups(resource: str, tfdata: Dict[str, Any]) -> Set[str]
     hit this - the VMSS instances a zone contains are also direct graphdict
     children of the subnet and resource group.
     """
-
-    def is_group(node: str) -> bool:
-        return helpers.get_no_module_name(node).split(".")[0] in GROUP_NODES
-
     nested_members: Set[str] = set()
-    pending = [c for c in tfdata["graphdict"].get(resource, []) if is_group(c)]
+    pending = [c for c in tfdata["graphdict"].get(resource, []) if helpers.is_group(c)]
     while pending:
         members = set(tfdata["graphdict"].get(pending.pop(), [])) - nested_members
         nested_members |= members
-        pending.extend(member for member in members if is_group(member))
+        pending.extend(member for member in members if helpers.is_group(member))
     return nested_members
 
 
@@ -1665,7 +1657,7 @@ def _draw_group_contents(
         node_type = helpers.get_no_module_name(child).split(".")[0]
         if node_type in tfdata["hidden"]:
             continue
-        if node_type in GROUP_NODES:
+        if helpers.is_group(child):
             # handle_group() leaves out a type with no Cluster class
             child_group_ids += _draw_subgroup(
                 newGroup, cloudGroup, diagramCanvas, child, tfdata, drawn_resources
@@ -1795,7 +1787,7 @@ def _is_drawable_group(resource: str, tfdata: Dict[str, Any]) -> bool:
     """True when handle_group() would draw resource as a box."""
     resource_type = helpers.get_no_module_name(resource).split(".")[0]
     return (
-        resource_type in GROUP_NODES
+        helpers.is_group(resource)
         and resource_type in avl_classes
         and resource_type not in tfdata.get("hidden", [])
         and bool(tfdata["graphdict"].get(resource))
@@ -1885,7 +1877,7 @@ def _draw_top_level(
     resource_type = helpers.get_no_module_name(resource).split(".")[0]
     targetGroup = diagramCanvas if resource_type in OUTER_NODES else cloudGroup
 
-    if resource_type not in GROUP_NODES:
+    if not helpers.is_group(resource):
         handle_nodes(
             resource, targetGroup, cloudGroup, diagramCanvas, tfdata, drawn_resources
         )

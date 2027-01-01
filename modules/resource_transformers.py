@@ -779,17 +779,14 @@ def move_to_vpc_parent(
     )
 
     for resource in resources:
-        parents = helpers.list_of_parents(tfdata["graphdict"], resource)
-        containers = [p for p in parents if container_pattern in p]
-
-        for container in containers:
-            if resource in tfdata["graphdict"].get(container, []):
-                helpers.safe_remove_connection(tfdata, container, resource)
-                for above in _boxes_above(
-                    tfdata, container, parent_pattern, through_pattern
-                ):
-                    if resource not in tfdata["graphdict"][above]:
-                        tfdata["graphdict"][above].append(resource)
+        holders = helpers.containers_of(tfdata["graphdict"], resource)
+        for container in [box for box in holders if container_pattern in box]:
+            helpers.safe_remove_connection(tfdata, container, resource)
+            for above in _boxes_above(
+                tfdata, container, parent_pattern, through_pattern
+            ):
+                if resource not in tfdata["graphdict"][above]:
+                    tfdata["graphdict"][above].append(resource)
 
     return tfdata
 
@@ -807,11 +804,11 @@ def _boxes_above(
     never attached to the VPC: RDS instances were drawn outside the VPC.
     """
     found: List[str] = []
-    for parent in helpers.list_of_parents(tfdata["graphdict"], container):
+    for parent in helpers.containers_of(tfdata["graphdict"], container):
         if parent_pattern in parent:
             candidates = [parent]
         elif through_pattern and through_pattern in parent:
-            candidates = helpers.list_of_parents(tfdata["graphdict"], parent)
+            candidates = helpers.containers_of(tfdata["graphdict"], parent)
         else:
             continue
         found.extend(c for c in candidates if parent_pattern in c and c not in found)
