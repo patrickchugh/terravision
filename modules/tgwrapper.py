@@ -45,6 +45,142 @@ def _tg_env() -> dict:
     return env
 
 
+def _tg_debug(message: str) -> None:
+    """Print a --debug message in the colour these use."""
+    click.echo(click.style(message, fg="magenta"))
+
+
+def _override_file_lines(cache_dir: str) -> List[str]:
+    """Snapshot of TerraVision's override file, with its content."""
+    override_path = os.path.join(cache_dir, "terravision_override.tf")
+    if not os.path.exists(override_path):
+        return ["  override file: MISSING"]
+    try:
+        with open(override_path) as f:
+            content = f.read()
+    except OSError as e:
+        return [f"  override file: EXISTS (read error: {e})"]
+    return [f"  override file: EXISTS ({len(content)} bytes)\n    content: {content!r}"]
+
+
+def _backend_file_lines(cache_dir: str) -> List[str]:
+    """Snapshot of backend.tf as it currently sits in the cache.
+
+    Shows whether terragrunt regenerated it between checkpoints.
+    """
+    backend_tf = os.path.join(cache_dir, "backend.tf")
+    if not os.path.exists(backend_tf):
+        return ["  backend.tf: MISSING"]
+    try:
+        with open(backend_tf) as f:
+            content = f.read()
+    except OSError as e:
+        return [f"  backend.tf: EXISTS (read error: {e})"]
+    lines = [f"  backend.tf: EXISTS ({len(content)} bytes)"]
+    # Extract just the backend "TYPE" line for at-a-glance comparison
+    m = re.search(r'backend\s+"(\w+)"', content)
+    if m:
+        lines.append(f"    backend type in file: {m.group(1)}")
+    return lines
+
+
+def _stored_state_line(label: str, path: str) -> str:
+    """Backend type recorded in one of terraform's own state files."""
+    if not os.path.exists(path):
+        return f"  stored state ({label}): MISSING ({path})"
+    try:
+        with open(path) as f:
+            state = json.load(f)
+    except (OSError, json.JSONDecodeError) as e:
+        return f"  stored state ({label}): exists, read error: {e}"
+    backend = state.get("backend", {})
+    return (
+        f"  stored .terraform/terraform.tfstate ({label}): "
+        f"backend.type={backend.get('type')!r}"
+    )
+
+
+def _stored_state_lines(cache_dir: str) -> List[str]:
+    """Snapshot of terraform's stored backend state.
+
+    terravision sets TF_DATA_DIR to a temp dir, so terraform stores
+    .terraform/terraform.tfstate there rather than in the cache dir. Check
+    both locations to be safe.
+    """
+    candidates = []
+    tf_data_dir = os.environ.get("TF_DATA_DIR", "")
+    if tf_data_dir:
+        candidates.append(
+            ("TF_DATA_DIR", os.path.join(tf_data_dir, "terraform.tfstate"))
+        )
+    candidates.append(
+        ("cache_dir", os.path.join(cache_dir, ".terraform", "terraform.tfstate"))
+    )
+    return [_stored_state_line(label, path) for label, path in candidates]
+
+
+def _tf_files_line(cache_dir: str) -> str:
+    """Names of the .tf files in the cache folder.
+
+    Shows if terragrunt added, removed, or regenerated any between checkpoints.
+    """
+    try:
+        tf_files = sorted(f for f in os.listdir(cache_dir) if f.endswith(".tf"))
+    except OSError as e:
+        return f"  .tf files in cache_dir: read error: {e}"
+    return f"  .tf files in cache_dir: {tf_files}"
+
+
+def _terragrunt_cache_root(cache_dir: str) -> str:
+    """The .terragrunt-cache folder that *cache_dir* is in, or ""."""
+    folder = cache_dir
+    while folder and os.path.basename(folder) != ".terragrunt-cache":
+        parent = os.path.dirname(folder)
+        if parent == folder:
+            return ""
+        folder = parent
+    return folder
+
+
+def _cache_folder_line(
+    folder: str, files: List[str], cache_root: str, cache_dir: str
+) -> str:
+    """One folder of the cache: what Terragrunt and TerraVision put in it."""
+    marker_files = sorted(
+        f
+        for f in files
+        if f in ("backend.tf", "provider.tf") or f.endswith("_override.tf")
+    )
+    has_state = os.path.exists(os.path.join(folder, ".terraform", "terraform.tfstate"))
+    picked = " [PICKED]" if folder == cache_dir else ""
+    return (
+        f"    {os.path.relpath(folder, cache_root)}{picked}: "
+        f"markers={marker_files} has_local_state={has_state}"
+    )
+
+
+def _cache_tree_lines(cache_dir: str) -> List[str]:
+    """Every folder in the .terragrunt-cache tree that contains .tf files.
+
+    If we picked the wrong cache subdir, the right one will show up here as a
+    sibling that has its own backend.tf, .terraform state, or override file.
+    Issue #114: critical for telling "wrong cache dir picked" apart from
+    "override gets removed mid-run".
+    """
+    cache_root = _terragrunt_cache_root(cache_dir)
+    if not cache_root or not os.path.isdir(cache_root):
+        return []
+    folders = []
+    for root, dirs, files in os.walk(cache_root):
+        dirs[:] = [d for d in dirs if d != ".terraform"]
+        if any(f.endswith(".tf") for f in files):
+            folders.append(_cache_folder_line(root, files, cache_root, cache_dir))
+    return [
+        f"  all .tf-containing dirs in .terragrunt-cache ({len(folders)} found):",
+        *folders,
+    ]
+
+
 def _tg_debug_snapshot(label: str, cache_dir: str, debug: bool) -> None:
     """Print a one-section diagnostic snapshot of cache + backend state.
 
@@ -57,123 +193,65 @@ def _tg_debug_snapshot(label: str, cache_dir: str, debug: bool) -> None:
     """
     if not debug:
         return
+    lines = [
+        f"\n--- [tg-debug] {label} ---",
+        f"  cache_dir: {cache_dir}",
+        f"  TF_DATA_DIR: {os.environ.get('TF_DATA_DIR', '<unset>')}",
+        *_override_file_lines(cache_dir),
+        *_backend_file_lines(cache_dir),
+        *_stored_state_lines(cache_dir),
+        _tf_files_line(cache_dir),
+        *_cache_tree_lines(cache_dir),
+    ]
+    _tg_debug("\n".join(lines))
 
-    lines = [f"\n--- [tg-debug] {label} ---"]
-    lines.append(f"  cache_dir: {cache_dir}")
-    lines.append(f"  TF_DATA_DIR: {os.environ.get('TF_DATA_DIR', '<unset>')}")
 
-    override_path = os.path.join(cache_dir, "terravision_override.tf")
-    if os.path.exists(override_path):
-        try:
-            with open(override_path) as f:
-                content = f.read()
-            lines.append(
-                f"  override file: EXISTS ({len(content)} bytes)\n"
-                f"    content: {content!r}"
-            )
-        except OSError as e:
-            lines.append(f"  override file: EXISTS (read error: {e})")
-    else:
-        lines.append("  override file: MISSING")
+def _generated_files(cache_root: str) -> List[Tuple[str, str, bool]]:
+    """Files in the cache that Terragrunt may have generated.
 
-    # Inspect backend.tf as it currently sits in the cache so we can see
-    # whether terragrunt regenerated it between checkpoints.
-    backend_tf = os.path.join(cache_dir, "backend.tf")
-    if os.path.exists(backend_tf):
-        try:
-            with open(backend_tf) as f:
-                content = f.read()
-            lines.append(f"  backend.tf: EXISTS ({len(content)} bytes)")
-            # Extract just the backend "TYPE" line for at-a-glance comparison
-            import re
-
-            m = re.search(r'backend\s+"(\w+)"', content)
-            if m:
-                lines.append(f"    backend type in file: {m.group(1)}")
-        except OSError as e:
-            lines.append(f"  backend.tf: EXISTS (read error: {e})")
-    else:
-        lines.append("  backend.tf: MISSING")
-
-    # Check terraform's stored backend state. terravision sets TF_DATA_DIR
-    # to a temp dir, so terraform stores .terraform/terraform.tfstate there
-    # rather than in the cache dir. Check both locations to be safe.
-    candidates = []
-    tf_data_dir = os.environ.get("TF_DATA_DIR", "")
-    if tf_data_dir:
-        candidates.append(
-            ("TF_DATA_DIR", os.path.join(tf_data_dir, "terraform.tfstate"))
-        )
-    candidates.append(
-        ("cache_dir", os.path.join(cache_dir, ".terraform", "terraform.tfstate"))
-    )
-    for label2, path in candidates:
-        if os.path.exists(path):
+    Returns:
+        (folder, file name, whether the Terragrunt signature is in it) of each
+    """
+    found = []
+    for root, dirs, files in os.walk(cache_root):
+        dirs[:] = [d for d in dirs if d != ".terraform"]
+        for gen_file in ("backend.tf", "provider.tf"):
+            if gen_file not in files:
+                continue
             try:
-                with open(path) as f:
-                    state = json.load(f)
-                backend = state.get("backend", {})
-                lines.append(
-                    f"  stored .terraform/terraform.tfstate ({label2}): "
-                    f"backend.type={backend.get('type')!r}"
-                )
-            except (OSError, json.JSONDecodeError) as e:
-                lines.append(f"  stored state ({label2}): exists, read error: {e}")
-        else:
-            lines.append(f"  stored state ({label2}): MISSING ({path})")
+                with open(os.path.join(root, gen_file)) as f:
+                    head = f.read(200)
+            except OSError:
+                continue
+            found.append((root, gen_file, "Terragrunt" in head))
+    return found
 
-    # List all .tf files in cache_dir so we can see if terragrunt added,
-    # removed, or regenerated any between checkpoints.
-    try:
-        tf_files = sorted(f for f in os.listdir(cache_dir) if f.endswith(".tf"))
-        lines.append(f"  .tf files in cache_dir: {tf_files}")
-    except OSError as e:
-        lines.append(f"  .tf files in cache_dir: read error: {e}")
 
-    # Walk the entire .terragrunt-cache tree and list every directory that
-    # contains .tf files. If we picked the wrong cache subdir, the right
-    # one will show up here as a sibling that has its own backend.tf,
-    # .terraform state, or override file. Issue #114: critical for telling
-    # "wrong cache dir picked" apart from "override gets removed mid-run".
-    workdir_root = cache_dir
-    while workdir_root and os.path.basename(workdir_root) != ".terragrunt-cache":
-        parent = os.path.dirname(workdir_root)
-        if parent == workdir_root:
-            workdir_root = None
-            break
-        workdir_root = parent
-    if workdir_root and os.path.isdir(workdir_root):
-        sibling_dirs = []
-        for root, dirs, files in os.walk(workdir_root):
-            dirs[:] = [d for d in dirs if d != ".terraform"]
-            if any(f.endswith(".tf") for f in files):
-                rel = os.path.relpath(root, workdir_root)
-                marker_files = sorted(
-                    f
-                    for f in files
-                    if f
-                    in (
-                        "backend.tf",
-                        "provider.tf",
-                        "terravision_override.tf",
-                    )
-                    or f.endswith("_override.tf")
-                )
-                has_state = os.path.exists(
-                    os.path.join(root, ".terraform", "terraform.tfstate")
-                )
-                marker = " [PICKED]" if root == cache_dir else ""
-                sibling_dirs.append(
-                    f"    {rel}{marker}: markers={marker_files} "
-                    f"has_local_state={has_state}"
-                )
-        lines.append(
-            f"  all .tf-containing dirs in .terragrunt-cache "
-            f"({len(sibling_dirs)} found):"
-        )
-        lines.extend(sibling_dirs)
+def _first_download_folder(cache_root: str) -> str:
+    """The first <hash>/<hash> folder in the cache, or "" if there is none."""
+    for hash1 in os.listdir(cache_root):
+        hash1_path = os.path.join(cache_root, hash1)
+        if not os.path.isdir(hash1_path):
+            continue
+        for hash2 in os.listdir(hash1_path):
+            hash2_path = os.path.join(hash1_path, hash2)
+            if os.path.isdir(hash2_path):
+                return hash2_path
+    return ""
 
-    click.echo(click.style("\n".join(lines), fg="magenta"))
+
+def _report_cache_candidates(
+    candidates: List[Tuple[str, str, bool]], cache_root: str
+) -> None:
+    """List, for --debug, the folders _find_terragrunt_cache_dir() weighs up."""
+    if not candidates:
+        return
+    _tg_debug(
+        f"\n[tg-debug] _find_terragrunt_cache_dir candidates ({len(candidates)}):"
+    )
+    for root, marker, sig in candidates:
+        rel = os.path.relpath(root, cache_root)
+        _tg_debug(f"  {rel}: marker={marker} terragrunt_sig_in_first_200B={sig}")
 
 
 def _find_terragrunt_cache_dir(workdir: str, debug: bool = False) -> str:
@@ -205,68 +283,29 @@ def _find_terragrunt_cache_dir(workdir: str, debug: bool = False) -> str:
     # Search for Terragrunt-generated files to find the actual working dir.
     # These are placed in the directory where terraform runs, which may be
     # a subfolder for sources like git::https://...//modules/db_subnet_group.
-    candidates = []  # tuples of (root, marker_file, signature_present)
-    for root, dirs, files in os.walk(cache_root):
-        dirs[:] = [d for d in dirs if d != ".terraform"]
-        for gen_file in ("backend.tf", "provider.tf"):
-            if gen_file in files:
-                filepath = os.path.join(root, gen_file)
-                try:
-                    with open(filepath) as f:
-                        head = f.read(200)
-                    candidates.append((root, gen_file, "Terragrunt" in head))
-                except OSError:
-                    continue
+    candidates = _generated_files(cache_root)
+    if debug:
+        _report_cache_candidates(candidates, cache_root)
 
-    if debug and candidates:
-        click.echo(
-            click.style(
-                "\n[tg-debug] _find_terragrunt_cache_dir candidates "
-                f"({len(candidates)}):",
-                fg="magenta",
-            )
-        )
-        for root, marker, sig in candidates:
-            rel = os.path.relpath(root, cache_root)
-            click.echo(
-                click.style(
-                    f"  {rel}: marker={marker} terragrunt_sig_in_first_200B={sig}",
-                    fg="magenta",
-                )
-            )
-
-    for root, marker, sig in candidates:
-        if sig:
-            if debug:
-                click.echo(
-                    click.style(
-                        f"[tg-debug] picked: {os.path.relpath(root, cache_root)}",
-                        fg="magenta",
-                    )
-                )
-            return root
+    signed = [root for root, _, signature in candidates if signature]
+    if signed:
+        if debug:
+            _tg_debug(f"[tg-debug] picked: {os.path.relpath(signed[0], cache_root)}")
+        return signed[0]
 
     # Fallback: return the first hash2 directory
-    for hash1 in os.listdir(cache_root):
-        hash1_path = os.path.join(cache_root, hash1)
-        if not os.path.isdir(hash1_path):
-            continue
-        for hash2 in os.listdir(hash1_path):
-            hash2_path = os.path.join(hash1_path, hash2)
-            if os.path.isdir(hash2_path):
-                if debug:
-                    click.echo(
-                        click.style(
-                            f"[tg-debug] no signature match; falling back to "
-                            f"{os.path.relpath(hash2_path, cache_root)}",
-                            fg="magenta",
-                        )
-                    )
-                return hash2_path
-    raise RuntimeError(
-        f"No cache subdirectory found in {cache_root}. "
-        "Ensure terragrunt init ran successfully."
-    )
+    fallback = _first_download_folder(cache_root)
+    if not fallback:
+        raise RuntimeError(
+            f"No cache subdirectory found in {cache_root}. "
+            "Ensure terragrunt init ran successfully."
+        )
+    if debug:
+        _tg_debug(
+            f"[tg-debug] no signature match; falling back to "
+            f"{os.path.relpath(fallback, cache_root)}"
+        )
+    return fallback
 
 
 def detect_terragrunt(source_path: str) -> dict:
@@ -360,6 +399,43 @@ def check_terragrunt_version() -> str:
     return version
 
 
+def _load_terragrunt_hcl(module_path: str, skipped: str) -> Dict[str, Any]:
+    """Parse a module's terragrunt.hcl; {} when it is missing or unreadable.
+
+    Args:
+        module_path: Directory containing terragrunt.hcl
+        skipped: What is left out when it cannot be parsed, for the warning
+    """
+    hcl_path = os.path.join(module_path, "terragrunt.hcl")
+    if not os.path.isfile(hcl_path):
+        return {}
+    try:
+        with open(hcl_path) as f:
+            return helpers.load_hcl(f)
+    except Exception as e:
+        # python-hcl2 may not support every Terragrunt construct; warn so the
+        # user knows what was skipped for this module
+        click.echo(
+            click.style(
+                f"WARNING: Could not parse {hcl_path} ({e}); "
+                f"{skipped} for this module will be skipped",
+                fg="yellow",
+            )
+        )
+        return {}
+
+
+def _dependency_blocks(parsed: Dict[str, Any]) -> List[Tuple[str, Dict[str, Any]]]:
+    """Name and content of each dependency "name" { ... } block."""
+    return [
+        (name, config)
+        for block in parsed.get("dependency", [])
+        if isinstance(block, dict)
+        for name, config in block.items()
+        if isinstance(config, dict)
+    ]
+
+
 def _scan_dependency_dirs(module_path: str) -> List[str]:
     """Scan a terragrunt.hcl file for dependency blocks and return their absolute paths.
 
@@ -373,38 +449,15 @@ def _scan_dependency_dirs(module_path: str) -> List[str]:
     Returns:
         List of absolute paths to dependency module directories.
     """
-    hcl_path = os.path.join(module_path, "terragrunt.hcl")
+    parsed = _load_terragrunt_hcl(module_path, "dependency overrides")
     dep_dirs = []
-    if not os.path.isfile(hcl_path):
-        return dep_dirs
-
-    try:
-        with open(hcl_path) as f:
-            parsed = helpers.load_hcl(f)
-    except Exception as e:
-        # python-hcl2 may not support every Terragrunt construct; warn so the
-        # user knows this module's dependencies were skipped
-        click.echo(
-            click.style(
-                f"WARNING: Could not parse {hcl_path} ({e}); "
-                "dependency overrides for this module will be skipped",
-                fg="yellow",
-            )
-        )
-        return dep_dirs
-
-    for dep_block in parsed.get("dependency", []):
-        if isinstance(dep_block, dict):
-            for dep_name, dep_config in dep_block.items():
-                if isinstance(dep_config, dict):
-                    config_path = dep_config.get("config_path", "")
-                    if config_path:
-                        abs_path = os.path.normpath(
-                            os.path.join(module_path, config_path)
-                        )
-                        if os.path.isdir(abs_path):
-                            dep_dirs.append(abs_path)
-
+    for _, dep_config in _dependency_blocks(parsed):
+        config_path = dep_config.get("config_path", "")
+        if not config_path:
+            continue
+        abs_path = os.path.normpath(os.path.join(module_path, config_path))
+        if os.path.isdir(abs_path):
+            dep_dirs.append(abs_path)
     return dep_dirs
 
 
@@ -768,6 +821,14 @@ def _module_name_from_path(source_root: str, module_path: str) -> str:
     return rel.replace(os.sep, "_").replace("/", "_")
 
 
+def _inputs_block(parsed: Dict[str, Any]) -> Dict[str, Any]:
+    """The inputs of a parsed terragrunt.hcl, which may come as a list."""
+    inputs = parsed.get("inputs", {})
+    if isinstance(inputs, list):
+        inputs = inputs[0] if inputs else {}
+    return inputs if isinstance(inputs, dict) else {}
+
+
 def _parse_tg_dependencies(module_path: str) -> dict:
     """Parse dependency blocks and inputs from a terragrunt.hcl file.
 
@@ -782,51 +843,20 @@ def _parse_tg_dependencies(module_path: str) -> dict:
           - "dependencies": {dep_name: config_path}
           - "dep_inputs": {input_key: {"dep_name": str, "output_key": str}}
     """
-    hcl_path = os.path.join(module_path, "terragrunt.hcl")
     result = {"dependencies": {}, "dep_inputs": {}}
-
-    if not os.path.isfile(hcl_path):
-        return result
-
-    try:
-        with open(hcl_path) as f:
-            parsed = helpers.load_hcl(f)
-    except Exception as e:
-        # python-hcl2 may not support every Terragrunt construct; warn so the
-        # user knows cross-module links for this module are skipped
-        click.echo(
-            click.style(
-                f"WARNING: Could not parse {hcl_path} ({e}); "
-                "cross-module dependency links for this module will be skipped",
-                fg="yellow",
-            )
-        )
-        return result
+    parsed = _load_terragrunt_hcl(module_path, "cross-module dependency links")
 
     # Extract dependency blocks: dependency "name" { config_path = "..." }
-    for dep_block in parsed.get("dependency", []):
-        if isinstance(dep_block, dict):
-            for dep_name, dep_config in dep_block.items():
-                if isinstance(dep_config, dict):
-                    config_path = dep_config.get("config_path", "")
-                    abs_config = os.path.normpath(
-                        os.path.join(module_path, config_path)
-                    )
-                    result["dependencies"][dep_name] = abs_config
+    for dep_name, dep_config in _dependency_blocks(parsed):
+        config_path = dep_config.get("config_path", "")
+        result["dependencies"][dep_name] = os.path.normpath(
+            os.path.join(module_path, config_path)
+        )
 
     # Extract inputs block and find dependency references
-    raw_inputs = parsed.get("inputs", {})
-    if isinstance(raw_inputs, list):
-        inputs = raw_inputs[0] if raw_inputs and isinstance(raw_inputs[0], dict) else {}
-    elif isinstance(raw_inputs, dict):
-        inputs = raw_inputs
-    else:
-        inputs = {}
-
     dep_ref_pattern = re.compile(r"dependency\.(\w+)\.outputs\.(\w+)")
-    for input_key, input_value in inputs.items():
-        val_str = str(input_value)
-        match = dep_ref_pattern.search(val_str)
+    for input_key, input_value in _inputs_block(parsed).items():
+        match = dep_ref_pattern.search(str(input_value))
         if match:
             result["dep_inputs"][input_key] = {
                 "dep_name": match.group(1),
@@ -863,6 +893,26 @@ def _find_resource_by_type_hint(resource_changes: list, type_hint: str) -> str:
     return ""
 
 
+def _producer_resource(
+    dep_info: Dict[str, str],
+    dependencies: Dict[str, str],
+    per_module_resources: Dict[str, list],
+    source_root: str,
+) -> str:
+    """Address of the resource an input takes from another module, or ""."""
+    # Find the producer module's config path and its module name
+    producer_path = dependencies.get(dep_info["dep_name"], "")
+    if not producer_path:
+        return ""
+    producer_name = _module_name_from_path(source_root, producer_path)
+    # Resource addresses in per_module_resources are already prefixed
+    # with module.<name>. from the plan merging step
+    # (e.g., "module.vpc.aws_subnet.public")
+    return _find_resource_by_type_hint(
+        per_module_resources.get(producer_name, []), dep_info["output_key"]
+    )
+
+
 def _inject_dependency_refs(
     merged_tfdata: dict,
     per_module_deps: Dict[str, dict],
@@ -877,37 +927,21 @@ def _inject_dependency_refs(
     plan already resolves variables to their final values (mock values), so
     there's no variable reference left in metadata to replace.
     """
+    graphdict = merged_tfdata.get("graphdict", {})
     for consumer_name, deps in per_module_deps.items():
-        for input_key, dep_info in deps.get("dep_inputs", {}).items():
-            dep_name = dep_info["dep_name"]
-            output_key = dep_info["output_key"]
-
-            # Find the producer module's config path and its module name
-            producer_path = deps["dependencies"].get(dep_name, "")
-            if not producer_path:
-                continue
-            producer_name = _module_name_from_path(source_root, producer_path)
-
-            # Find matching resource in producer's plan
-            # Note: resource addresses in per_module_resources are already prefixed
-            # with module.<name>. from the plan merging step
-            producer_resources = per_module_resources.get(producer_name, [])
-            matched_address = _find_resource_by_type_hint(
-                producer_resources, output_key
+        consumer_nodes = [
+            n for n in graphdict if n.startswith(f"module.{consumer_name}.")
+        ]
+        for dep_info in deps.get("dep_inputs", {}).values():
+            producer = _producer_resource(
+                dep_info, deps["dependencies"], per_module_resources, source_root
             )
-            if not matched_address:
+            if not producer:
                 continue
-
-            # matched_address is already prefixed (e.g., "module.vpc.aws_subnet.public")
-            prefixed_producer = matched_address
-
             # Add edges from consumer resources to producer resource in graphdict
-            consumer_prefix = f"module.{consumer_name}."
-            for node in list(merged_tfdata.get("graphdict", {}).keys()):
-                if node.startswith(consumer_prefix):
-                    connections = merged_tfdata["graphdict"][node]
-                    if prefixed_producer not in connections:
-                        connections.append(prefixed_producer)
+            for node in consumer_nodes:
+                if producer not in graphdict[node]:
+                    graphdict[node].append(producer)
 
     return merged_tfdata
 
