@@ -2499,11 +2499,13 @@ or <code>generate_diagram</code> for those, which also write a self-contained SV
 <h3 id="open_diagram_file"><code>open_diagram_file</code><a class="headerlink" href="#open_diagram_file" title="Permanent link">¶</a></h3>
 <p>Opens a file from a diagram result in the user's default app (the image viewer for <code>.png</code>, draw.io
 for <code>.drawio</code>), or with <code>reveal: true</code> shows it in its folder. It works because the server runs on
-the user's own computer. Only files this server rendered can be opened; any other path is refused.</p>
+the user's own computer. It opens files this server rendered, and files directly in the output folder that are
+named the way TerraVision names them (<code>.tvg.json</code>, <code>.annotations.yml</code>, <code>.drawio</code>, <code>.dot.png</code>, <code>-aws.html</code> and so on),
+so a diagram's buttons still work after the server restarts. Any other path is refused.</p>
 <h3 id="diagram_file"><code>diagram_file</code><a class="headerlink" href="#diagram_file" title="Permanent link">¶</a></h3>
 <p>Returns a rendered file's contents to the diagram view. It is marked as app-only
-(<code>_meta.ui.visibility: ["app"]</code>) and, like <code>open_diagram_file</code>, refuses any file the server did not
-render.</p>
+(<code>_meta.ui.visibility: ["app"]</code>) and, like <code>open_diagram_file</code>, follows the same rule for which files it
+reads.</p>
 <h3 id="the-diagram-view-mcp-apps">The diagram view (MCP Apps)<a class="headerlink" href="#the-diagram-view-mcp-apps" title="Permanent link">¶</a></h3>
 <p><code>render_graph</code> and <code>generate_diagram</code> link to an <a href="https://modelcontextprotocol.io/extensions/apps/overview">MCP Apps</a>
 view, <code>ui://terravision/diagram-&lt;hash&gt;.html</code> (the hash changes whenever the view does, because

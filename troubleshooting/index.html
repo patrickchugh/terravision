@@ -1525,6 +1525,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#a-module-source-in-an-override-file-is-not-used" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A module source in an override file is not used
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#no-security-scanner-found-on-path" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2574,6 +2585,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#a-module-source-in-an-override-file-is-not-used" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A module source in an override file is not used
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#no-security-scanner-found-on-path" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3233,6 +3255,9 @@
 <p><strong>Note</strong>: TFE_TOKEN is only needed for accessing private module registries, not for basic diagram generation.</p>
 <hr>
 <h3 id="runtime-issues">Runtime Issues<a class="headerlink" href="#runtime-issues" title="Permanent link">¶</a></h3>
+<h4 id="a-module-source-in-an-override-file-is-not-used">A module source in an override file is not used<a class="headerlink" href="#a-module-source-in-an-override-file-is-not-used" title="Permanent link">¶</a></h4>
+<p><strong>Problem</strong>: A <code>source</code> (or any other value) you set in an override file is ignored.</p>
+<p><strong>Solution</strong>: TerraVision merges the files Terraform itself treats as overrides, <code>override.tf</code> and names ending in <code>_override.tf</code>, also with <code>--planfile</code>. A name such as <code>module-override.tf</code>, with a hyphen, is an ordinary file to Terraform and to TerraVision: rename it to <code>module_override.tf</code>.</p>
 <h4 id="no-security-scanner-found-on-path">"no security scanner found on PATH"<a class="headerlink" href="#no-security-scanner-found-on-path" title="Permanent link">¶</a></h4>
 <p><strong>Problem</strong>: <code>visualise --security</code> (or the MCP tool's <code>security</code>) stops with this error.</p>
 <p><strong>Solution</strong>: the scan is optional. Leave <code>--security</code> out to draw the page without it, or install a scanner: <code>pipx install checkov</code>, or Trivy from https://trivy.dev. See <a href="../installation/#optional-install-a-security-scanner-for-security">Installation</a>.</p>
