@@ -15,10 +15,6 @@ update:
     cidr_block: 10.60.241.0/24
   aws_subnet.storage:
     cidr_block: 10.60.128.0/24
-  aws_spot_instance_request.spot_workers~1:
-    label: EC2 Spot Workers
-  aws_spot_instance_request.spot_workers~2:
-    label: EC2 Spot Workers
 connect:
   tv_aws_users.researchers:
   - aws_s3_bucket.sequencer_uploads: FASTQ upload

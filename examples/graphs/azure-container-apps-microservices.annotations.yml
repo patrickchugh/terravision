@@ -12,38 +12,6 @@ update:
   azurerm_subnet.private_endpoints:
     address_prefixes:
     - 10.60.10.0/24
-  azurerm_container_app_environment.shop:
-    label: Internal Environment
-  azurerm_container_app.fulfilment:
-    label: Fulfilment (KEDA)
-  azurerm_container_app.storefront:
-    label: Storefront
-  azurerm_container_app.orders:
-    label: Orders
-  azurerm_container_app.payments:
-    label: Payments
-  azurerm_container_app_job.reconcile:
-    label: Nightly Reconcile Job
-  azurerm_mssql_database.payments:
-    label: Azure SQL Payments
-  azurerm_cosmosdb_account.orders:
-    label: Cosmos DB Orders
-  azurerm_servicebus_queue.fulfilment:
-    label: Service Bus Queue
-  azurerm_container_registry.images:
-    label: Container Registry
-  azurerm_application_insights.apps:
-    label: Application Insights
-  azurerm_cdn_frontdoor_firewall_policy.waf:
-    label: Front Door WAF Policy
-  azurerm_cdn_frontdoor_profile.edge:
-    label: Azure Front Door
-  azurerm_dns_zone.shop:
-    label: Azure DNS
-  azurerm_log_analytics_workspace.apps:
-    label: Log Analytics
-  azurerm_private_dns_zone.privatelink:
-    label: Private DNS Zones
 connect:
   azurerm_cdn_frontdoor_profile.edge:
   - azurerm_container_app_environment.shop: Private Link origin

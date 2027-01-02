@@ -3,6 +3,8 @@
 format: '0.3'
 title: Azure Batch HPC with dedicated and Spot pools, Azure NetApp Files and an on-premises licence server
 update:
+  azurerm_local_network_gateway.datacenter:
+    label: Local Network Gateway
   azurerm_virtual_network.hpc:
     address_space:
     - 10.67.0.0/16
@@ -25,34 +27,10 @@ update:
     - 10.67.10.0/24
   tv_azurerm_users.engineers:
     label: Simulation Engineers
-  azurerm_linux_web_app.job_portal:
-    label: Job Portal
   tv_azure_onprem.datacenter:
     label: Corporate Datacenter
   tv_azurerm_server.licence_server:
     label: FlexLM Licence Server
-  azurerm_local_network_gateway.datacenter:
-    label: VPN Device
-  azurerm_virtual_network_gateway.vpn:
-    label: VPN Gateway
-  azurerm_batch_account.simulation:
-    label: Batch Account
-  azurerm_batch_pool.dedicated:
-    label: HBv4 Pool (dedicated)
-  azurerm_batch_pool.spot:
-    label: HBv4 Pool (Spot)
-  azurerm_netapp_volume.scratch:
-    label: NetApp Files Scratch
-  azurerm_storage_container.inputs:
-    label: Input Models
-  azurerm_storage_container.results:
-    label: Results
-  azurerm_container_registry.solver_images:
-    label: Solver Images (ACR)
-  azurerm_log_analytics_workspace.hpc:
-    label: Log Analytics
-  azurerm_private_dns_zone.privatelink:
-    label: Private DNS Zones
 connect:
   azurerm_batch_pool.dedicated:
   - azurerm_netapp_volume.scratch: NFS 4.1

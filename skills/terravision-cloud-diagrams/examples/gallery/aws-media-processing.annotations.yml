@@ -2,6 +2,9 @@
 #   terravision draw --source aws-media-processing.tvg.json --annotate aws-media-processing.annotations.yml
 format: '0.3'
 title: AWS video processing with MediaConvert, Rekognition and CloudFront signed URLs
+update:
+  aws_rekognition_collection.moderation:
+    label: Rekognition Collection
 connect:
   tv_aws_users.creators:
   - aws_s3_bucket.uploads: Multipart upload, presigned

@@ -3,6 +3,8 @@
 format: '0.3'
 title: Azure Databricks lakehouse on ADLS Gen2 with Data Factory ingestion from on-premises
 update:
+  azurerm_local_network_gateway.datacenter:
+    label: Local Network Gateway
   azurerm_virtual_network.lakehouse:
     address_space:
     - 10.62.0.0/16
@@ -20,39 +22,15 @@ update:
     address_prefixes:
     - 10.62.10.0/24
   azurerm_windows_virtual_machine.integration_runtime:
-    label: Self-hosted IR
-  azurerm_storage_data_lake_gen2_filesystem.bronze:
-    label: Bronze (raw)
-  azurerm_storage_data_lake_gen2_filesystem.silver:
-    label: Silver (cleaned)
-  azurerm_storage_data_lake_gen2_filesystem.gold:
-    label: Gold (curated)
-  azurerm_data_factory.ingest:
-    label: Data Factory
-  azurerm_data_factory_pipeline.nightly:
-    label: Nightly Pipeline
-  azurerm_powerbi_embedded.reports:
-    label: Power BI Reports
-  azurerm_local_network_gateway.datacenter:
-    label: VPN Device
+    label: Self-hosted Runtime VM
   tv_azurerm_database.erp:
     label: ERP Database
   tv_azurerm_database.crm:
     label: CRM Database
   tv_azure_onprem.datacenter:
     label: Corporate Datacenter
-  azurerm_purview_account.governance:
-    label: Microsoft Purview
-  azurerm_virtual_network_gateway.vpn:
-    label: VPN Gateway
-  azurerm_databricks_workspace.lakehouse:
-    label: Azure Databricks
   tv_azurerm_internet.package_mirrors:
     label: PyPI and Maven
-  azurerm_log_analytics_workspace.platform:
-    label: Log Analytics
-  azurerm_private_dns_zone.privatelink:
-    label: Private DNS Zones
 connect:
   azurerm_local_network_gateway.datacenter:
   - azurerm_virtual_network_gateway.vpn: Site-to-site VPN

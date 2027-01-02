@@ -7,54 +7,6 @@ update:
     ip_cidr_range: 10.30.0.0/20
   google_compute_subnetwork.psc_endpoints:
     ip_cidr_range: 10.30.16.0/28
-  google_artifact_registry_repository.images:
-    label: Artifact Registry Images
-  google_cloud_run_v2_service.notifications:
-    label: Cloud Run Notifications
-  google_cloud_run_v2_service.orders:
-    label: Cloud Run Orders
-  google_cloud_run_v2_service.payments:
-    label: Cloud Run Payments
-  google_cloud_run_v2_service.storefront:
-    label: Cloud Run Storefront
-  google_cloudbuild_trigger.release:
-    label: Cloud Build Release
-  google_cloudbuildv2_repository.shop:
-    label: Repository Shop
-  google_clouddeploy_delivery_pipeline.shop:
-    label: Cloud Deploy Shop
-  google_compute_backend_service.storefront:
-    label: Backend Service Storefront
-  google_compute_forwarding_rule.psc_cloud_sql:
-    label: Forwarding Rule Psc Cloud Sql
-  google_compute_global_forwarding_rule.https:
-    label: Forwarding Rule Https
-  google_compute_global_forwarding_rule.psc_google_apis:
-    label: Forwarding Rule Psc Google Apis
-  google_compute_router.egress:
-    label: Cloud Router Egress
-  google_compute_router_nat.egress:
-    label: Cloud NAT Egress
-  google_compute_security_policy.edge:
-    label: Cloud Armor Edge
-  google_compute_url_map.shop:
-    label: URL Map Shop
-  google_firestore_database.carts:
-    label: Firestore Carts
-  google_kms_key_ring.shop:
-    label: Cloud KMS Shop
-  google_logging_project_sink.services:
-    label: Log Sink Services
-  google_pubsub_subscription.notifications:
-    label: Subscription Notifications
-  google_pubsub_topic.order_events:
-    label: Pub/Sub Order Events
-  google_redis_instance.sessions:
-    label: Memorystore Sessions
-  google_secret_manager_secret.payment_api_key:
-    label: Secret Manager Payment Api Key
-  google_sql_database_instance.orders:
-    label: Cloud SQL Orders
 connect:
   google_compute_backend_service.storefront:
   - google_cloud_run_v2_service.storefront: Serverless NEG

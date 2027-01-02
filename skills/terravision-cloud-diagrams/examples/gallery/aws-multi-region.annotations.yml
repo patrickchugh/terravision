@@ -3,6 +3,14 @@
 format: '0.3'
 title: AWS multi-region active-passive failover
 update:
+  aws_dynamodb_global_table.sessions_standby:
+    label: DynamoDB Global Table Standby
+  aws_dynamodb_global_table.sessions_primary:
+    label: DynamoDB Global Table Primary
+  aws_vpc_endpoint.standby_dynamodb_gateway:
+    label: VPC Endpoint DynamoDB
+  aws_vpc_endpoint.primary_dynamodb_gateway:
+    label: VPC Endpoint DynamoDB
   aws_vpc.primary_us_east_1:
     cidr_block: 10.40.0.0/16
   aws_vpc.standby_eu_west_1:

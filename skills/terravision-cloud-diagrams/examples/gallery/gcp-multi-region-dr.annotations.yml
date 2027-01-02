@@ -7,50 +7,8 @@ update:
     ip_cidr_range: 10.90.0.0/20
   google_compute_subnetwork.services_us_west1:
     ip_cidr_range: 10.90.16.0/20
-  google_sql_database_instance.primary:
-    label: Cloud SQL Primary (us-east1, HA)
-  google_sql_database_instance.replica:
-    label: Cloud SQL Replica (us-west1)
   tv_gcp_logical_group.global_services:
     label: Multi-region Services
-  google_monitoring_uptime_check_config.shop:
-    label: Uptime Check Shop
-  google_cloud_run_v2_service.web_us_east1:
-    label: Cloud Run Web Us East1
-  google_cloud_run_v2_service.web_us_west1:
-    label: Cloud Run Web Us West1
-  google_cloud_run_v2_service.worker_us_east1:
-    label: Cloud Run Worker Us East1
-  google_cloud_run_v2_service.worker_us_west1:
-    label: Cloud Run Worker Us West1
-  google_compute_backend_service.web:
-    label: Backend Service Web
-  google_compute_global_forwarding_rule.https:
-    label: Forwarding Rule Https
-  google_compute_security_policy.edge:
-    label: Cloud Armor Edge
-  google_compute_url_map.shop:
-    label: URL Map Shop
-  google_firestore_database.sessions:
-    label: Firestore Sessions
-  google_kms_key_ring.shop:
-    label: Cloud KMS Shop
-  google_logging_project_sink.shop:
-    label: Log Sink Shop
-  google_monitoring_alert_policy.region_down:
-    label: Alert Policy Region Down
-  google_pubsub_topic.orders:
-    label: Pub/Sub Orders
-  google_redis_instance.cache_us_east1:
-    label: Memorystore Cache Us East1
-  google_redis_instance.cache_us_west1:
-    label: Memorystore Cache Us West1
-  google_secret_manager_secret.db_password:
-    label: Secret Manager Db Password
-  google_storage_bucket.invoices:
-    label: Cloud Storage Invoices
-  google_workflows_workflow.failover:
-    label: Workflows Failover
 connect:
   google_compute_backend_service.web:
   - google_cloud_run_v2_service.web_us_east1: Serverless NEG us-east1

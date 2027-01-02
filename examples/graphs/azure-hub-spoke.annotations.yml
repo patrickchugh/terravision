@@ -3,6 +3,8 @@
 format: '0.3'
 title: Azure hub-and-spoke landing zone with Azure Firewall
 update:
+  azurerm_local_network_gateway.head_office:
+    label: Local Network Gateway
   azurerm_virtual_network.hub:
     address_space:
     - 10.60.0.0/22
@@ -57,8 +59,8 @@ connect:
   azurerm_private_endpoint.hr_postgres:
   - azurerm_postgresql_flexible_server.hr: PostgreSQL 5432
   azurerm_monitor_autoscale_setting.web:
-  - azurerm_linux_virtual_machine_scale_set.web~1: Out above 70% CPU, in below 30%
-  - azurerm_linux_virtual_machine_scale_set.web~2: Out above 70% CPU, in below 30%
+  - azurerm_linux_virtual_machine_scale_set.web~1: Autoscale
+  - azurerm_linux_virtual_machine_scale_set.web~2: Autoscale
 flows:
   Customer request:
     description: A customer uses the public web app

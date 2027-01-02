@@ -17,46 +17,6 @@ update:
     - 10.68.20.0/24
   tv_azurerm_users.tenant_users:
     label: Tenant Users
-  azurerm_aadb2c_directory.tenants:
-    label: Entra External ID
-  azurerm_private_link_service.ingress:
-    label: Private Link Service
-  azurerm_kubernetes_cluster.saas:
-    label: AKS Shared Cluster
-  azurerm_kubernetes_cluster_node_pool.apps~1:
-    label: App Node Pool
-  azurerm_kubernetes_cluster_node_pool.apps~2:
-    label: App Node Pool
-  azurerm_kubernetes_cluster_node_pool.apps~3:
-    label: App Node Pool
-  azurerm_linux_function_app.onboarding:
-    label: Onboarding Function
-  azurerm_mssql_database.tenant_catalog:
-    label: Tenant Catalog
-  azurerm_mssql_elasticpool.pooled_tenants:
-    label: Elastic Pool (standard)
-  azurerm_mssql_database.premium_tenant:
-    label: Premium Tenant DB
-  azurerm_managed_redis.cache:
-    label: Managed Redis
-  azurerm_app_configuration.tiers:
-    label: App Configuration
-  azurerm_servicebus_queue.provisioning:
-    label: Provisioning Queue
-  azurerm_container_registry.images:
-    label: Container Registry
-  azurerm_application_insights.saas:
-    label: Application Insights
-  azurerm_cdn_frontdoor_firewall_policy.waf:
-    label: Front Door WAF Policy
-  azurerm_cdn_frontdoor_profile.edge:
-    label: Azure Front Door
-  azurerm_dns_zone.saas:
-    label: Azure DNS
-  azurerm_log_analytics_workspace.saas:
-    label: Log Analytics
-  azurerm_private_dns_zone.privatelink:
-    label: Private DNS Zones
 connect:
   azurerm_cdn_frontdoor_profile.edge:
   - azurerm_private_link_service.ingress: Custom domain per tenant

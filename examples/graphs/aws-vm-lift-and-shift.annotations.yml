@@ -31,8 +31,6 @@ update:
     cidr_block: 10.100.241.0/24
   aws_subnet.staging:
     cidr_block: 10.100.200.0/24
-  aws_instance.mgn_replication:
-    label: MGN Replication Server
   tv_aws_rds_sqlserver.erp~1:
     label: RDS for SQL Server (primary)
   tv_aws_rds_sqlserver.erp~2:

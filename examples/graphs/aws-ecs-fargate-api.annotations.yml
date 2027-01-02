@@ -22,15 +22,11 @@ update:
   aws_subnet.data~2:
     cidr_block: 10.10.65.0/24
 connect:
-  aws_alb.api~1:
-  - tv_aws_ecs_fargate.api~1: HTTP 8080
   tv_aws_ecs_fargate.api~1:
   - tv_aws_rds_aurora_postgres.orders~1: PostgreSQL 5432
   - aws_elasticache_replication_group.cache~1: Redis TLS 6379
   aws_vpc_endpoint.sqs~1:
   - aws_sqs_queue.jobs: SendMessage
-  aws_alb.api~2:
-  - tv_aws_ecs_fargate.api~2: HTTP 8080
   tv_aws_ecs_fargate.api~2:
   - tv_aws_rds_aurora_postgres.orders~2: PostgreSQL 5432
   - aws_elasticache_replication_group.cache~2: Redis TLS 6379

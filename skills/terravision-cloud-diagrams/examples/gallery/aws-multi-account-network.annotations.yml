@@ -3,6 +3,22 @@
 format: '0.3'
 title: AWS multi-account network with Direct Connect, Transit Gateway and central inspection
 update:
+  aws_ec2_transit_gateway_vpc_attachment.egress~2:
+    label: TGW Attachment Egress
+  aws_ec2_transit_gateway_vpc_attachment.egress~1:
+    label: TGW Attachment Egress
+  aws_ec2_transit_gateway_vpc_attachment.shared_services:
+    label: TGW Attachment Shared Services
+  aws_ec2_transit_gateway_vpc_attachment.production:
+    label: TGW Attachment Production
+  aws_ec2_transit_gateway_vpc_attachment.inspection~2:
+    label: TGW Attachment Inspection
+  aws_ec2_transit_gateway_vpc_attachment.inspection~1:
+    label: TGW Attachment Inspection
+  aws_ec2_transit_gateway_vpc_attachment.development:
+    label: TGW Attachment Development
+  aws_vpc_endpoint.interface_endpoints:
+    label: VPC Interface Endpoints
   aws_vpc.network_account_inspection:
     cidr_block: 10.100.0.0/24
   aws_vpc.network_account_egress:

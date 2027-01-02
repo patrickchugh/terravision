@@ -9,22 +9,17 @@ update:
     cidr_block: 10.90.0.0/26
   aws_subnet.search~2:
     cidr_block: 10.90.0.64/26
-  aws_s3_bucket.cloudtrail_logs:
-    label: S3 CloudTrail Logs (Object Lock)
 connect:
   aws_cloudtrail.organization_trail:
   - aws_s3_bucket.cloudtrail_logs: All accounts, all Regions
   aws_guardduty_member.workloads:
   - aws_guardduty_detector.delegated_admin: Findings
   aws_guardduty_detector.delegated_admin:
-  - aws_securityhub_account.aggregator: ASFF findings
+  - aws_securityhub_account.aggregator: Findings
   aws_config_config_rule.conformance:
   - aws_securityhub_account.aggregator: Compliance
   aws_securityhub_account.aggregator:
   - aws_cloudwatch_event_rule.high_severity: HIGH and CRITICAL
-  aws_kinesis_firehose_delivery_stream.findings:
-  - aws_opensearch_domain.siem~1: VPC delivery
-  - aws_opensearch_domain.siem~2: VPC delivery
   aws_cloudwatch_event_rule.high_severity:
   - aws_lambda_function.auto_remediate: Quarantine instance
 flows:

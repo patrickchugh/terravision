@@ -36,9 +36,7 @@ update:
   tv_aws_rds_aurora_postgres.ledger~3:
     label: Aurora PostgreSQL Ledger (reader)
   aws_vpc_endpoint_service.card_network:
-    label: PrivateLink Authorisation Service
-  aws_sqs_queue.settlement:
-    label: SQS FIFO Settlement
+    label: PrivateLink Authorise
 connect:
   tv_aws_users.merchants:
   - aws_api_gateway_rest_api.payments: Mutual TLS

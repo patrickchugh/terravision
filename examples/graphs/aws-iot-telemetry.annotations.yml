@@ -13,8 +13,6 @@ update:
     cidr_block: 10.40.32.0/20
   aws_subnet.endpoints~2:
     cidr_block: 10.40.241.0/24
-  aws_greengrass_group.site_gateway:
-    label: IoT Greengrass Site Gateway
 connect:
   tv_aws_iot_sensor.turbine_sensors:
   - aws_greengrass_group.site_gateway: Modbus, local MQTT

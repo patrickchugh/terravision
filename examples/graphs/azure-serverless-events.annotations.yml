@@ -3,6 +3,8 @@
 format: '0.3'
 title: Azure serverless event-driven orders with Functions, Event Grid and Service Bus
 update:
+  azurerm_eventgrid_event_subscription.to_service_bus:
+    label: Event Grid Subscription
   azurerm_virtual_network.orders:
     address_space:
     - 10.61.0.0/16
@@ -17,36 +19,6 @@ update:
     - 10.61.10.0/24
   tv_azurerm_internet.erp:
     label: ERP (SaaS)
-  azurerm_function_app_flex_consumption.orders_api:
-    label: Orders API
-  azurerm_function_app_flex_consumption.projector:
-    label: Projector
-  azurerm_function_app_flex_consumption.fulfilment:
-    label: Fulfilment
-  azurerm_function_app_flex_consumption.notifications:
-    label: Notifications
-  azurerm_logic_app_standard.erp_sync:
-    label: Logic App ERP Sync
-  azurerm_eventgrid_event_subscription.to_service_bus:
-    label: Event Subscription
-  azurerm_eventgrid_topic.order_events:
-    label: Event Grid Topic
-  azurerm_servicebus_topic.order_events:
-    label: Service Bus Topic
-  azurerm_communication_service.email:
-    label: Communication Services
-  azurerm_cosmosdb_account.orders:
-    label: Cosmos DB Orders
-  azurerm_storage_account.function_packages:
-    label: Function Storage
-  azurerm_storage_container.receipts:
-    label: Blob Receipts
-  azurerm_application_insights.orders:
-    label: Application Insights
-  azurerm_log_analytics_workspace.orders:
-    label: Log Analytics
-  azurerm_private_dns_zone.privatelink:
-    label: Private DNS Zones
 connect:
   azurerm_private_endpoint.orders_api:
   - azurerm_function_app_flex_consumption.orders_api: HTTPS 443

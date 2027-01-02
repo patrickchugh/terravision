@@ -3,6 +3,8 @@
 format: '0.3'
 title: Google Cloud security operations with Security Command Center, Cloud NGFW and automated remediation
 update:
+  google_data_loss_prevention_job_trigger.uploads:
+    label: Data Loss Prevention
   google_compute_subnetwork.web:
     ip_cidr_range: 10.130.0.0/24
   google_project.workloads:
@@ -11,46 +13,6 @@ update:
     label: Security Project
   tv_gcp_external_3p.internet:
     label: Internet
-  google_org_policy_policy.no_public_buckets:
-    label: Org Policy No Public Buckets
-  google_scc_notification_config.high_findings:
-    label: Security Command Center High Findings
-  google_bigquery_dataset.security_analytics:
-    label: BigQuery Security Analytics
-  google_cloud_asset_folder_feed.iam_changes:
-    label: Asset Feed Iam Changes
-  google_cloudfunctions2_function.iam_review:
-    label: Cloud Functions Iam Review
-  google_cloudfunctions2_function.remediate:
-    label: Cloud Functions Remediate
-  google_compute_router.egress:
-    label: Cloud Router Egress
-  google_compute_router_nat.egress:
-    label: Cloud NAT Egress
-  google_data_loss_prevention_job_trigger.uploads:
-    label: Sensitive Data Protection Uploads
-  google_kms_key_ring.security:
-    label: Cloud KMS Security
-  google_logging_metric.firewall_threats:
-    label: Log-based Metric Firewall Threats
-  google_logging_organization_sink.all_logs:
-    label: Org Log Sink All Logs
-  google_logging_project_bucket_config.security_logs:
-    label: Log Bucket Security Logs
-  google_monitoring_alert_policy.threats:
-    label: Alert Policy Threats
-  google_monitoring_notification_channel.soc:
-    label: Notification Channel Soc
-  google_network_security_firewall_endpoint.ips:
-    label: Cloud NGFW Ips
-  google_pubsub_topic.asset_changes:
-    label: Pub/Sub Asset Changes
-  google_pubsub_topic.findings:
-    label: Pub/Sub Findings
-  google_secret_manager_secret.chat_webhook:
-    label: Secret Manager Chat Webhook
-  google_storage_bucket.customer_uploads:
-    label: Cloud Storage Customer Uploads
 connect:
   google_compute_instance.web~1:
   - google_network_security_firewall_endpoint.ips: Inspected

@@ -12,42 +12,6 @@ update:
     label: Vertex AI Pipelines
   tv_gcp_external_saas.github:
     label: GitHub
-  google_access_context_manager_service_perimeter.ml:
-    label: VPC-SC Perimeter Ml
-  google_artifact_registry_repository.training_images:
-    label: Artifact Registry Training Images
-  google_bigquery_dataset.prediction_logs:
-    label: BigQuery Prediction Logs
-  google_bigquery_dataset.training:
-    label: BigQuery Training
-  google_cloud_run_v2_service.claims:
-    label: Cloud Run Claims
-  google_cloudbuild_trigger.train:
-    label: Cloud Build Train
-  google_cloudbuildv2_repository.models:
-    label: Repository Models
-  google_compute_forwarding_rule.psc_vertex_ai:
-    label: Forwarding Rule Psc Vertex Ai
-  google_compute_global_forwarding_rule.psc_google_apis:
-    label: Forwarding Rule Psc Google Apis
-  google_iap_client.workbench:
-    label: IAP Workbench
-  google_kms_key_ring.ml:
-    label: Cloud KMS Ml
-  google_logging_project_sink.ml:
-    label: Log Sink Ml
-  google_secret_manager_secret.github_token:
-    label: Secret Manager Github Token
-  google_storage_bucket.artifacts:
-    label: Cloud Storage Artifacts
-  google_vertex_ai_endpoint.fraud:
-    label: Vertex AI Endpoint Fraud
-  google_vertex_ai_feature_online_store.features:
-    label: Feature Store Features
-  google_vertex_ai_model.fraud:
-    label: Model Registry Fraud
-  google_workbench_instance.notebooks:
-    label: Workbench Notebooks
 connect:
   google_iap_client.workbench:
   - google_workbench_instance.notebooks: IAP

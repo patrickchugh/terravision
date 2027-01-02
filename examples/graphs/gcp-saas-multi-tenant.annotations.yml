@@ -11,56 +11,6 @@ update:
     label: Silo Project Tenant Acme
   tv_gcp_logical_group.control_plane:
     label: SaaS Control Plane
-  google_alloydb_cluster.pooled:
-    label: AlloyDB (row-level security) Pooled
-  google_bigquery_dataset.metering:
-    label: BigQuery Metering
-  google_certificate_manager_certificate.tenant_map:
-    label: Certificate Manager Tenant Map
-  google_cloud_run_v2_service.acme_app:
-    label: Cloud Run Acme App
-  google_cloud_run_v2_service.onboarding:
-    label: Cloud Run Onboarding
-  google_cloud_run_v2_service.pooled_app:
-    label: Cloud Run Pooled App
-  google_cloudbuild_trigger.provision_silo:
-    label: Cloud Build Provision Silo
-  google_compute_backend_service.acme:
-    label: Backend Service Acme
-  google_compute_backend_service.pooled:
-    label: Backend Service Pooled
-  google_compute_forwarding_rule.psc_acme_sql:
-    label: Forwarding Rule Psc Acme Sql
-  google_compute_global_forwarding_rule.https:
-    label: Forwarding Rule Https
-  google_compute_security_policy.edge:
-    label: Cloud Armor Edge
-  google_compute_target_https_proxy.saas:
-    label: HTTPS Proxy Saas
-  google_compute_url_map.saas:
-    label: URL Map Saas
-  google_firestore_database.tenant_registry:
-    label: Firestore Tenant Registry
-  google_identity_platform_tenant.acme:
-    label: Identity Platform Acme
-  google_identity_platform_tenant.pooled:
-    label: Identity Platform Pooled
-  google_kms_crypto_key.acme_cmek:
-    label: Cloud KMS Key Acme Cmek
-  google_kms_key_ring.platform:
-    label: Cloud KMS Platform
-  google_logging_project_sink.saas:
-    label: Log Sink Saas
-  google_pubsub_subscription.usage_to_bigquery:
-    label: Subscription Usage To Bigquery
-  google_pubsub_topic.tenant_signups:
-    label: Pub/Sub Tenant Signups
-  google_pubsub_topic.usage:
-    label: Pub/Sub Usage
-  google_secret_manager_secret.db_credentials:
-    label: Secret Manager Db Credentials
-  google_sql_database_instance.acme:
-    label: Cloud SQL Acme
 connect:
   google_compute_url_map.saas:
   - google_compute_backend_service.acme: Host acme.example.com

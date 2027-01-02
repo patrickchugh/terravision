@@ -17,16 +17,6 @@ update:
     cidr_block: 10.30.65.0/24
   aws_subnet.endpoints~2:
     cidr_block: 10.30.241.0/24
-  aws_sagemaker_domain.studio~1:
-    label: SageMaker Studio
-  aws_sagemaker_domain.studio~2:
-    label: SageMaker Studio
-  aws_sagemaker_pipeline.churn_training:
-    label: SageMaker Pipelines Churn Training
-  aws_sagemaker_feature_group.customer_features:
-    label: Feature Store Customer Features
-  aws_sagemaker_model_package_group.churn_models:
-    label: Model Registry Churn Models
 connect:
   aws_ec2_client_vpn_endpoint.data_science:
   - aws_sagemaker_domain.studio~1: VPC-only Studio

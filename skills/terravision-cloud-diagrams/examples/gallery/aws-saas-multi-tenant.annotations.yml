@@ -3,6 +3,8 @@
 format: '0.3'
 title: AWS multi-tenant SaaS with pooled and silo tiers on ECS Fargate
 update:
+  aws_secretsmanager_secret.tenant_db_credentials:
+    label: Secrets Manager Tenant DB
   aws_vpc.saas:
     cidr_block: 10.70.0.0/16
   aws_subnet.app~1:
@@ -22,14 +24,8 @@ connect:
   - aws_cognito_user_pool.tenants: JWT authorizer
   - aws_alb.internal~1: VPC link
   - aws_alb.internal~2: VPC link
-  aws_alb.internal~1:
-  - tv_aws_ecs_fargate.pooled_tier~1: Basic and standard tenants
-  - tv_aws_ecs_fargate.premium_tenant~1: Host acme.example.com
   tv_aws_ecs_fargate.pooled_tier~1:
   - tv_aws_rds_aurora_postgres.pooled~1: Schema per tenant
-  aws_alb.internal~2:
-  - tv_aws_ecs_fargate.pooled_tier~2: Basic and standard tenants
-  - tv_aws_ecs_fargate.premium_tenant~2: Host acme.example.com
   tv_aws_ecs_fargate.pooled_tier~2:
   - tv_aws_rds_aurora_postgres.pooled~2: Schema per tenant
   aws_vpc_endpoint.dynamodb_gateway:

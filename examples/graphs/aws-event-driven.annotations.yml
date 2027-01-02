@@ -29,7 +29,7 @@ connect:
   aws_dynamodb_table.orders:
   - aws_kinesis_stream.order_changes: Change data capture
   aws_kinesis_firehose_delivery_stream.archive:
-  - aws_s3_bucket.order_archive: Parquet, hourly
+  - aws_s3_bucket.order_archive: Parquet
   aws_sns_topic.notifications:
   - aws_sqs_queue.notifications_dlq: Failed deliveries
 flows:
