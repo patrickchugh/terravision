@@ -152,6 +152,18 @@ RESOURCE_HANDLER_CONFIGS = {
             for workload in AZURE_NAT_WORKLOADS
         ]
         + [
+            # It sends that traffic out from its public IPs
+            {
+                "operation": "link_via_common_connection",
+                "params": {
+                    "source_pattern": "azurerm_nat_gateway.",
+                    "target_pattern": address,
+                    "remove_shared_connection": False,
+                },
+            }
+            for address in ("azurerm_public_ip.", "azurerm_public_ip_prefix.")
+        ]
+        + [
             {
                 "operation": "delete_nodes",
                 "params": {"resource_pattern": f"azurerm_{association}."},

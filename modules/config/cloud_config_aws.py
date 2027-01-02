@@ -227,6 +227,14 @@ AWS_SIMPLIFIED_REMOVE_NODES = [
     "aws_s3vectors_vector_bucket_policy",
 ]
 
+# Of the types above, those that list what they give access to. Two resources
+# on one list are not connected to each other, so no arrow joins them when
+# the list is removed.
+AWS_SIMPLIFIED_GRANT_TYPES = [
+    "aws_iam_policy",
+    "aws_iam_role_policy",
+]
+
 # In simplified mode, each of these types is drawn as one icon with a count
 # ("IAM roles ×20") in the given box: enough to show they exist without
 # drawing each one (issue #314). Linked summaries are joined in list order,

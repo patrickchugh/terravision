@@ -141,25 +141,56 @@ def test_what_faces_the_internet_on_google_points_at_it(node, plan, arrows):
     assert annotations.add_annotations(tfdata)["graphdict"][node] == arrows
 
 
+AZURE_NAT, AZURE_INTERNET = "azurerm_nat_gateway.egress", "tv_azurerm_internet.internet"
+EGRESS_IP, WEB_IP = "azurerm_public_ip.egress", "azurerm_public_ip.web"
+
+
 @pytest.mark.parametrize(
-    "provider, nat, address, internet",
+    "provider, graph, two_way",
     [
-        ("gcp", NAT, "google_compute_address.a", INTERNET),
+        (
+            "gcp",
+            {NAT: [INTERNET], "google_compute_address.a": [INTERNET], INTERNET: []},
+            {frozenset(("google_compute_address.a", INTERNET))},
+        ),
+        # So is the arrow from the address the NAT sends traffic out from
         (
             "azure",
-            "azurerm_nat_gateway.egress",
-            "azurerm_public_ip.a",
-            "tv_azurerm_internet.internet",
+            {
+                AZURE_NAT: [EGRESS_IP],
+                EGRESS_IP: [AZURE_INTERNET],
+                WEB_IP: [AZURE_INTERNET],
+                AZURE_INTERNET: [],
+            },
+            {frozenset((WEB_IP, AZURE_INTERNET))},
         ),
     ],
 )
-def test_a_nat_reaches_the_internet_one_way(provider, nat, address, internet):
+def test_a_nat_reaches_the_internet_one_way(provider, graph, two_way):
+    tfdata = {"graphdict": graph, "provider_detection": {"primary_provider": provider}}
+    assert helpers.find_bidirectional_links(tfdata)["bidirectional_edges"] == two_way
+
+
+def test_users_do_not_come_in_through_the_address_of_a_nat():
+    """Each Azure public IP is an icon of its own (issue #393)."""
     tfdata = {
-        "graphdict": {nat: [internet], address: [internet], internet: []},
-        "provider_detection": {"primary_provider": provider},
+        "graphdict": {
+            AZURE_NAT: [EGRESS_IP],
+            EGRESS_IP: [],
+            WEB_IP: ["azurerm_lb.web"],
+            "azurerm_lb.web": [],
+        },
+        "meta_data": {},
+        "provider_detection": {"primary_provider": "azure"},
     }
-    two_way = helpers.find_bidirectional_links(tfdata)["bidirectional_edges"]
-    assert two_way == {frozenset((address, internet))}
+    graph = annotations.add_entry_points(tfdata)["graphdict"]
+    assert graph["tv_azurerm_users.users"] == [WEB_IP]
+
+
+def test_a_public_ip_in_three_zones_is_one_address():
+    graph = json.loads((JSON_DIR / "expected-azure-appgw-lb.json").read_text())
+    addresses = [n for n in graph if n.startswith("azurerm_public_ip.")]
+    assert addresses == ["azurerm_public_ip.appgw", "azurerm_public_ip.lb"]
 
 
 def test_azure_workloads_go_out_through_the_nat_of_their_subnet():
@@ -171,7 +202,9 @@ def test_azure_workloads_go_out_through_the_nat_of_their_subnet():
         "azurerm_linux_virtual_machine.vm",
         "azurerm_linux_virtual_machine_scale_set.web",
     ]
-    assert graph[nat] == ["tv_azurerm_internet.internet"]
+    assert graph[nat] == [EGRESS_IP]
+    assert graph[EGRESS_IP] == [AZURE_INTERNET]
+    assert "tv_azurerm_users.users" not in graph
     assert not any("association" in node for node in graph)
 
 

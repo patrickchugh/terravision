@@ -10,13 +10,6 @@ ICON_LIBRARY = "azure"
 # Any resource names with certain prefixes are consolidated into one node
 AZURE_CONSOLIDATED_NODES = [
     {
-        "azurerm_public_ip": {
-            "resource_name": "azurerm_public_ip.public_ip",
-            "import_location": "resource_classes.azure.network",
-            "edge_service": False,
-        }
-    },
-    {
         "azurerm_application_gateway": {
             "resource_name": "azurerm_application_gateway.appgw",
             "import_location": "resource_classes.azure.network",
@@ -202,14 +195,17 @@ AZURE_AUTO_ANNOTATIONS = [
             "arrow": "forward",
         }
     },
+    # Not for the address of a NAT gateway, which points at it: nobody can
+    # come in through one
     {
-        "azurerm_public_ip": {
+        "azurerm_public_ip.": {
             "link": ["tv_azurerm_users.users"],
             "arrow": "reverse",
+            "unless_called": True,
         }
     },
     {
-        "azurerm_nat_gateway.": {
+        "azurerm_public_ip_prefix": {
             "link": ["tv_azurerm_internet.internet"],
             "arrow": "forward",
         }
@@ -633,13 +629,6 @@ AZURE_NAME_REPLACEMENTS = {
 # - resource_pattern: Regex pattern to extract resource references from attribute values
 AZURE_MULTI_INSTANCE_PATTERNS = [
     {
-        "resource_types": ["azurerm_public_ip"],
-        "trigger_attributes": ["zones"],
-        "also_expand_attributes": [],
-        "resource_pattern": r"^(.+)$",  # Match plain zone strings: ["1", "2", "3"]
-        "description": "Azure Load Balancer with multiple zones",
-    },
-    {
         "resource_types": [
             "azurerm_linux_virtual_machine_scale_set",
             "azurerm_windows_virtual_machine_scale_set",
@@ -691,7 +680,8 @@ AZURE_GROUP_LINKS = [
 # bidirectional by definition.
 AZURE_BIDIRECTIONAL_NODES = ["tv_azurerm_internet", "tv_azure_onprem"]
 
-# A NAT lets traffic out and nothing in, so its arrow to the internet is one-way
+# A NAT lets traffic out and nothing in, so the arrows from it, and from its
+# public IP, to the internet are one-way
 AZURE_OUTBOUND_ONLY_NODES = ["azurerm_nat_gateway"]
 
 

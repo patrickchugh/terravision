@@ -21,14 +21,18 @@
   "azurerm_network_interface.backend[0]~1": [],
   "azurerm_network_interface.backend[1]~2": [],
   "azurerm_network_interface.backend[2]~3": [],
-  "azurerm_public_ip.public_ip": [
+  "azurerm_public_ip.appgw": [
     "azurerm_application_gateway.appgw",
+    "tv_azurerm_internet.internet"
+  ],
+  "azurerm_public_ip.lb": [
     "azurerm_lb.main",
     "tv_azurerm_internet.internet"
   ],
   "azurerm_resource_group.main": [
     "azurerm_lb.main",
-    "azurerm_public_ip.public_ip",
+    "azurerm_public_ip.appgw",
+    "azurerm_public_ip.lb",
     "azurerm_virtual_network.main"
   ],
   "azurerm_subnet.appgw": [
@@ -48,7 +52,8 @@
   ],
   "tv_azurerm_internet.internet": [],
   "tv_azurerm_users.users": [
-    "azurerm_public_ip.public_ip"
+    "azurerm_public_ip.appgw",
+    "azurerm_public_ip.lb"
   ],
   "tv_azurerm_zone.zone_1": [
     "azurerm_linux_virtual_machine.backend[0]~1"

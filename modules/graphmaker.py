@@ -2961,6 +2961,7 @@ def _links_past_removed(
     node: str,
     remove_types: Set[str],
     box_types: Set[str],
+    grant_types: Set[str],
 ) -> List[str]:
     """A kept node's links, each removed target replaced by what it leads to.
 
@@ -2969,10 +2970,16 @@ def _links_past_removed(
     contents. A removed leaf's links are where it points, not contents,
     so a box of IAM role policies must not fill up with whatever the
     policies grant access to (issue #318).
+
+    Nor does a link lead on from a policy that names the node itself: the
+    node is what the policy gives access to, not what uses it, and has
+    nothing to do with whatever else the policy names (issue #394).
     """
     node_is_group = _node_type(node) in box_types
     links: List[str] = []
     for target in graphdict[node]:
+        if _node_type(target) in grant_types and node in graphdict.get(target, []):
+            continue
         if _node_type(target) not in remove_types:
             links.append(target)
         elif not node_is_group or _node_type(target) in box_types:
@@ -2981,7 +2988,10 @@ def _links_past_removed(
 
 
 def _remove_types(
-    graphdict: Dict[str, List[str]], remove_types: Set[str], box_types: Set[str]
+    graphdict: Dict[str, List[str]],
+    remove_types: Set[str],
+    box_types: Set[str],
+    grant_types: Set[str],
 ) -> None:
     """Take every node of these types out, joining up what they connected."""
     had_members = {node for node, links in graphdict.items() if links}
@@ -2989,7 +2999,7 @@ def _remove_types(
     for node in graphdict:
         if _node_type(node) not in remove_types:
             graphdict[node] = _links_past_removed(
-                graphdict, node, remove_types, box_types
+                graphdict, node, remove_types, box_types, grant_types
             )
     for node in removed:
         del graphdict[node]
@@ -3088,7 +3098,8 @@ def simplify_graphdict(tfdata: Dict[str, Any]) -> None:
     summary_links = _summary_links(graphdict, summaries, remove_types | box_types)
     summary_links += _internet_gateway_links(graphdict, constants)
 
-    _remove_types(graphdict, remove_types, box_types)
+    grant_types = set(constants.get("SIMPLIFIED_GRANT_TYPES", []))
+    _remove_types(graphdict, remove_types, box_types, grant_types)
     _merge_copies(graphdict)
     _link_compute_to_gateways(graphdict, constants)
     _tidy_shared_services(tfdata, constants)

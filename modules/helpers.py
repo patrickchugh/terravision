@@ -328,14 +328,20 @@ def find_bidirectional_links(tfdata: dict):
         getattr(config, f"{provider.upper()}_OUTBOUND_ONLY_NODES", [])
     )
 
+    def of_type(node: str, types: Tuple[str, ...]) -> bool:
+        return get_no_module_name(node).startswith(types)
+
+    # A NAT, and the address it sends traffic out from
+    outbound = {n for n in graphdict if of_type(n, outbound_only)}
+    for node in list(outbound):
+        outbound.update(t for t in graphdict[node] if not of_type(t, always_two_way))
+
     bidirectional = mutual_pairs(graphdict)
     for node_a in graphdict:
         for node_b in graphdict[node_a]:
-            types = [get_no_module_name(n) for n in (node_a, node_b)]
-            if any(t.startswith(always_two_way) for t in types) and not any(
-                t.startswith(outbound_only) for t in types
-            ):
-                bidirectional.add(frozenset((node_a, node_b)))
+            ends = {node_a, node_b}
+            if any(of_type(n, always_two_way) for n in ends) and not ends & outbound:
+                bidirectional.add(frozenset(ends))
 
     tfdata["bidirectional_edges"] = bidirectional
     return tfdata
