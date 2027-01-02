@@ -53,6 +53,19 @@ connect:
   - google_pubsub_topic.invoice_dead_letter: After 5 attempts
   google_pubsub_subscription.to_bigquery:
   - google_bigquery_dataset.finance: BigQuery subscription
+  google_storage_bucket.invoice_uploads:
+  - google_eventarc_trigger.invoice_uploaded: Object finalised
+  google_cloudfunctions2_function.extract:
+  - google_document_ai_processor.invoice_parser: Parse PDF
+  - google_firestore_database.invoices: Save fields
+  google_cloudfunctions2_function.validate:
+  - google_workflows_workflow.approval: Over the limit
+  tv_gcp_users_icon.finance_team:
+  - google_cloud_run_v2_service.approvals: Approve
+  google_compute_router_nat.egress:
+  - tv_gcp_server.erp_api: HTTPS 443
+  google_cloud_scheduler_job.nightly:
+  - google_cloud_run_v2_job.reconcile: Nightly
 flows:
   Extract:
     description: A supplier's invoice is read automatically

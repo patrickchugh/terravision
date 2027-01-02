@@ -54,10 +54,21 @@ update:
 connect:
   tv_gcp_users_icon.creators:
   - google_storage_bucket.uploads: Signed URL upload
+  - google_identity_platform_config.creators: Sign in
   google_compute_backend_bucket.renditions:
   - google_storage_bucket.renditions: Cloud CDN, signed cookies
   google_transcoder_job.renditions:
   - google_pubsub_topic.transcoder_events: Job state
+  - google_storage_bucket.renditions: HLS, DASH
+  tv_gcp_users_icon.viewers:
+  - google_dns_managed_zone.video: DNS
+  google_eventarc_trigger.video_uploaded:
+  - google_workflows_workflow.process_video: New upload
+  google_workflows_workflow.process_video:
+  - google_transcoder_job.renditions: Create job
+  - google_firestore_database.catalogue: Mark ready
+  google_cloud_run_v2_service.catalogue_api:
+  - google_pubsub_topic.watch_events: Watch events
 flows:
   Ingest:
     description: A creator's upload becomes a stream

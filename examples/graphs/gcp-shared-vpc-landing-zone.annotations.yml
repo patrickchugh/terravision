@@ -62,6 +62,19 @@ connect:
   - google_compute_ha_vpn_gateway.hybrid: BGP
   google_logging_organization_sink.audit:
   - google_logging_project_bucket_config.audit_logs: All projects
+  tv_gcp_client.employees:
+  - google_compute_external_vpn_gateway.datacenter: HTTPS 443
+  google_compute_region_backend_service.orders:
+  - google_compute_instance.orders~1: Balance
+  google_compute_instance.orders~1:
+  - google_compute_forwarding_rule.psc_cloud_sql: SQL
+  - google_compute_global_forwarding_rule.psc_google_apis: Documents
+  google_compute_ha_vpn_gateway.hybrid:
+  - google_workstations_workstation_cluster.developers: Developers
+  google_workstations_workstation_cluster.developers:
+  - google_sql_database_instance.dev_orders: Dev data only
+  google_scc_notification_config.findings:
+  - google_pubsub_topic.security_findings: New findings
 flows:
   Employee request:
     description: An employee in the data centre uses the orders app

@@ -49,6 +49,16 @@ connect:
   - azurerm_linux_function_app.api: Linked backend /api
   azurerm_private_endpoint.cosmos:
   - azurerm_cosmosdb_account.content: HTTPS 443
+  tv_azurerm_users.visitors:
+  - azurerm_dns_zone.site: DNS
+  - azurerm_aadb2c_directory.customers: Sign in
+  azurerm_cdn_frontdoor_profile.edge:
+  - azurerm_storage_container.media: Media files
+  tv_azurerm_internet.github:
+  - azurerm_static_web_app.site: Deploy site
+  - azurerm_linux_function_app.api: Deploy API
+  azurerm_linux_function_app.contact:
+  - azurerm_private_endpoint.service_bus: AMQP 5671
 flows:
   Visit:
     description: A visitor loads the site and signs in

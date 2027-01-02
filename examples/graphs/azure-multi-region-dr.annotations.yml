@@ -73,6 +73,15 @@ connect:
   - azurerm_mssql_database.orders_secondary: Failover group
   azurerm_storage_container.documents_primary:
   - azurerm_storage_container.documents_secondary: RA-GZRS
+  tv_azurerm_users.customers:
+  - azurerm_dns_zone.public: DNS
+  azurerm_linux_web_app.primary:
+  - azurerm_private_endpoint.primary_sql: Orders
+  - azurerm_private_endpoint.primary_cosmos: Sessions
+  azurerm_private_endpoint.primary_sql:
+  - azurerm_mssql_database.orders_primary: TDS 1433
+  azurerm_linux_web_app.secondary:
+  - azurerm_private_endpoint.secondary_sql: After failover
 flows:
   Normal operation:
     description: Requests are served from East US 2

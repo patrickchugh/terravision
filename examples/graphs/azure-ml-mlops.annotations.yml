@@ -60,6 +60,16 @@ connect:
   - tv_azurerm_internet.github: HTTPS 443
   azurerm_linux_web_app.claims:
   - azurerm_kubernetes_cluster.inference: Score HTTPS
+  azurerm_linux_virtual_machine_scale_set.github_runners:
+  - azurerm_private_endpoint.workspace: Submit pipeline
+  azurerm_machine_learning_workspace.ml:
+  - azurerm_machine_learning_compute_cluster.training: Scale out
+  azurerm_machine_learning_compute_cluster.training:
+  - azurerm_private_endpoint.blob: Training data
+  azurerm_kubernetes_cluster.inference:
+  - azurerm_private_endpoint.blob: Load model
+  tv_azurerm_users.claims_handlers:
+  - azurerm_linux_web_app.claims: HTTPS 443
 flows:
   Train:
     description: A merged change retrains and registers the model

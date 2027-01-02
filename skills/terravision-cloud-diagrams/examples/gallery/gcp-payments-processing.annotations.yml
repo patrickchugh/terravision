@@ -66,6 +66,16 @@ connect:
   - google_compute_forwarding_rule.psc_payments_api: PSC southbound
   google_compute_router_nat.egress:
   - tv_gcp_server.card_networks: mTLS 443
+  tv_gcp_users_icon.merchants:
+  - google_compute_global_forwarding_rule.https: HTTPS 443
+  google_compute_instance.payments_node~1:
+  - google_sql_database_instance.token_vault: Store token
+  - google_compute_global_forwarding_rule.psc_google_apis: Record payment
+  - google_compute_router_nat.egress: Authorise
+  google_compute_global_forwarding_rule.psc_google_apis:
+  - google_kms_crypto_key.tokenisation: Encrypt
+  google_cloud_run_v2_job.settlement:
+  - google_compute_router_nat.egress: Settlement file
 flows:
   Authorise:
     description: A card payment is authorised

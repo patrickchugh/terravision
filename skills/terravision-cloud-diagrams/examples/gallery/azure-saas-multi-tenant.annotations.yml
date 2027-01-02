@@ -60,6 +60,16 @@ update:
 connect:
   azurerm_cdn_frontdoor_profile.edge:
   - azurerm_private_link_service.ingress: Custom domain per tenant
+  tv_azurerm_users.tenant_users:
+  - azurerm_dns_zone.saas: DNS
+  - azurerm_aadb2c_directory.tenants: Sign in
+  azurerm_kubernetes_cluster_node_pool.apps~1:
+  - azurerm_private_endpoint.app_config: Tier and flags
+  - azurerm_private_endpoint.sql: TDS 1433
+  - azurerm_private_endpoint.redis: Redis TLS 10000
+  - azurerm_private_endpoint.service_bus: New tenant
+  azurerm_linux_function_app.onboarding:
+  - azurerm_private_endpoint.sql: Create database
 flows:
   Tenant request:
     description: A user of one tenant uses the app

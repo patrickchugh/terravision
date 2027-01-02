@@ -54,6 +54,17 @@ connect:
   - google_pubsub_topic.telemetry: Bridge
   google_compute_instance.mqtt_broker~2:
   - google_pubsub_topic.telemetry: Bridge
+  google_dataflow_flex_template_job.telemetry:
+  - google_pubsub_subscription.dataflow: Streaming pull
+  - google_bigtable_instance.timeseries: Time series
+  - google_bigquery_table.readings: Readings
+  - google_pubsub_topic.anomalies: Anomalies
+  google_cloud_run_v2_service.maintenance:
+  - google_firestore_database.work_orders: Work order
+  google_looker_instance.plant_dashboards:
+  - google_bigquery_table.readings: SQL queries
+  google_compute_router_nat.egress:
+  - tv_gcp_server.pagerduty: Page on-call
 flows:
   Telemetry:
     description: Sensor readings reach Google Cloud

@@ -31,8 +31,22 @@ connect:
   aws_bedrockagentcore_agent_runtime.assistant:
   - tv_aws_bedrock_model.claude: InvokeModel
   - aws_bedrockagentcore_gateway.tools: MCP
+  - aws_bedrockagentcore_memory.conversations: Load history
+  - aws_bedrockagentcore_code_interpreter.builtin: Run code
+  - aws_bedrockagent_knowledge_base.product_docs: Retrieve
   aws_lambda_function.orders:
   - aws_dynamodb_table.orders: Reads orders
+  tv_aws_users.customers:
+  - aws_cognito_user_pool.customers: Sign in
+  - aws_bedrockagentcore_workload_identity.this: HTTPS + JWT
+  aws_bedrockagentcore_gateway_target.orders:
+  - aws_lambda_function.orders: Invoke
+  aws_bedrockagentcore_gateway_target.crm:
+  - tv_aws_server.crm_api: API key
+  aws_s3_bucket.product_docs:
+  - aws_bedrockagent_knowledge_base.product_docs: Index docs
+  aws_bedrockagentcore_evaluator.helpfulness:
+  - tv_aws_bedrock_model.claude: LLM judge
 flows:
   1_conversation:
     description: A customer asks the agent about an order

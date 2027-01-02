@@ -69,5 +69,10 @@
   ],
   "google_secret_manager_secret.erp_token": [],
   "google_kms_key_ring.invoices": [],
-  "google_logging_project_sink.functions": []
+  "google_logging_project_sink.functions": [],
+  "tv_gcp_logical_group.shared_services": [
+    "google_secret_manager_secret.erp_token",
+    "google_kms_key_ring.invoices",
+    "google_logging_project_sink.functions"
+  ]
 }

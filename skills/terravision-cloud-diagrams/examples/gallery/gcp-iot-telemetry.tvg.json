@@ -88,5 +88,10 @@
   ],
   "google_privateca_certificate_authority.devices": [],
   "google_secret_manager_secret.broker_admin": [],
-  "google_logging_project_sink.iot": []
+  "google_logging_project_sink.iot": [],
+  "tv_gcp_logical_group.shared_services": [
+    "google_privateca_certificate_authority.devices",
+    "google_secret_manager_secret.broker_admin",
+    "google_logging_project_sink.iot"
+  ]
 }

@@ -60,26 +60,34 @@
   ],
   "google_compute_instance.gke_node~1": [
     "google_compute_forwarding_rule.psc_cloud_sql",
-    "google_compute_global_forwarding_rule.psc_google_apis"
+    "google_compute_global_forwarding_rule.psc_google_apis",
+    "google_compute_router_nat.egress"
   ],
   "tv_gcp_zone.europe_west2_b": [
     "google_compute_instance.gke_node~2"
   ],
   "google_compute_instance.gke_node~2": [
     "google_compute_forwarding_rule.psc_cloud_sql",
-    "google_compute_global_forwarding_rule.psc_google_apis"
+    "google_compute_global_forwarding_rule.psc_google_apis",
+    "google_compute_router_nat.egress"
   ],
   "tv_gcp_zone.europe_west2_c": [
     "google_compute_instance.gke_node~3"
   ],
   "google_compute_instance.gke_node~3": [
     "google_compute_forwarding_rule.psc_cloud_sql",
-    "google_compute_global_forwarding_rule.psc_google_apis"
+    "google_compute_global_forwarding_rule.psc_google_apis",
+    "google_compute_router_nat.egress"
   ],
   "google_compute_forwarding_rule.psc_cloud_sql": [
     "google_sql_database_instance.orders"
   ],
   "google_compute_global_forwarding_rule.psc_google_apis": [
     "google_pubsub_topic.order_placed"
+  ],
+  "tv_gcp_logical_group.shared_services": [
+    "google_artifact_registry_repository.images",
+    "google_secret_manager_secret.db_password",
+    "google_logging_project_sink.cluster_logs"
   ]
 }

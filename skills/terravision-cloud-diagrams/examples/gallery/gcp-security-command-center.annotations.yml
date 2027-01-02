@@ -58,6 +58,22 @@ connect:
   - google_network_security_firewall_endpoint.ips: Inspected
   google_cloudfunctions2_function.remediate:
   - google_storage_bucket.customer_uploads: Remove public access
+  google_logging_organization_sink.all_logs:
+  - google_logging_project_bucket_config.security_logs: All projects
+  google_monitoring_alert_policy.threats:
+  - google_monitoring_notification_channel.soc: Notify
+  google_scc_notification_config.high_findings:
+  - google_pubsub_topic.findings: High severity
+  google_pubsub_topic.findings:
+  - google_cloudfunctions2_function.remediate: Trigger
+  google_cloud_asset_folder_feed.iam_changes:
+  - google_pubsub_topic.asset_changes: IAM changes
+  google_cloudfunctions2_function.iam_review:
+  - google_monitoring_notification_channel.soc: Risky grants
+  tv_gcp_users_icon.soc_analysts:
+  - google_bigquery_dataset.security_analytics: SQL queries
+  google_data_loss_prevention_job_trigger.uploads:
+  - google_storage_bucket.customer_uploads: Scan files
 flows:
   Detect and alert:
     description: A threat is blocked and reported

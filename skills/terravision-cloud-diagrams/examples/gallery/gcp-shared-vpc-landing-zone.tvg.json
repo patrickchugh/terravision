@@ -97,5 +97,9 @@
     "google_pubsub_topic.security_findings"
   ],
   "google_kms_key_ring.landing_zone": [],
-  "google_secret_manager_secret.vpn_shared_secret": []
+  "google_secret_manager_secret.vpn_shared_secret": [],
+  "tv_gcp_logical_group.shared_services": [
+    "google_kms_key_ring.landing_zone",
+    "google_secret_manager_secret.vpn_shared_secret"
+  ]
 }

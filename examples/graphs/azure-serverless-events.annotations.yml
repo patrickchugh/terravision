@@ -54,6 +54,17 @@ connect:
   - azurerm_servicebus_topic.order_events: AMQP 5671
   azurerm_public_ip.egress:
   - azurerm_communication_service.email: Email API
+  tv_azurerm_users.customers:
+  - azurerm_api_management.gateway: HTTPS + JWT
+  azurerm_function_app_flex_consumption.orders_api:
+  - azurerm_private_endpoint.cosmos: Save order
+  azurerm_function_app_flex_consumption.projector:
+  - azurerm_private_endpoint.cosmos: Change feed
+  - azurerm_private_endpoint.event_grid: OrderPlaced
+  azurerm_function_app_flex_consumption.fulfilment:
+  - azurerm_private_endpoint.blob: Receipt
+  azurerm_logic_app_standard.erp_sync:
+  - azurerm_nat_gateway.egress: Outbound only
 flows:
   Place order:
     description: A customer places an order through the API

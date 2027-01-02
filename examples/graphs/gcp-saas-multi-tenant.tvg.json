@@ -94,5 +94,10 @@
   ],
   "google_secret_manager_secret.db_credentials": [],
   "google_logging_project_sink.saas": [],
-  "google_kms_key_ring.platform": []
+  "google_kms_key_ring.platform": [],
+  "tv_gcp_logical_group.shared_services": [
+    "google_secret_manager_secret.db_credentials",
+    "google_logging_project_sink.saas",
+    "google_kms_key_ring.platform"
+  ]
 }

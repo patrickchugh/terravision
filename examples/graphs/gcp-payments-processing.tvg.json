@@ -105,5 +105,12 @@
   "google_access_context_manager_service_perimeter.cde": [],
   "google_data_loss_prevention_inspect_template.pan": [],
   "google_logging_project_sink.cde": [],
-  "google_kms_key_ring.cde": []
+  "google_kms_key_ring.cde": [],
+  "tv_gcp_logical_group.shared_services": [
+    "google_binary_authorization_policy.cde",
+    "google_access_context_manager_service_perimeter.cde",
+    "google_data_loss_prevention_inspect_template.pan",
+    "google_logging_project_sink.cde",
+    "google_kms_key_ring.cde"
+  ]
 }

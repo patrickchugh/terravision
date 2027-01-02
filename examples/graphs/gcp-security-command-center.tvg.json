@@ -97,5 +97,10 @@
   ],
   "google_kms_key_ring.security": [],
   "google_secret_manager_secret.chat_webhook": [],
-  "google_org_policy_policy.no_public_buckets": []
+  "google_org_policy_policy.no_public_buckets": [],
+  "tv_gcp_logical_group.shared_services": [
+    "google_kms_key_ring.security",
+    "google_secret_manager_secret.chat_webhook",
+    "google_org_policy_policy.no_public_buckets"
+  ]
 }

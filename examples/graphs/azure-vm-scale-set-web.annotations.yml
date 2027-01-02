@@ -77,6 +77,20 @@ connect:
   - azurerm_storage_share.content: SMB 445
   azurerm_private_endpoint.sql:
   - azurerm_mssql_database.shop: TDS 1433
+  tv_azurerm_server.web_servers:
+  - azurerm_local_network_gateway.datacenter: Replication
+  tv_azurerm_users.customers:
+  - azurerm_dns_zone.shop: DNS
+  azurerm_public_ip.app_gateway:
+  - azurerm_application_gateway.web: HTTPS 443
+  azurerm_database_migration_service.dms:
+  - azurerm_private_endpoint.sql: Data sync
+  azurerm_monitor_autoscale_setting.web:
+  - azurerm_linux_virtual_machine_scale_set.web~1: Scale out
+  azurerm_private_endpoint.redis:
+  - azurerm_managed_redis.sessions: Redis TLS 10000
+  azurerm_public_ip.egress:
+  - tv_azurerm_internet.payment_provider: HTTPS 443
 flows:
   Migrate:
     description: The application moves from the data centre

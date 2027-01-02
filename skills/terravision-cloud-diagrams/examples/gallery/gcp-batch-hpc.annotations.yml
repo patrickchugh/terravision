@@ -49,8 +49,20 @@ update:
 connect:
   google_compute_instance.spot_worker~1:
   - google_lustre_instance.scratch: Lustre mount
+  - google_bigquery_table.risk_results: Results
   google_bigquery_table.market_data:
   - google_storage_bucket.scenarios: Export
+  tv_gcp_users_icon.risk_analysts:
+  - google_cloud_run_v2_service.risk_portal: Ad-hoc run
+  google_cloud_scheduler_job.nightly_risk:
+  - google_workflows_workflow.risk_run: Market close
+  google_workflows_workflow.risk_run:
+  - google_batch_job.monte_carlo: Submit job
+  - google_pubsub_topic.run_status: Run status
+  google_looker_instance.risk_reports:
+  - google_bigquery_table.risk_results: SQL queries
+  google_cloudbuild_trigger.engine:
+  - google_artifact_registry_repository.engine: Push image
 flows:
   Run:
     description: The nightly risk run

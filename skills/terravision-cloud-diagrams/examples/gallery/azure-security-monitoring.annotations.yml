@@ -68,6 +68,18 @@ connect:
   - azurerm_linux_virtual_machine_scale_set.syslog_forwarders: Syslog TCP 514
   azurerm_logic_app_workflow.contain:
   - azurerm_firewall_policy.hub: Block IP
+  - tv_azurerm_internet.teams: Post incident
+  tv_azurerm_server.firewalls:
+  - azurerm_local_network_gateway.datacenter: Syslog
+  azurerm_local_network_gateway.datacenter:
+  - azurerm_virtual_network_gateway.vpn: IPsec VPN
+  azurerm_sentinel_log_analytics_workspace_onboarding.soc:
+  - azurerm_sentinel_alert_rule.impossible_travel: Analytics rule
+  - azurerm_storage_container.archive: Data export
+  azurerm_sentinel_alert_rule.impossible_travel:
+  - azurerm_logic_app_workflow.contain: Run playbook
+  tv_azurerm_users.soc_analysts:
+  - azurerm_sentinel_log_analytics_workspace_onboarding.soc: Investigate
 flows:
   Collect:
     description: Signals from Azure and the data centre reach Sentinel

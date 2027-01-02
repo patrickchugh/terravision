@@ -58,6 +58,19 @@ connect:
   - google_compute_backend_service.api: /api/*
   google_cloudbuild_trigger.main:
   - google_compute_url_map.site: Invalidate cache
+  - google_artifact_registry_repository.api_images: Push image
+  tv_gcp_users_icon.visitors:
+  - google_dns_managed_zone.site: DNS
+  - google_identity_platform_config.members: Sign in
+  google_cloud_run_v2_service.api:
+  - google_firestore_database.content: Read content
+  - google_pubsub_topic.contact_form: Messages
+  google_cloudfunctions2_function.contact:
+  - tv_gcp_server.sendgrid: Send email
+  tv_gcp_server.github:
+  - google_cloudbuildv2_repository.site: Webhook
+  google_cloudbuild_trigger.pull_request:
+  - google_storage_bucket.previews: Preview site
 flows:
   Visit:
     description: A visitor loads the site

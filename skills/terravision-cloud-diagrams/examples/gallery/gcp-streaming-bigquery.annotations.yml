@@ -47,8 +47,18 @@ connect:
   google_dataflow_flex_template_job.sessionise:
   - google_bigquery_table.events: Storage Write API
   - google_vertex_ai_endpoint.cheat_detection: Score
+  - google_pubsub_subscription.dataflow: Streaming pull
+  - google_bigtable_instance.player_state: Player state
   google_pubsub_topic.game_events:
   - google_pubsub_topic.events_dead_letter: Dead letter
+  tv_gcp_users_icon.players:
+  - google_compute_global_forwarding_rule.https: HTTPS 443
+  google_cloud_run_v2_service.collector:
+  - google_pubsub_topic.game_events: Publish
+  google_cloud_run_v2_service.leaderboard_api:
+  - google_bigtable_instance.player_state: Read scores
+  google_looker_instance.dashboards:
+  - google_bigquery_table.events: SQL queries
 flows:
   Ingest:
     description: Game events stream into Google Cloud

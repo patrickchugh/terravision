@@ -51,9 +51,21 @@ update:
 connect:
   tv_azurerm_iot_device.edge_gateway:
   - azurerm_iothub.telemetry: MQTT 8883
+  - azurerm_iothub_dps.provisioning: First boot
   azurerm_iothub.telemetry:
   - azurerm_storage_container.telemetry_archive: Route, Avro
   - azurerm_kusto_cluster.telemetry: Data connection
+  tv_azurerm_server.opc_ua:
+  - tv_azurerm_iot_device.edge_gateway: OPC UA 4840
+  azurerm_stream_analytics_job.anomalies:
+  - azurerm_private_endpoint.iothub: Read stream
+  - azurerm_private_endpoint.event_hubs: Anomalies
+  azurerm_linux_function_app.twin_sync:
+  - azurerm_private_endpoint.digital_twins: Update twin
+  azurerm_linux_function_app.alerting:
+  - azurerm_monitor_action_group.maintenance: Alert
+  azurerm_dashboard_grafana.operations:
+  - azurerm_kusto_cluster.telemetry: KQL queries
 flows:
   Telemetry:
     description: Machine readings reach the cloud

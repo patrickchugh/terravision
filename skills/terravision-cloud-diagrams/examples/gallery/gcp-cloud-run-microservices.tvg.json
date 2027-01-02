@@ -92,5 +92,10 @@
   ],
   "google_secret_manager_secret.payment_api_key": [],
   "google_kms_key_ring.shop": [],
-  "google_logging_project_sink.services": []
+  "google_logging_project_sink.services": [],
+  "tv_gcp_logical_group.shared_services": [
+    "google_secret_manager_secret.payment_api_key",
+    "google_kms_key_ring.shop",
+    "google_logging_project_sink.services"
+  ]
 }

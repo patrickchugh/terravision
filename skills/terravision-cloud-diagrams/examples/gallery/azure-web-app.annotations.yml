@@ -24,8 +24,6 @@ connect:
   - azurerm_linux_function_app.api: HTTPS 443
   azurerm_private_endpoint.sql:
   - azurerm_mssql_database.portal: TDS 1433
-  azurerm_private_endpoint.service_bus:
-  - azurerm_servicebus_namespace.portal: AMQP 5671
   azurerm_private_endpoint.blob:
   - azurerm_storage_container.documents: Blob HTTPS 443
   azurerm_private_endpoint.redis:

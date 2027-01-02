@@ -67,6 +67,19 @@ connect:
   google_compute_ha_vpn_gateway.migration:
   - google_compute_machine_image.migrated: Disk replication
   - google_database_migration_service_migration_job.mysql: Binlog replication
+  tv_gcp_users_icon.customers:
+  - google_compute_global_forwarding_rule.https: HTTPS 443
+  google_compute_machine_image.migrated:
+  - google_compute_instance_template.web: Boot image
+  google_database_migration_service_migration_job.mysql:
+  - google_sql_database_instance.shop: Replicate
+  google_compute_instance.web~1:
+  - google_filestore_instance.shared_content: NFS
+  - google_compute_forwarding_rule.app_internal_lb: Call app tier
+  google_compute_instance.app~1:
+  - google_sql_database_instance.shop: MySQL 3306
+  google_compute_router_nat.egress:
+  - tv_gcp_server.payment_gateway: HTTPS 443
 flows:
   Migrate:
     description: The application moves from the data centre

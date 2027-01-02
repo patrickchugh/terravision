@@ -58,8 +58,19 @@ connect:
   - azurerm_netapp_volume.scratch: NFS 4.1
   azurerm_batch_pool.spot:
   - azurerm_netapp_volume.scratch: NFS 4.1
+  - azurerm_private_endpoint.blob: Results
   azurerm_local_network_gateway.datacenter:
   - tv_azurerm_server.licence_server: FlexLM 27000
+  tv_azurerm_users.engineers:
+  - azurerm_linux_web_app.job_portal: Submit job
+  azurerm_linux_web_app.job_portal:
+  - azurerm_private_endpoint.batch: Create tasks
+  - azurerm_private_endpoint.blob: Download
+  azurerm_batch_account.simulation:
+  - azurerm_batch_pool.dedicated: Schedule
+  - azurerm_batch_pool.spot: Low priority
+  azurerm_virtual_network_gateway.vpn:
+  - azurerm_local_network_gateway.datacenter: IPsec VPN
 flows:
   Submit:
     description: An engineer runs a simulation

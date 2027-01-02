@@ -3,413 +3,413 @@
     "height": 2101,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/aws-agentcore-agent.png",
-    "source_sha256": "efdf8166152a72a2db955582c870fb56d5cf1823d829c0d3fdecc2e86212ae2b",
+    "source_sha256": "6fd3a9ab496acd76bb78a8405df3ef0dd4ef80d837653c50b9993f3ea620778a",
     "width": 1400
   },
   "aws-agentcore-multi-agent": {
     "height": 1394,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/aws-agentcore-multi-agent.png",
-    "source_sha256": "84d337fff5747e503f7e13d2b7b2adfe0c33d01b8f049470a741b292caff9b99",
+    "source_sha256": "17ec7ce15be17f418112752e51d2e6bee85065e62eee5ca9cf09cc831522d379",
     "width": 1400
   },
   "aws-batch-hpc": {
     "height": 2123,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/aws-batch-hpc.png",
-    "source_sha256": "e4893e7cc7c01d4d78f53951d5b405528b2af1caa7a66e0207dcda0318d93d07",
+    "source_sha256": "13921ed7d83d86483c31a2e98c095e1f92ddbd929d200d7ebd8bfaccf7182b92",
     "width": 1400
   },
   "aws-data-lake": {
     "height": 1090,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/aws-data-lake.png",
-    "source_sha256": "4b7c2f764de600c3e017be9c7e7f3c0b3e99c3e8f6252b125c1d8cb1aa0cbfaf",
+    "source_sha256": "8a659d8016999ee53b21d1c3964e2036abb1a4dee21c39e95ec038e8c358f6ff",
     "width": 1400
   },
   "aws-ecs-fargate-api": {
     "height": 990,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/aws-ecs-fargate-api.png",
-    "source_sha256": "9b9cf35e7634df1324715e6b84242b642de187722763fb9b05a074e0a3e3a22c",
+    "source_sha256": "ad1fc418b1fe030bcfcecb8146b021b1a7c9f3d5af2dc23945e9c7665e30d1d2",
     "width": 1400
   },
   "aws-eks-karpenter": {
     "height": 1090,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/aws-eks-karpenter.png",
-    "source_sha256": "c998048b7e6ba39077f9be1cff659ca26ad7eb4c44c2f19b2065892bef515246",
+    "source_sha256": "baa4e75a7ec7c2bd95a3e8e7e45b843b3ebc6ccd89036ca0428385188178ea3b",
     "width": 1400
   },
   "aws-event-driven": {
-    "height": 2813,
+    "height": 2808,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/aws-event-driven.png",
-    "source_sha256": "554aa0306e8b5e38c5d1bd55bc40e90cb8201fb27372f7a321af6d42e1239227",
+    "source_sha256": "e10c5f76d3a2fdedc947658a66e767586d41b026a01e004956fe23f73701c33f",
     "width": 1400
   },
   "aws-hybrid-direct-connect": {
     "height": 1962,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/aws-hybrid-direct-connect.png",
-    "source_sha256": "2ac362298ffc83f610d3eba983a76eaf5d3fb52bdedb25246dee9801804cac48",
+    "source_sha256": "6d7b1e65ef3c173063ad9f0488f883f94673561b0b7581e6360f1c9ca356601e",
     "width": 1400
   },
   "aws-iot-telemetry": {
     "height": 2282,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/aws-iot-telemetry.png",
-    "source_sha256": "537ea2d0abcf9dde5a3b86edef84fb44c332742c813e1e0c937cff28b52e7e02",
+    "source_sha256": "e3a84f88c87c1d0c1922ac0d106fcd9c29d2e0d900c9356a6e915458017a7276",
     "width": 1400
   },
   "aws-media-processing": {
     "height": 2655,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/aws-media-processing.png",
-    "source_sha256": "46cefb48023b8648fc0185af36ba5271a8fcf34480614319a11dd9edffddc1fd",
+    "source_sha256": "2aafbf32345493df1f09c74cd47234ee42148e07fab07db209fa293e8251ccd4",
     "width": 1400
   },
   "aws-multi-account-network": {
     "height": 1629,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/aws-multi-account-network.png",
-    "source_sha256": "b1fb6af7c84137b1894f83d722013cebf044b52296098082f8c7a117df30f59d",
+    "source_sha256": "a4cb26d4c40332367a68a5fc7c480f913a2eef09df7ef9e6d7115dfec9e3fd49",
     "width": 1400
   },
   "aws-multi-region": {
     "height": 1779,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/aws-multi-region.png",
-    "source_sha256": "4416da83292a53c7be7b1e7a68a4c93542ac5b994578af8d8f03f5c9df80069d",
+    "source_sha256": "0ad0177a6fcba060f5ac001f2a9693dae45d8a0bb72764a474a41be97c10685e",
     "width": 1400
   },
   "aws-payments-processing": {
     "height": 1177,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/aws-payments-processing.png",
-    "source_sha256": "83a12aa75c7047ea911a35644d0a75822ca768ef4206a2ecf3ebcafbde62c557",
+    "source_sha256": "d0b48c571f6a1d3f701de40b6457e18e65311367ee42201197cd6948c8e5120d",
     "width": 1400
   },
   "aws-saas-multi-tenant": {
     "height": 1701,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/aws-saas-multi-tenant.png",
-    "source_sha256": "82b642d1a035d6922874a3afdc54e875796955ec3a74ede3f07653a94a3b1a5b",
+    "source_sha256": "98dc32afc19527e04c6ba7536af2465ef77766b9cc1c6fbbbd255163ddbff0d7",
     "width": 1400
   },
   "aws-sagemaker-mlops": {
     "height": 1074,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/aws-sagemaker-mlops.png",
-    "source_sha256": "70512533080fb08c9d4df51e394d16ecf50f70257e8c327c8ce6b6a1e7c5010c",
+    "source_sha256": "de5167bbfcf92158811ab9d9f2d74cd5e0688121fb6230b4d0fcdfbb539fea9e",
     "width": 1400
   },
   "aws-security-logging": {
     "height": 2567,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/aws-security-logging.png",
-    "source_sha256": "49235a56cbf3dc5bae9f37a7bdf904825129e7102247468c4e5b8650b912d0f2",
+    "source_sha256": "cad320d823bf3146796b37650464b6ef58c62aa3ecaf19c25188d2468cdd0252",
     "width": 1400
   },
   "aws-serverless-event-driven": {
     "height": 1109,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/aws-serverless-event-driven.png",
-    "source_sha256": "8ddc18953f1a36936fbd2bba73b84f44702bc266e896ccda37640f5be3e2f6df",
+    "source_sha256": "666f6a9c07f58b492d113270b89b19c43fd9311c5172d64adbe7d6719bf2628f",
     "width": 1400
   },
   "aws-static-site-cicd": {
     "height": 1564,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/aws-static-site-cicd.png",
-    "source_sha256": "f4357e1df6a2fbda97616e656a19e74f8a39e589fdf22be5a6e92806879abc35",
+    "source_sha256": "681d094f741c4f8c0fa4f0967df0ed8c985a6428bb425a26d4affa054c0e6572",
     "width": 1400
   },
   "aws-streaming-analytics": {
     "height": 1944,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/aws-streaming-analytics.png",
-    "source_sha256": "dc4e0ba4a74e5748aaab4b2cb9b620e769b52198c16e5c1a1577f9fb1d8024dc",
+    "source_sha256": "592c7ab533bc593e56287f64c116d8aec91728cf9c8bdd9723bbfd82d410f9eb",
     "width": 1400
   },
   "aws-vm-lift-and-shift": {
     "height": 2277,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/aws-vm-lift-and-shift.png",
-    "source_sha256": "e48d217aa7b8017e90b838b6eff876fe5884e435a30a6779a71125c3d3c23986",
+    "source_sha256": "c3ed836071ffdf7b31bb41c2fe3208554d221e1656e8c456e28e3fe4fa192f2b",
     "width": 1400
   },
   "azure-aks": {
     "height": 1108,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/azure-aks.png",
-    "source_sha256": "f080068fee3b14d01e268e2917a6e89e5daa129fc3b7da1d42a8fc82a3ac1418",
+    "source_sha256": "b64f34d5b05cc68c4823ee4a0d5b2ac73c7dc25cc96e6f93c6739559e89e9e79",
     "width": 1400
   },
   "azure-batch-hpc": {
-    "height": 1748,
+    "height": 1747,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/azure-batch-hpc.png",
-    "source_sha256": "f4d1e2a96ea7f3f9ba34ab1b4c7ac94aac3f8340b06bc8fa71d3023c78ea5d18",
+    "source_sha256": "c7807e407e80bcf94b52420db12cc352e54c4f029f220da930726f65bc467e34",
     "width": 1400
   },
   "azure-container-apps-microservices": {
     "height": 1963,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/azure-container-apps-microservices.png",
-    "source_sha256": "f985c0d7fa61dfa0f75e17e6f7bae0c73527980b5092ad873fdb5cab880069d8",
+    "source_sha256": "2b9c1adb24cbf96bf924ab10ba4d28d0c8b45e46dcd1dd553759d54bda26cb6c",
     "width": 1400
   },
   "azure-hub-spoke": {
     "height": 1846,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/azure-hub-spoke.png",
-    "source_sha256": "c2effd80677248f697434a57aaa37b38207211b6868cd035be77643008b60ab4",
+    "source_sha256": "555976ff155a7b259eb644cb567798556a45e17b2cba5340a9b540d6df782a62",
     "width": 1400
   },
   "azure-hybrid-expressroute": {
     "height": 3627,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/azure-hybrid-expressroute.png",
-    "source_sha256": "63a9cda780569b11c85e88c56a591a448466132bb4edb9ff5005c0bcad9ff066",
+    "source_sha256": "6feec2b9a19dac20f64f1e8d310c8fd1a553174bae8c0bfd181916e93d2afb47",
     "width": 1400
   },
   "azure-iot-telemetry": {
-    "height": 1264,
+    "height": 1263,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/azure-iot-telemetry.png",
-    "source_sha256": "8efa6cec94fe06a95266bafecd05f419cae63be832303f99deeda62f81d6f00e",
+    "source_sha256": "bac2ebdeb68599615be704aab15612a675ed86ddaa4aef5b11b824976670339a",
     "width": 1400
   },
   "azure-lakehouse": {
-    "height": 2179,
+    "height": 2177,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/azure-lakehouse.png",
-    "source_sha256": "d679223baf7f3f2a6dabef918beea5a0f12f022df66e8c367ef14fc8e6b7efc7",
+    "source_sha256": "a830a5c00135936ab2c8f763f849513e1be1f86867302b26eadc3f41f5f1ca50",
     "width": 1400
   },
   "azure-media-processing": {
     "height": 2775,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/azure-media-processing.png",
-    "source_sha256": "59f583215dc6e4f3b7278b9ea2988a3fc13789e0268f573e55b379f1207bf720",
+    "source_sha256": "1bd35ea37aeb8a4194d3f71af4cf7a6ae492aef0ae305c6a3c0dd9400356e66f",
     "width": 1400
   },
   "azure-ml-mlops": {
     "height": 2394,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/azure-ml-mlops.png",
-    "source_sha256": "7f64f67edf9658c06aa3b6d5b9b3557af4f7b91364835405c6680ab7371cb6a0",
+    "source_sha256": "25039bd644837a8d80ba427a92909cfe9f4af82c5539883ab14bb1cce494320c",
     "width": 1400
   },
   "azure-multi-region-dr": {
     "height": 1535,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/azure-multi-region-dr.png",
-    "source_sha256": "1baedaa63678d1233ca53878cdcfb5b630e78ec0b4314edd0d1577928ad9cb31",
+    "source_sha256": "05cbf4f1bd32c183e4e65dd3363cf19e7a4295dd7000927bd8a7c1250d723f32",
     "width": 1400
   },
   "azure-payments-processing": {
     "height": 1137,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/azure-payments-processing.png",
-    "source_sha256": "7688c5669880b7ff261ced2fcf81ebb78d150fe793443048bc780f1440d78376",
+    "source_sha256": "82213769e31cf5ce8ebabf9f9b75f4d896e0338134b8a87d5eec9a60b0edeff7",
     "width": 1400
   },
   "azure-saas-multi-tenant": {
     "height": 2560,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/azure-saas-multi-tenant.png",
-    "source_sha256": "763f143eab3b29ce02c821158b2e786d6344c394ec96c41e446d8b3707159083",
+    "source_sha256": "bad38028557027aac8bbe182adca374aa1f09244fa277482a0d0bb4da5608e26",
     "width": 1400
   },
   "azure-security-monitoring": {
-    "height": 2308,
+    "height": 2307,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/azure-security-monitoring.png",
-    "source_sha256": "200e66dff5fa529a71422d3e1b2426fa7239031d116886c357f3b0b035746d2e",
+    "source_sha256": "ae96c039d6ddf4ebcf2c7a944e60a2aaae83a5e767253dc04385ef7e035d054a",
     "width": 1400
   },
   "azure-serverless-events": {
     "height": 1194,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/azure-serverless-events.png",
-    "source_sha256": "e86caafdae77b07f41956d1621c6c8d72ac1cb2ea61cf37d01d8912bff5cdfd0",
+    "source_sha256": "a5184b36b9bd3f18d104d0795722d1073a6e936a20d5605efb951f28bb030044",
     "width": 1400
   },
   "azure-static-web-app-cicd": {
     "height": 1836,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/azure-static-web-app-cicd.png",
-    "source_sha256": "bc26d7b68e971374f4905a3b01dc80cf37f5c85b10704eec63c75f7167f1f0d0",
+    "source_sha256": "b8c59d17cb1b2582fc638ca0b75e3ae47fec6249a5194e3580211b3ffa8e8c80",
     "width": 1400
   },
   "azure-streaming-analytics": {
-    "height": 2887,
+    "height": 2834,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/azure-streaming-analytics.png",
-    "source_sha256": "c8f0c31db480dd22732bab3dbd83157c54a6e2699ccf5896079077bdae6ad019",
+    "source_sha256": "63dc94e2b00fa0744f6c646651571404c4ad6ef6f79165954cd1662061baf979",
     "width": 1400
   },
   "azure-three-tier": {
     "height": 2190,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/azure-three-tier.png",
-    "source_sha256": "ae50070d94595dfc4e415004a5e2cffc0c737fe0c5d24de2130eb0dccaa25744",
+    "source_sha256": "baada7d61ca2c40203b8a6d0661820ea73feffa70996e91ad54b7f84eeb23b63",
     "width": 1400
   },
   "azure-vm-scale-set-web": {
-    "height": 1134,
+    "height": 1133,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/azure-vm-scale-set-web.png",
-    "source_sha256": "75988a1ef08d0b5036ff95d148a6e64b9075c2764bbeaa7b27e1595e31c5952f",
+    "source_sha256": "2b34eef32963f52c04f81e89f2197cf843c66e8d4ba3f09a5032325f8cf7141c",
     "width": 1400
   },
   "azure-web-app": {
     "height": 2013,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/azure-web-app.png",
-    "source_sha256": "71bcfe2d1f14750501d8ed7cf10b58a866a5792655bd4adf988be17773b38a94",
+    "source_sha256": "8fe001e4d42b02914fa833c6f3267e69afe4b355e4d7bee70519a53130ab1ee8",
     "width": 1400
   },
   "gcp-batch-hpc": {
     "height": 1274,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/gcp-batch-hpc.png",
-    "source_sha256": "e91c664d11b435dca3524641d7982e1df8766b53a5a94f761667a4d8a4df6054",
+    "source_sha256": "b694fa3d9707f70fdda7ec7d577e979d55021e76db5659724cefeb8ce329aa15",
     "width": 1400
   },
   "gcp-cloud-run-microservices": {
     "height": 1179,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/gcp-cloud-run-microservices.png",
-    "source_sha256": "e47483768c6a92d16bff0aa184d3f515cfed8223a9f170d1a422a7cc65e78ea0",
+    "source_sha256": "b69df6ffc75e5ad0b7ddc2bc675d2d86aa739e058eb876863a1a429a9620a54e",
     "width": 1400
   },
   "gcp-data-pipeline": {
-    "height": 1188,
+    "height": 1173,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/gcp-data-pipeline.png",
-    "source_sha256": "84583306e817ddfee2d51e725af1534c97a33889484db0577667a0bb0bb85b16",
+    "source_sha256": "65e7302d30f679d2300e44d5ff8e23fb25cf1f486bcd08df25409485aa349921",
     "width": 1400
   },
   "gcp-event-driven-functions": {
     "height": 769,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/gcp-event-driven-functions.png",
-    "source_sha256": "f6354113d813d71189373759642caffa112123525fbca0dcd9ee895243fb2f37",
+    "source_sha256": "ad9ce527205fdc1bc162478c7ad1dd57bc3555c452b1c47aecf0d7f47951d7f3",
     "width": 1400
   },
   "gcp-gke": {
-    "height": 2864,
+    "height": 2626,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/gcp-gke.png",
-    "source_sha256": "1217c7c6a83049537616c19317398676879d026add61b2a240bed3fd0fc60bd3",
+    "source_sha256": "9514fd44174aa742582a82edfd47944eebe5eb06dfe7ad98b21936aef987a8ac",
     "width": 1400
   },
   "gcp-hybrid-interconnect": {
-    "height": 1347,
+    "height": 1314,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/gcp-hybrid-interconnect.png",
-    "source_sha256": "5d4e715035603524087a48bb7e6f5b231fd7e799148ba27e565f09bfd8967370",
+    "source_sha256": "d0b688158f2416f0fbb2b35104ce72d41641bf5f540ac75da5faffbe2618a26f",
     "width": 1400
   },
   "gcp-iot-telemetry": {
-    "height": 811,
+    "height": 798,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/gcp-iot-telemetry.png",
-    "source_sha256": "b11c6de44a297f6354d048621bdf4b2f756442f31bc747d25486d40626c51155",
+    "source_sha256": "fd4ec0d1d6fbd6338e2e2475f3ae6d834907b04ed235a73ad635f01d63676a1f",
     "width": 1400
   },
   "gcp-media-processing": {
-    "height": 1599,
+    "height": 1579,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/gcp-media-processing.png",
-    "source_sha256": "4375bafbd36e0bbc359bc0a3891ea396e080feaec76d5d43973640fd51265a74",
+    "source_sha256": "055b091fb15d79ebca782ba0d344f920aa8a3f802f15a7e3052c13d733ae6255",
     "width": 1400
   },
   "gcp-multi-region-dr": {
     "height": 1227,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/gcp-multi-region-dr.png",
-    "source_sha256": "d0931d40f9115b80d2ff672384380be3ab0bb40a02b0965cde5cbc74c8f3d29c",
+    "source_sha256": "edcf5bbcab1f03b812ef77814e369b303936db28d53ecc4a1832dccbcd91f12c",
     "width": 1400
   },
   "gcp-payments-processing": {
-    "height": 2215,
+    "height": 2300,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/gcp-payments-processing.png",
-    "source_sha256": "37904bea03f1eebc0182f2989f65fa50221946771e35645195425a03c775e045",
+    "source_sha256": "4b580e0a09e86be5cd71befd6b5afab5b49ed6296a93adbc22ad956fa57a1b73",
     "width": 1400
   },
   "gcp-saas-multi-tenant": {
     "height": 1063,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/gcp-saas-multi-tenant.png",
-    "source_sha256": "b58e359ea043402c864edfa96967bbd919a5e1ba4801a446ecbdebd4ede77589",
+    "source_sha256": "eca9c8e45c053eb7e7edeb4efe5614a923193debc99b78449fd739dd0a945b03",
     "width": 1400
   },
   "gcp-security-command-center": {
-    "height": 1660,
+    "height": 1622,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/gcp-security-command-center.png",
-    "source_sha256": "f8d35b71988a7d93c15b9c02f8b0b5961d2f8f4bf96b93a52af1f876d55fd0e6",
+    "source_sha256": "d9e2995e28722e7b462fcff7b4fe19ffeed459d1d5ba283696718915c1da7e78",
     "width": 1400
   },
   "gcp-serverless-api": {
-    "height": 1726,
+    "height": 1672,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/gcp-serverless-api.png",
-    "source_sha256": "74baf047786774a4748648676d5a563daacf5d8a7da758550e2d669c0536a134",
+    "source_sha256": "60b4eab745ba2ae2310aa4aa8c07f782038948df8660eba31eba4396e866b464",
     "width": 1400
   },
   "gcp-shared-vpc-landing-zone": {
-    "height": 1186,
+    "height": 1172,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/gcp-shared-vpc-landing-zone.png",
-    "source_sha256": "4dfff417609c9918f606f027f08e4d3598bbd4387b59729fa191372e2d3d207f",
+    "source_sha256": "304a5ce8f1897bc4ab22a20afab3b88b40b0ff0ac72ac5d507ba3cc33344f17e",
     "width": 1400
   },
   "gcp-static-site-cicd": {
-    "height": 1149,
+    "height": 1151,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/gcp-static-site-cicd.png",
-    "source_sha256": "ad19d6c19a9596f7ab2552d06d1785d9e90eff5fc3551bb9046a4602adffb3e2",
+    "source_sha256": "d6dd6db37711a3a85e26010517e65737d91c0993dfe8176204c06d32ad061875",
     "width": 1400
   },
   "gcp-streaming-bigquery": {
     "height": 1376,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/gcp-streaming-bigquery.png",
-    "source_sha256": "02032f63d552267f13f41a6dd353df5de8be7fe81dbbb21923a0733213acf422",
+    "source_sha256": "2a44b93c0f3f32dd8cf83329ac9a4676d63ec63eb57931bb7117fa9e9a1fdefd",
     "width": 1400
   },
   "gcp-three-tier": {
-    "height": 1226,
+    "height": 1237,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/gcp-three-tier.png",
-    "source_sha256": "55cb03b0a7599d386b6d4378adf2712f8268a2a05dd0ee0d8b76c07936fd5de2",
+    "source_sha256": "f059824b8a7dbaf1d45c5da62cddfc3fd3fab001b91d8c2e5041e6069833c6c3",
     "width": 1400
   },
   "gcp-vertex-mlops": {
-    "height": 953,
+    "height": 1029,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/gcp-vertex-mlops.png",
-    "source_sha256": "85283dcb715f6531b3e3cb0dda97def1b1e4fba6ff5cef16f41a537b55f54efc",
+    "source_sha256": "4d2a8c6abbc4ea3e56e39991d2b33179faee534cb5e2037b52936f7d1188c024",
     "width": 1400
   },
   "gcp-vm-three-tier-migrate": {
-    "height": 758,
+    "height": 753,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/gcp-vm-three-tier-migrate.png",
-    "source_sha256": "cd5a6a2ba3ba01a061435e2e15d03edd5e6f303ea2f34af31ff2154eaefc98f9",
+    "source_sha256": "d1a07d71267ed46eeaa563819cf33f70050f256f410eb4145b084211975508fa",
     "width": 1400
   },
   "three-tier-web": {
-    "height": 1595,
+    "height": 1596,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/three-tier-web.png",
-    "source_sha256": "7c6696cc80c63199d75a5b72f23ff5ccfab21e61e9eb1eb9e85437a6f6965404",
+    "source_sha256": "f91bb2ab6c333d6f7ce268ba8da95029170ec9c1fc6757e8433735426f43f30b",
     "width": 1400
   }
 }

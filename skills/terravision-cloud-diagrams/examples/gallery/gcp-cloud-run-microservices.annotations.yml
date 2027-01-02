@@ -60,8 +60,20 @@ connect:
   - google_cloud_run_v2_service.storefront: Serverless NEG
   google_cloud_run_v2_service.storefront:
   - google_cloud_run_v2_service.orders: Internal ingress
+  - google_redis_instance.sessions: Sessions
   google_pubsub_subscription.notifications:
   - google_cloud_run_v2_service.notifications: Push, OIDC
+  tv_gcp_users_icon.shoppers:
+  - google_compute_global_forwarding_rule.https: HTTPS 443
+  google_cloud_run_v2_service.orders:
+  - google_compute_forwarding_rule.psc_cloud_sql: Save order
+  - google_compute_global_forwarding_rule.psc_google_apis: OrderPlaced
+  google_cloud_run_v2_service.payments:
+  - google_compute_router_nat.egress: Outbound only
+  google_cloudbuild_trigger.release:
+  - google_artifact_registry_repository.images: Push image
+  google_clouddeploy_delivery_pipeline.shop:
+  - google_cloud_run_v2_service.storefront: Canary release
 flows:
   Checkout:
     description: A shopper places an order

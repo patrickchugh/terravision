@@ -83,6 +83,17 @@ connect:
   - azurerm_key_vault_managed_hardware_security_module.tokens: Tokenisation keys
   azurerm_private_endpoint.blob:
   - azurerm_storage_container.audit: WORM
+  tv_azurerm_users.merchants:
+  - azurerm_public_ip.ingress: HTTPS 443
+  azurerm_kubernetes_cluster_node_pool.payments~1:
+  - azurerm_private_endpoint.hsm: Tokenise
+  - azurerm_private_endpoint.service_bus: Captured
+  - azurerm_firewall.hub: Authorise
+  azurerm_linux_function_app.settlement:
+  - azurerm_private_endpoint.service_bus: Batch queue
+  - azurerm_private_endpoint.blob: Audit record
+  azurerm_bastion_host.admin:
+  - azurerm_kubernetes_cluster.payments: Admin access
 flows:
   Authorise:
     description: A card payment is authorised

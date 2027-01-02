@@ -57,6 +57,19 @@ connect:
   - google_cloud_run_v2_service.web_us_west1: Serverless NEG us-west1
   google_sql_database_instance.primary:
   - google_sql_database_instance.replica: Cross-region replication
+  tv_gcp_users_icon.customers:
+  - google_compute_global_forwarding_rule.https: HTTPS 443
+  google_cloud_run_v2_service.web_us_east1:
+  - google_sql_database_instance.primary: Write orders
+  - google_firestore_database.sessions: Sessions
+  google_cloud_run_v2_service.worker_us_east1:
+  - google_storage_bucket.invoices: Invoices
+  google_monitoring_uptime_check_config.shop:
+  - google_monitoring_alert_policy.region_down: Checks fail
+  google_monitoring_alert_policy.region_down:
+  - google_workflows_workflow.failover: Start failover
+  google_workflows_workflow.failover:
+  - google_sql_database_instance.replica: Promote
 flows:
   Normal operation:
     description: Both regions serve, one database writes

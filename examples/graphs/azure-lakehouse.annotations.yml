@@ -56,6 +56,19 @@ update:
 connect:
   azurerm_local_network_gateway.datacenter:
   - azurerm_virtual_network_gateway.vpn: Site-to-site VPN
+  tv_azurerm_database.erp:
+  - azurerm_local_network_gateway.datacenter: ERP tables
+  tv_azurerm_database.crm:
+  - azurerm_local_network_gateway.datacenter: CRM tables
+  azurerm_windows_virtual_machine.integration_runtime:
+  - azurerm_private_endpoint.dfs: Parquet
+  azurerm_data_factory_pipeline.nightly:
+  - azurerm_private_endpoint.databricks: Start job
+  azurerm_databricks_workspace.lakehouse:
+  - azurerm_private_endpoint.dfs: Delta tables
+  - azurerm_nat_gateway.egress: Outbound only
+  azurerm_powerbi_embedded.reports:
+  - azurerm_private_endpoint.databricks: SQL queries
 flows:
   Ingest:
     description: Nightly copy from the data centre

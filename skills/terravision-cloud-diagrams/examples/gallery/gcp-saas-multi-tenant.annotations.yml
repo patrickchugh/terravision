@@ -67,6 +67,17 @@ connect:
   - google_compute_backend_service.pooled: Host *.app.example.com
   google_cloud_run_v2_service.onboarding:
   - google_cloudbuild_trigger.provision_silo: Premium tier
+  tv_gcp_users_icon.tenant_users:
+  - google_compute_global_forwarding_rule.https: HTTPS 443
+  - google_identity_platform_tenant.pooled: Sign in
+  google_cloud_run_v2_service.pooled_app:
+  - google_alloydb_cluster.pooled: Row security
+  - google_pubsub_topic.tenant_signups: New tenant
+  - google_firestore_database.tenant_registry: Tenant tier
+  google_cloud_run_v2_service.acme_app:
+  - google_compute_forwarding_rule.psc_acme_sql: Own database
+  google_pubsub_subscription.usage_to_bigquery:
+  - google_bigquery_dataset.metering: Usage events
 flows:
   Tenant request:
     description: Users of a pooled and a silo tenant

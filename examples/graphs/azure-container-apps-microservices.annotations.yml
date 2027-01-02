@@ -57,6 +57,17 @@ connect:
   - azurerm_managed_redis.carts: Redis TLS 10000
   azurerm_public_ip.egress:
   - tv_azurerm_internet.payment_provider: HTTPS 443
+  tv_azurerm_users.customers:
+  - azurerm_dns_zone.shop: DNS
+  azurerm_dns_zone.shop:
+  - azurerm_cdn_frontdoor_profile.edge: HTTPS 443
+  azurerm_container_app.storefront:
+  - azurerm_container_app.orders: Place order
+  - azurerm_container_app.payments: Pay
+  azurerm_container_app.orders:
+  - azurerm_private_endpoint.service_bus: Send message
+  azurerm_container_app.fulfilment:
+  - azurerm_private_endpoint.service_bus: KEDA scaling
 flows:
   Checkout:
     description: A customer pays for the basket

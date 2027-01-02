@@ -56,10 +56,20 @@ update:
 connect:
   tv_azurerm_users.creators:
   - azurerm_storage_container.uploads: SAS upload
+  - azurerm_linux_web_app.studio: HTTPS 443
   azurerm_eventgrid_system_topic.uploads:
   - azurerm_servicebus_queue.transcode: BlobCreated
   azurerm_cdn_frontdoor_profile.streaming:
   - azurerm_storage_container.renditions: Private Link origin
+  - azurerm_linux_web_app.studio: Catalogue
+  tv_azurerm_users.viewers:
+  - azurerm_dns_zone.video: DNS
+  azurerm_container_app_job.transcode:
+  - azurerm_private_endpoint.service_bus: KEDA scaling
+  - azurerm_private_endpoint.cosmos: Mark ready
+  - azurerm_private_endpoint.blob: HLS segments
+  azurerm_public_ip.egress:
+  - azurerm_video_indexer_account.insights: Captions
 flows:
   Ingest:
     description: A creator's upload becomes a stream

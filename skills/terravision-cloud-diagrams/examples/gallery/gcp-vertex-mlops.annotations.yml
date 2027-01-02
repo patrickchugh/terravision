@@ -9,7 +9,6 @@ update:
     ip_cidr_range: 10.60.16.0/20
   google_compute_subnetwork.serving:
     ip_cidr_range: 10.60.32.0/24
-  google_vertex_ai_metadata_store.pipelines:
     label: Vertex AI Pipelines
   tv_gcp_external_saas.github:
     label: GitHub
@@ -54,6 +53,16 @@ connect:
   - google_workbench_instance.notebooks: IAP
   google_vertex_ai_endpoint.fraud:
   - google_bigquery_dataset.prediction_logs: Request-response logging
+  - google_vertex_ai_feature_online_store.features: Look up
+  tv_gcp_server.github:
+  - google_cloudbuildv2_repository.models: Webhook
+  google_cloudbuild_trigger.train:
+  - google_artifact_registry_repository.training_images: Push image
+  - google_vertex_ai_metadata_store.pipelines: Start pipeline
+  google_vertex_ai_model.fraud:
+  - google_vertex_ai_endpoint.fraud: Deploy
+  google_cloud_run_v2_service.claims:
+  - google_compute_forwarding_rule.psc_vertex_ai: Predict
 flows:
   Train:
     description: A merged change retrains the model

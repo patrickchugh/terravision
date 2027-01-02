@@ -46,6 +46,20 @@ connect:
   - google_compute_interconnect_attachment.zone1: Dedicated Interconnect 10G
   - google_compute_interconnect_attachment.zone2: Dedicated Interconnect 10G
   - google_compute_ha_vpn_gateway.backup: HA VPN backup
+  tv_gcp_server.dns:
+  - google_compute_external_vpn_gateway.edge_routers: DNS forwarding
+  tv_gcp_server.backup_servers:
+  - google_compute_external_vpn_gateway.edge_routers: Nightly backup
+  google_compute_interconnect_attachment.zone1:
+  - google_compute_router.interconnect: BGP
+  google_compute_ha_vpn_gateway.backup:
+  - google_compute_router.vpn: BGP
+  google_compute_router.interconnect:
+  - google_dns_policy.inbound: DNS 53
+  google_compute_instance.erp~1:
+  - google_sql_database_instance.erp: SQL
+  google_compute_global_forwarding_rule.psc_google_apis:
+  - google_storage_bucket.backups: Backups
 flows:
   Office user:
     description: A user in the data centre opens the ERP
