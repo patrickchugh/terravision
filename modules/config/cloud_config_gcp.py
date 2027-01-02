@@ -316,6 +316,35 @@ GCP_FORCED_DEST = [
 # Force certain resources to be a origin connection only - original TF node relationships only
 GCP_FORCED_ORIGIN = ["google_dns_managed_zone", "google_compute_global_forwarding_rule"]
 
+# Workloads that reach the internet through Cloud NAT when their subnet has
+# it: the attribute that names the subnet, and what their plan must say
+# (only_if: one of these values; unless_set: not there at all). A VM with an
+# external address goes out on its own, and Cloud Run sends only private
+# traffic through the network unless told otherwise.
+GCP_NAT_LABEL = "Outbound only"
+GCP_NAT_WORKLOADS = {
+    "google_compute_instance.": {
+        "network": "network_interface",
+        "unless_set": "network_interface.access_config",
+    },
+    "google_compute_instance_group_manager.": {
+        "network": "network_interface",
+        "unless_set": "network_interface.access_config",
+    },
+    "google_compute_region_instance_group_manager.": {
+        "network": "network_interface",
+        "unless_set": "network_interface.access_config",
+    },
+    "google_cloud_run_v2_service.": {
+        "network": "template",
+        "only_if": {"template.vpc_access.egress": ["ALL_TRAFFIC"]},
+    },
+    "google_cloud_run_v2_job.": {
+        "network": "template",
+        "only_if": {"template.template.vpc_access.egress": ["ALL_TRAFFIC"]},
+    },
+}
+
 GCP_IMPLIED_CONNECTIONS = {
     "kms_key_name": "google_kms_crypto_key",
     "service_account": "google_service_account",
@@ -388,6 +417,24 @@ GCP_ACRONYMS_LIST = [
     "http",
     "ai",
     "cx",
+    "https",
+    "nat",
+    "ha",
+    "ca",
+    "cdn",
+    "crm",
+    "dlp",
+    "dms",
+    "dns",
+    "erp",
+    "iap",
+    "ml",
+    "mqtt",
+    "psc",
+    "scc",
+    "cdc",
+    "cmek",
+    "ngfw",
 ]
 
 # Drawn as nothing: plumbing with no architectural meaning. Like the AWS list,
@@ -426,7 +473,69 @@ GCP_NAME_REPLACEMENTS = {
     "service_account": "Service Account",
     "compute_instance_group_manager": "Instance Group Manager",
     "compute": "",
+    # Names as Google Cloud writes them, short enough to leave room for the resource's own
+    "app_engine_application": "App Engine",
+    "app_engine_flexible_app_version": "App Engine",
+    "app_engine_standard_app_version": "App Engine",
+    "artifact_registry_repository": "Artifact Registry",
+    "cloud_run_v2_job": "Cloud Run Job",
+    "cloud_run_v2_service": "Cloud Run",
+    "cloud_run_v2_worker_pool": "Cloud Run Worker Pool",
+    "clouddeploy_delivery_pipeline": "Cloud Deploy",
+    "cloudfunctions2_function": "Cloud Function",
+    "composer_environment": "Cloud Composer",
+    "compute_interconnect_attachment": "VLAN Attachment",
+    "compute_router": "Cloud Router",
+    "compute_router_nat": "Cloud NAT",
+    "container_node_pool": "GKE Node Pool",
+    "memorystore_instance": "Memorystore",
+    "pubsub_subscription": "Subscription",
+    "vertex_ai_featurestore": "Feature Store",
+    "vpc_access_connector": "VPC Connector",
     "this": "",
+    "access_context_manager_service_perimeter": "Service Perimeter",
+    "apigee_instance": "Apigee",
+    "bigtable_instance": "Bigtable",
+    "cloud_asset_folder_feed": "Asset Feed",
+    "cloud_scheduler_job": "Cloud Scheduler",
+    "cloudbuild_trigger": "Cloud Build",
+    "compute_ha_vpn_gateway": "HA VPN",
+    "compute_security_policy": "Cloud Armor",
+    "compute_target_http_proxy": "HTTP Proxy",
+    "compute_target_https_proxy": "HTTPS Proxy",
+    "dataflow_flex_template_job": "Dataflow",
+    "dataflow_job": "Dataflow",
+    "dns_managed_zone": "Cloud DNS",
+    "document_ai_processor": "Document AI",
+    "eventarc_trigger": "Eventarc",
+    "filestore_instance": "Filestore",
+    "firestore_database": "Firestore",
+    "iap_client": "IAP",
+    "identity_platform_config": "Identity Platform",
+    "identity_platform_tenant": "Identity Platform",
+    "kms_crypto_key": "KMS Key",
+    "logging_metric": "Log Metric",
+    "logging_organization_sink": "Org Log Sink",
+    "logging_project_bucket_config": "Log Bucket",
+    "logging_project_sink": "Log Sink",
+    "looker_instance": "Looker",
+    "lustre_instance": "Managed Lustre",
+    "monitoring_alert_policy": "Alert Policy",
+    "monitoring_dashboard": "Dashboard",
+    "monitoring_notification_channel": "Notification Channel",
+    "monitoring_uptime_check_config": "Uptime Check",
+    "network_security_firewall_endpoint": "Cloud NGFW",
+    "privateca_certificate_authority": "CA Service",
+    "redis_instance": "Memorystore",
+    "scc_notification_config": "SCC Notification",
+    "spanner_instance": "Spanner",
+    "transcoder_job": "Transcoder",
+    "vertex_ai_feature_online_store": "Feature Store",
+    "video_transcoder_job_template": "Transcoder Template",
+    "workbench_instance": "Workbench",
+    "workflows_workflow": "Workflows",
+    "workstations_workstation_cluster": "Workstations",
+    "cloudbuildv2": "Cloud Build",
 }
 
 # Configuration patterns for multi-instance resource detection

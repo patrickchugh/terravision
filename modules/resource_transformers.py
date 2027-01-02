@@ -1517,10 +1517,28 @@ def _between(tfdata: Dict[str, Any], node: str) -> List[str]:
     return [n for n in others if n in graph and n != node and not helpers.is_group(n)]
 
 
+def _users_by_node(tfdata: Dict[str, Any]) -> Dict[str, Set[str]]:
+    """What refers to each node in the Terraform code, by the names drawn.
+
+    Several resources can be drawn as one: a log group and the subscription
+    filter that sends its logs on are both the CloudWatch icon.
+    """
+
+    def drawn(name: str) -> str:
+        merged = helpers.consolidated_node_check(name, tfdata)
+        return merged if merged and name not in tfdata["graphdict"] else name
+
+    users: Dict[str, Set[str]] = {}
+    for node, referring in tfdata.get("original_graphdict", {}).items():
+        users.setdefault(drawn(node), set()).update(drawn(n) for n in referring)
+    return users
+
+
 def point_along_references(
     tfdata: Dict[str, Any],
     resource_patterns: List[str],
     parent_attributes: Optional[List[str]] = None,
+    only_with: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """Point arrows from a resource to what it uses, and only that way.
 
@@ -1535,12 +1553,15 @@ def point_along_references(
         parent_attributes: Attributes that name what a resource is part of,
             as a model deployment is of its account: there the arrow points
             from the whole to the part
+        only_with: What the types at the other end start with, when arrows
+            to the rest are right as they are: a Firehose stream refers to
+            its role and its source too, which point at it
 
     Returns:
         Updated tfdata with one arrow between each pair
     """
     graph = tfdata["graphdict"]
-    users = tfdata.get("original_graphdict", {})
+    users = _users_by_node(tfdata)
 
     def is_part(part: str, whole: str) -> bool:
         return any(
@@ -1553,11 +1574,12 @@ def point_along_references(
         if target not in graph[origin]:
             graph[origin].append(target)
 
-    patterns = tuple(resource_patterns)
-    for node in graph:
-        if not helpers.get_no_module_name(node).startswith(patterns):
-            continue
-        for other in _between(tfdata, node):
+    def of_type(nodes: Iterable[str], patterns: List[str]) -> List[str]:
+        starts = tuple(patterns)
+        return [n for n in nodes if helpers.get_no_module_name(n).startswith(starts)]
+
+    for node in of_type(graph, resource_patterns):
+        for other in of_type(_between(tfdata, node), only_with or [""]):
             uses_it = node in users.get(other, [])
             if is_part(other, node) or (uses_it and not is_part(node, other)):
                 settle(node, other)

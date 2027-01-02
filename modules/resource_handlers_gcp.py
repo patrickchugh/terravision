@@ -7,6 +7,7 @@ firewall rules, load balancers, and other GCP-specific relationships.
 from typing import Dict, List, Any
 import modules.config.cloud_config_gcp as cloud_config
 import modules.helpers as helpers
+import modules.resource_transformers as transformers
 from ast import literal_eval
 import re
 import copy
@@ -246,4 +247,148 @@ def gcp_link_igms_to_subnet_zones(tfdata: Dict[str, Any]) -> Dict[str, Any]:
         _add_group_instances(tfdata, igm, zone_box, template)
 
     _delete_zones_outside_subnets(tfdata)
+    return tfdata
+
+
+def _plan_of(node: str, tfdata: Dict[str, Any]) -> Dict[str, Any]:
+    """The values the plan holds for a node."""
+    return (tfdata.get("original_metadata") or {}).get(node) or {}
+
+
+def _template_or_self(workload: str, tfdata: Dict[str, Any]) -> str:
+    """What says how a workload is networked: its instance template, if any."""
+    meta = tfdata["meta_data"].get(workload) or {}
+    if meta.get("instance_template"):
+        return meta["instance_template"]
+    named = transformers._referenced_nodes(workload, "version", tfdata)
+    return next(
+        (n for n in named if _has_type(n, "google_compute_instance_template")), workload
+    )
+
+
+def _goes_out_by_nat(workload: str, tfdata: Dict[str, Any]) -> bool:
+    """Whether a workload has no other way to the internet than a NAT."""
+    rule = _nat_rule(workload)
+    plan = _plan_of(_template_or_self(workload, tfdata), tfdata)
+    if not plan or any(
+        # A manager that draws its instances leaves the arrows to them
+        _has_type(n, "google_compute_instance.")
+        for n in tfdata["graphdict"][workload]
+    ):
+        return False
+    return not helpers.attribute_at(plan, rule.get("unless_set", "-")) and all(
+        helpers.attribute_at(plan, path) in values
+        for path, values in rule.get("only_if", {}).items()
+    )
+
+
+def _nat_rule(workload: str) -> Dict[str, Any]:
+    """How a type of workload uses Cloud NAT, or nothing when it does not."""
+    return next(
+        (
+            rule
+            for prefix, rule in cloud_config.GCP_NAT_WORKLOADS.items()
+            if _has_type(workload, prefix)
+        ),
+        {},
+    )
+
+
+def _boxes_around(graph: Dict[str, List[str]], node: str) -> List[str]:
+    """Every box a node is in, from the inside out."""
+    found: List[str] = []
+    queue = [node]
+    while queue:
+        outer = [b for b in helpers.containers_of(graph, queue.pop()) if b not in found]
+        found += outer
+        queue += outer
+    return found
+
+
+def _subnets_of(workload: str, tfdata: Dict[str, Any]) -> List[str]:
+    """The subnets a workload is in: those drawn around it, or it names."""
+    attribute = _nat_rule(workload)["network"]
+    source = _template_or_self(workload, tfdata)
+    nodes = [
+        *_boxes_around(tfdata["graphdict"], workload),
+        *transformers._referenced_nodes(source, attribute, tfdata),
+    ]
+    return [n for n in nodes if _has_type(n, "google_compute_subnetwork")]
+
+
+def _region_of(node: str, tfdata: Dict[str, Any]) -> str:
+    """A node's region; a NAT without one is in its router's."""
+    region = transformers.attribute_value(node, "region", tfdata)
+    if region or not _has_type(node, "google_compute_router_nat"):
+        return region
+    routers = transformers._referenced_nodes(node, "router", tfdata)
+    return next((r for r in (_region_of(n, tfdata) for n in routers) if r), "")
+
+
+def _nat_serves(nat: str, subnet: str, tfdata: Dict[str, Any]) -> bool:
+    """Whether a NAT takes the outbound traffic of a subnet.
+
+    It does when both are in the same network and region, and, for a NAT
+    with a list of subnets, when the subnet is on it. A region that is not
+    known until apply is no match: a missing arrow misleads less than a
+    wrong one.
+    """
+    graph = tfdata["graphdict"]
+    networks = [
+        {
+            n
+            for n in _boxes_around(graph, node)
+            if _has_type(n, "google_compute_network")
+        }
+        for node in (nat, subnet)
+    ]
+    region = _region_of(nat, tfdata)
+    if networks[0] != networks[1] or not region or region != _region_of(subnet, tfdata):
+        return False
+    plan = _plan_of(nat, tfdata)
+    if plan.get("source_subnetwork_ip_ranges_to_nat") != "LIST_OF_SUBNETWORKS":
+        return True
+    listed = [
+        str(block.get("name", "")).split("/")[-1]
+        for block in plan.get("subnetwork") or []
+        if isinstance(block, dict)
+    ]
+    return (
+        subnet in transformers._referenced_nodes(nat, "subnetwork", tfdata)
+        or transformers.attribute_value(subnet, "name", tfdata) in listed
+    )
+
+
+def gcp_link_workloads_to_nat(tfdata: Dict[str, Any]) -> Dict[str, Any]:
+    """Point each private workload at the Cloud NAT its traffic leaves through.
+
+    Terraform links a NAT to its router only, so the VMs it is there for
+    stood beside it with nothing to say why it exists (issue #391). Which
+    workloads count is in GCP_NAT_WORKLOADS.
+
+    Why not config-driven: AUTO_ANNOTATIONS links a type to every NAT, which
+    is wrong with one per region, and the linking transformers follow a
+    shared child or one reference. Here nothing refers to the other: a NAT
+    serves a workload when the subnet it is in, itself or by its instance
+    template, has the NAT's network and region and is on the NAT's list.
+    """
+    graph = tfdata["graphdict"]
+    nats = [n for n in graph if _has_type(n, "google_compute_router_nat.")]
+    workloads = [n for n in graph if _nat_rule(n) and _goes_out_by_nat(n, tfdata)]
+    for workload in workloads:
+        subnets = _subnets_of(workload, tfdata)
+        for nat in nats:
+            if not any(_nat_serves(nat, subnet, tfdata) for subnet in subnets):
+                continue
+            if nat not in graph[workload]:
+                graph[workload].append(nat)
+            meta = tfdata["meta_data"].setdefault(workload, {})
+            meta["edge_labels"] = [
+                *(meta.get("edge_labels") or []),
+                {nat: cloud_config.GCP_NAT_LABEL},
+            ]
+            # GCP_FORCED_DEST would turn a VM's arrow round
+            meta.setdefault("settled_arrows", []).append(
+                helpers.remove_numbered_suffix(nat)
+            )
     return tfdata

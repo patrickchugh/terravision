@@ -371,17 +371,6 @@ def _matching_rules(
     ]
 
 
-def _attribute(metadata: Any, path: str) -> Any:
-    """An attribute by its dotted path; a nested block is read at its first."""
-    for name in path.split("."):
-        if isinstance(metadata, list):
-            metadata = metadata[0] if metadata else None
-        if not isinstance(metadata, dict):
-            return None
-        metadata = metadata.get(name)
-    return metadata
-
-
 def _attributes_allow(tfdata: Dict[str, Any], node: str, rule: Dict[str, Any]) -> bool:
     """Whether the plan's values for a node pass a rule's conditions."""
     if not (rule.get("only_if") or rule.get("unless")):
@@ -389,10 +378,10 @@ def _attributes_allow(tfdata: Dict[str, Any], node: str, rule: Dict[str, Any]) -
     plan = tfdata.get("original_metadata") or {}
     metadata = plan.get(node) or plan.get(helpers.remove_numbered_suffix(node)) or {}
     return all(
-        _attribute(metadata, path) in values
+        helpers.attribute_at(metadata, path) in values
         for path, values in rule.get("only_if", {}).items()
     ) and not any(
-        _attribute(metadata, path) in values
+        helpers.attribute_at(metadata, path) in values
         for path, values in rule.get("unless", {}).items()
     )
 

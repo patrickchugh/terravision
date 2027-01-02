@@ -1,0 +1,25 @@
+{
+  "aws_cloudwatch_log_group.cloudwatch": [
+    "aws_kinesis_firehose_delivery_stream.shipper"
+  ],
+  "aws_iam_role.r": [
+    "aws_cloudwatch_log_group.cloudwatch",
+    "aws_kinesis_firehose_delivery_stream.clicks",
+    "aws_kinesis_firehose_delivery_stream.shipper"
+  ],
+  "aws_kinesis_firehose_delivery_stream.clicks": [
+    "aws_cloudwatch_log_group.cloudwatch",
+    "aws_s3_bucket.lake"
+  ],
+  "aws_kinesis_firehose_delivery_stream.shipper": [
+    "aws_s3_bucket.lake"
+  ],
+  "aws_kinesis_stream.clicks": [
+    "aws_kinesis_firehose_delivery_stream.clicks"
+  ],
+  "aws_s3_bucket.lake": [],
+  "tv_aws_group.shared_services": [
+    "aws_cloudwatch_log_group.cloudwatch",
+    "aws_iam_group.of_services"
+  ]
+}

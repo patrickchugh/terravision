@@ -209,6 +209,21 @@ RESOURCE_HANDLER_CONFIGS = {
             },
         ],
     },
+    "google_compute_router_nat": {
+        "description": "Hybrid: Draw Cloud NAT in its router's network, with an arrow from each workload that reaches the internet through it",
+        "transformations": [
+            {
+                "operation": "place_by_reference",
+                "params": {
+                    "child_patterns": ["google_compute_router_nat."],
+                    "attribute": "router",
+                    "parent_type": "google_compute_network",
+                    "beside_type": "google_compute_router",
+                },
+            },
+        ],
+        "additional_handler_function": "gcp_link_workloads_to_nat",
+    },
     # Runs last: sweeps up services that belong to no network boundary so they
     # stop floating loose around the diagram, as on AWS and Azure
     "google_": {

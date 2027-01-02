@@ -403,7 +403,7 @@ All transformers are defined in `modules/resource_transformers.py`. These 19 can
 | `link_peers_via_intermediary` | middle → a and middle → b becomes a → b | `intermediary_pattern`, `source_pattern`, `target_pattern`, `remove_intermediary` |
 | `create_transitive_links` | a → b → c becomes a → c | `source_pattern`, `intermediate_pattern`, `target_pattern`, `remove_intermediate` |
 | `link_by_metadata_pattern` | A link when an attribute contains some text | `source_pattern`, `target_resource`, `metadata_key`, `metadata_value_pattern` |
-| `point_along_references` | One arrow, from a resource to what it uses, or from a whole to its parts | `resource_patterns`, `parent_attributes` |
+| `point_along_references` | One arrow, from a resource to what it uses, or from a whole to its parts | `resource_patterns`, `parent_attributes`, `only_with` |
 | `draw_grants` | A grant (role assignment, IAM member) becomes a dashed, labelled arrow from the identity to what it may use | `grants` |
 | `bidirectional_link` | A link in both directions | `source_pattern`, `target_pattern`, `cleanup_reverse` |
 | `redirect_to_security_group` | Links to the network become links to the resource's security group | `resource_pattern`, `network_pattern`, `firewall_pattern` |

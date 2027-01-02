@@ -136,7 +136,7 @@ Rules that matter most:
 - **External actors**: `tv_aws_users.<name>`, `tv_aws_internet.<name>`, `tv_aws_mobile_client.<name>`, `tv_aws_onprem.<name>`, `tv_azurerm_users.<name>`, `tv_azurerm_internet.<name>`, `tv_gcp_users_icon.<name>` (plain `tv_gcp_users` draws a group box, not an icon). For systems outside AWS: `tv_aws_server.<name>`, `tv_aws_client.<name>` (a workstation) and `tv_aws_database.<name>`.
 - **Hybrid networks** (AWS): draw the data centre as a `tv_aws_onprem` box, outside the AWS Cloud, holding its servers, workstations and databases and its router as `aws_customer_gateway`. Direct Connect runs `aws_customer_gateway` → `aws_dx_connection` → `aws_dx_gateway` → `aws_ec2_transit_gateway` (or a virtual private gateway); a site-to-site VPN runs `aws_customer_gateway` → `aws_vpn_connection` → the Transit Gateway. `examples/aws-multi-account-network.tvg.json` shows both, with central inspection and egress.
 - **Numbered copies**: `aws_subnet.private~1`, `aws_subnet.private~2`. Always point at the copies, never the unnumbered name, or an extra node can appear.
-- **Names** become labels: use lowercase snake_case (`orders_table`, not `Orders-Table`).
+- **Names** become labels: use lowercase snake_case (`orders_table`, not `Orders-Table`). A `label` of your own replaces the whole text, so keep the kind of resource in it ("Orders API Function", not "Orders API"): many readers do not know every icon.
 - **Leaf nodes** may be omitted as keys.
 
 ### Drawn as written

@@ -475,6 +475,26 @@ RESOURCE_HANDLER_CONFIGS = {
             },
         ],
     },
+    "aws_kinesis_firehose_delivery_stream": {
+        "description": "Pure Config-Driven: Point a Firehose stream at where it delivers, the function that transforms its records and its error log; a subscription filter's log group points at the stream",
+        "transformations": [
+            {
+                "operation": "point_along_references",
+                "params": {
+                    "resource_patterns": ["aws_kinesis_firehose_delivery_stream."],
+                    # Not its role or the stream it reads, which point at it
+                    "only_with": [
+                        "aws_s3_bucket.",
+                        "aws_lambda_function.",
+                        "aws_cloudwatch_log_group.",
+                        "aws_opensearch",
+                        "aws_elasticsearch_domain",
+                        "aws_redshift",
+                    ],
+                },
+            },
+        ],
+    },
     "aws_lambda_event_source_mapping": {
         "description": "Pure Config-Driven: Draw each event source (SQS, Kinesis, DynamoDB Streams) straight to the Lambda function it triggers, without the mapping node",
         "transformations": [

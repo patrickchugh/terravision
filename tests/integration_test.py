@@ -177,6 +177,14 @@ def test_help() -> None:
             "firehose-lambda-tfdata.json",
             "expected-firehose-lambda.json",
         ),
+        (
+            "firehose-sources-tfdata.json",
+            "expected-firehose-sources.json",
+        ),
+        (
+            "gcp-cloud-nat-tfdata.json",
+            "expected-gcp-cloud-nat.json",
+        ),
         # Azure patterns
         (
             "azure-vm-vmss-tfdata.json",

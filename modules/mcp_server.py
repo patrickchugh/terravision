@@ -162,7 +162,9 @@ _ATTRIBUTES_DOC = (
     "and aws_subnet, address_space for azurerm_virtual_network, "
     "address_prefixes for azurerm_subnet (lists allowed) and ip_cidr_range for "
     "google_compute_subnetwork. A label attribute replaces a node's label or "
-    'a box\'s caption: {"aws_vpc.main": {"label": "Core Network"}}. Name '
+    'a box\'s caption: {"aws_vpc.main": {"label": "Core Network"}}. Keep '
+    "the kind of resource in a node's label (Orders API Function, not Orders "
+    "API): many readers do not know every icon. Name "
     "numbered copies (aws_subnet.public~1); an attribute never adds a node."
 )
 

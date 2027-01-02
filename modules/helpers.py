@@ -623,6 +623,17 @@ def connections_of(graph: Dict[str, List[str]], node: str) -> List[str]:
     return [target for target in graph.get(node, []) if not is_group(target)]
 
 
+def attribute_at(metadata: Any, path: str) -> Any:
+    """An attribute by its dotted path; a nested block is read at its first."""
+    for name in path.split("."):
+        if isinstance(metadata, list):
+            metadata = metadata[0] if metadata else None
+        if not isinstance(metadata, dict):
+            return None
+        metadata = metadata.get(name)
+    return metadata
+
+
 def nodes_named_by(nodes: List[str], references: List[Any]) -> List[str]:
     """Those of ``nodes`` whose resource address appears in the references.
 
@@ -1309,6 +1320,24 @@ _BRAND_CASING = {
         "DocumentDB",
         "MemoryDB",
         "AgentCore",
+        "CodeArtifact",
+        "CodeCommit",
+        "CodeConnections",
+        "ExpressRoute",
+        "HDInsight",
+        "IoT",
+        "OpenShift",
+        "AlloyDB",
+        "DDoS",
+        "GitHub",
+        "NetApp",
+        "OAuth",
+        "SaaS",
+        "SageMaker",
+        "CodeBuild",
+        "CodeDeploy",
+        "CodePipeline",
+        "GuardDuty",
     )
 }
 

@@ -525,6 +525,16 @@ def _annotated_forward(
     )
 
 
+def _unsettled(tfdata: Dict[str, Any], node: str, targets: List[str]) -> List[str]:
+    """The targets whose arrow no handler has already pointed the right way.
+
+    FORCED_DEST and FORCED_ORIGIN are for the links Terraform makes.
+    """
+    meta = tfdata.get("meta_data", {}).get(node) or {}
+    settled = meta.get("settled_arrows") or []
+    return [t for t in targets if helpers.remove_numbered_suffix(t) not in settled]
+
+
 def _starts_at_target(
     node: str, target: str, forced_origin: List[str], auto_annotated: str
 ) -> bool:
@@ -583,7 +593,7 @@ def reverse_relations(tfdata: Dict[str, Any]) -> Dict[str, Any]:
             continue
         reverse_dest = _first_prefix(node, FORCED_DEST) is not None
 
-        for c in list(connections):
+        for c in _unsettled(tfdata, n, connections):
             if reverse_dest and not _annotated_forward(
                 node, c, constants["AUTO_ANNOTATIONS"]
             ):
