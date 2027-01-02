@@ -1243,7 +1243,7 @@
         }
 
         function showFindings(list) {
-            document.querySelector('.panel-tabs').style.display = '';
+            document.querySelector('.panel-tab[data-tab="processed"]').textContent = 'Attributes';
             var tab = document.getElementById('tab-findings');
             var section = document.getElementById('section-findings');
             tab.style.display = list ? '' : 'none';
@@ -1519,7 +1519,7 @@
         }
 
         // Show a list in the side panel. Each address in it opens its resource
-        function openList(title, subtitle, kind, html) {
+        function openList(title, subtitle, heading, kind, html) {
             panelTitle.textContent = title;
             panelSubtitle.textContent = subtitle;
             panelInstanceBadge.style.display = 'none';
@@ -1528,7 +1528,7 @@
                 '<button data-format="md">Save as Markdown</button>' +
                 '<button data-format="csv">Save as CSV</button></div>' : '') + html + '</div>';
             showFindings(null);
-            document.querySelector('.panel-tabs').style.display = 'none';
+            document.querySelector('.panel-tab[data-tab="processed"]').textContent = heading;
             document.querySelectorAll('.panel-tab').forEach(function(t) { t.classList.remove('active'); });
             document.querySelectorAll('.panel-section').forEach(function(sec) { sec.classList.remove('active'); });
             document.querySelector('.panel-tab[data-tab="processed"]').classList.add('active');
@@ -1626,7 +1626,7 @@
                     return ((order[x[0].severity] !== undefined ? order[x[0].severity] : 4) -
                             (order[y[0].severity] !== undefined ? order[y[0].severity] : 4));
                 });
-                openList('Security findings', total + ' from ' + (SECURITY.scanner || 'scanner'), 'security',
+                openList('Security findings', total + ' from ' + (SECURITY.scanner || 'scanner'), 'Full List of Findings', 'security',
                     rows.map(function(r) { return findingHtml(r[0], r[1]); }).join(''));
             });
         })();
@@ -1691,7 +1691,8 @@
                 html += '<div class="list-note">The state is as of its last apply or refresh: run ' +
                     '<code>terraform apply -refresh-only</code> before saving it to include changes made by hand. ' +
                     'Resources created outside Terraform are not in any state, so they cannot be listed here.</div>';
-                openList('Differences', 'between the code and what is deployed', 'differences', html);
+                openList('Differences', 'between the code and what is deployed',
+                    'Full List of Differences', 'differences', html);
             });
         })();
 

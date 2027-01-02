@@ -147,6 +147,7 @@ def test_visualise_writes_what_it_found_beside_the_page(scanner, tmp_path, monke
     assert SECRET not in page.read_text() + path.read_text()
     assert set(data["exports"]) == {"security", "differences"}
     assert data["export_name"] == "wp-aws"
+    assert "'Full List of Findings'" in page.read_text()
 
 
 def test_a_plain_page_has_no_findings_file(tmp_path, monkeypatch):
