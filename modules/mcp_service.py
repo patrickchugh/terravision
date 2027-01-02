@@ -1024,11 +1024,14 @@ def run_interactive_html(
     resource metadata and its own JavaScript, so it opens offline.
 
     Returns:
-        ``{"path", "provider"}``.
+        ``{"path", "provider"}``, and with ``security`` or ``statefile`` what
+        they found: ``findings``, ``differences`` and ``findings_path``, a file
+        with all of it.
     """
     import modules.drawing as drawing
     import modules.helpers as helpers
     import modules.html_renderer as html_renderer
+    import modules.review_findings as review_findings
 
     if helpers.is_graph_file_source(source):
         raise McpServiceError(helpers.VISUALISE_GRAPH_FILE_ERROR)
@@ -1074,7 +1077,7 @@ def run_interactive_html(
                 raise McpServiceError(str(e)) from e
 
         final_name = _provider_suffixed(name, tfdata)
-        html_renderer.render_html(tfdata, False, final_name, source)
+        review = html_renderer.render_html(tfdata, False, final_name, source)
 
         produced = outdir / f"{final_name}.html"
         if not produced.exists():
@@ -1087,32 +1090,55 @@ def run_interactive_html(
         result: Dict[str, Any] = {"path": str(produced), "provider": provider}
         if messages:
             result["messages"] = messages
-        step = _interactive_next_step(bool(statefile), bool(security))
+        if review:
+            findings_path = outdir / html_renderer.findings_file(final_name).name
+            _record_rendered(findings_path, outdir)
+            result["findings_path"] = str(findings_path)
+            result.update(review_findings.for_assistant(review))
+        step = _interactive_next_step(
+            bool(statefile), bool(security), _has_results(review)
+        )
         if step:
             result["next_step"] = step
         return result
 
 
-def _interactive_next_step(has_state: bool, has_security: bool) -> Optional[str]:
-    """What to offer after an interactive page: the options not yet used."""
+def _has_results(review: Optional[Dict[str, Any]]) -> bool:
+    """Whether a review found anything for a team to act on."""
+    return bool(review) and bool(
+        review.get("findings") or any((review.get("differences") or {}).values())
+    )
+
+
+def _interactive_next_step(
+    has_state: bool, has_security: bool, has_results: bool = False
+) -> Optional[str]:
+    """What to offer after an interactive page: an action list for what it
+    found, and the options not yet used."""
     offers = []
+    if has_results:
+        offers.append(
+            "write the team that owns the code a list of actions from the "
+            "findings and differences, most urgent first (findings_path has all "
+            "of them when this result is cut short)"
+        )
     if not has_state:
         offers.append(
-            "deployed values from a Terraform state file, if the user has one "
+            "make the page again with deployed values from a Terraform state file, if the user has one "
             "(statefile: its path, for example `terraform show -json` saved to a "
             "file; never open or paste the state yourself, as it can hold "
             "secrets, which TerraVision redacts on the page)"
         )
     if not has_security:
         offers.append(
-            "security findings marked on the diagram, if Checkov or Trivy is "
+            "make the page again with security findings marked on the diagram, if Checkov or Trivy is "
             "installed (security 'auto')"
         )
     if not offers:
         return None
     return (
         "Open the page with open_diagram_file. Then end your reply with one line "
-        "offering to make it again with " + " or ".join(offers) + ". Do not "
+        "offering to " + ", or to ".join(offers) + ". Do not "
         "before the user says yes."
     )
 

@@ -209,14 +209,22 @@ terravision visualise [OPTIONS]
 - **Escape key** closes the detail panel
 - **Empty/computed fields** hidden by default with a "Show N fields" toggle
 
-**Deployed values from state.** A plan shows ARNs, IDs and endpoints as "known after apply". Pass a state file and each resource's attribute list shows its real values, marked **deployed** (the rest marked **plan**). Where the state contradicts a value the plan states, both are shown, under **plan differs**: usually the code changed since the last apply. TerraVision also lists resources that are in the state but not the code, or the reverse:
+**Deployed values from state.** A plan shows ARNs, IDs and endpoints as "known after apply". Pass a state file and each resource's attribute list shows its real values, marked **deployed** (the rest marked **plan**). Where the state contradicts a value the plan states, both are shown, under **plan differs**: usually the code changed since the last apply. A **Differences** button lists everything that differs, in three groups:
+
+- **Deployed, not in the code**: resources Terraform created that this code no longer has, or never had (deleted from the code without an apply, or deployed from another branch). They are listed, not drawn.
+- **Deployed value differs from the code**: each attribute, with the code's value and the deployed one. The icon has a white tag with "≠" and the number of values.
+- **In the code, not deployed**: the next apply would create these. The icon has a white tag with "+".
+
+Each entry opens its resource, and the list can be saved as Markdown or CSV:
 
 ```bash
 terraform state pull > state.json          # or: terraform show -json > state.json
 terravision visualise --source ./infra --state state.json
 ```
 
-TerraVision never fetches state itself: you pull it with your own access. State holds secrets in plain text, so every value Terraform marks sensitive, and any attribute named like a secret (password, token, private key...), is replaced with `(sensitive)` before it reaches the page. The page still holds deployed values, so share it with care. The MCP tool `generate_interactive_html` takes the same file as `statefile`.
+The state is as of its last apply or refresh. To include settings changed by hand, run `terraform apply -refresh-only` first: it updates the state and leaves the resources alone. A resource created outside Terraform, in the console or by another tool, is in no state, so it cannot be listed. Values the code does not set, and values hidden as secrets, are not compared.
+
+TerraVision never fetches state itself: you pull it with your own access. State holds secrets in plain text, so every value Terraform marks sensitive, and any attribute named like a secret (password, token, private key...), is replaced with `(sensitive)` before it reaches the page, also inside JSON text such as `container_definitions`. The page still holds deployed values, so share it with care. The MCP tool `generate_interactive_html` takes the same file as `statefile`.
 
 **Security findings for review.** The scan is optional: leave `--security` out to draw the page alone. Asked for, it needs Checkov or Trivy installed, and stops with an error saying how to install one if neither is. `--security` runs an infrastructure-as-code scanner on the plan and puts its findings on the page: a warning sign (a triangle with "!") on each resource or box with findings, with the number of findings, coloured by the worst severity (red for critical through green for low; a white sign with a red border when the scanner gives no severity), a **Findings** tab in its details panel, and a **Security** button listing every finding, worst first, each linked to its resource.
 
@@ -229,6 +237,32 @@ terravision visualise --source ./infra --security auto
 |---------|----------|------------|
 | Checkov | Names each resource by its full Terraform address, so every finding lands on the right resource | Severity needs a Prisma Cloud API key; otherwise findings show as UNRATED |
 | Trivy | Rates each finding LOW to CRITICAL | Reports resources from a plan without their module path, so a finding shows on every resource with that type and name |
+
+**Passing findings on.** The Security and Differences lists each have **Save as Markdown** (a checklist for a ticket or an email) and **Save as CSV** (for a spreadsheet). Both work offline. With `--security` or `--state`, TerraVision also writes `<outfile>.findings.json` beside the page, for scripts and assistants, and says where:
+
+```json
+{
+  "format_version": "1.0",
+  "source": "trivy",
+  "findings": [
+    {
+      "address": "aws_db_instance.orders",
+      "drawn_on": ["aws_db_instance.orders"],
+      "id": "AWS-0080",
+      "title": "RDS encryption has not been enabled at a DB Instance level.",
+      "severity": "HIGH",
+      "link": "https://avd.aquasec.com/misconfig/aws-0080"
+    }
+  ],
+  "differences": {
+    "changed": [{"address": "aws_ecs_service.api", "attribute": "desired_count", "plan": 2, "deployed": 7}],
+    "only_in_code": ["aws_sqs_queue.retries"],
+    "only_in_state": [{"address": "aws_instance.bastion", "type": "aws_instance", "name": "bastion", "deployed": {"id": "i-0abc12345def67890"}}]
+  }
+}
+```
+
+`findings` is there only with `--security`, and `differences` only with `--state`. Findings are worst first. Schema: `https://patrickchugh.github.io/terravision/schemas/terravision-findings-1.0.schema.json`. The file can hold deployed values (IDs, ARNs), so share it with care.
 
 `auto` uses Checkov when it is installed, else Trivy. The scanner runs on your machine like Graphviz and Terraform; nothing is sent anywhere. The MCP tool `generate_interactive_html` takes the same choice as `security`.
 

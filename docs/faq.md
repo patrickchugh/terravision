@@ -104,7 +104,7 @@ Yes. OpenTofu's CLI is a drop-in replacement for the Terraform binary on PATH.
 
 The graph is built from `terraform plan` output, which represents the *desired* state declared in your code. If your deployed infrastructure has drifted (manual changes in the console, another tool, etc.), the diagram reflects the code, not the drift. Run `terraform plan` yourself to see the same divergence.
 
-To compare, pass the state to the interactive page: `terravision visualise --source ./infra --state state.json` (from `terraform state pull` or `terraform show -json`). Each resource then shows its deployed values beside the plan's, with any value that differs flagged, and TerraVision lists resources that are in the state but not in the code, and the reverse. See [Usage Guide](usage-guide.md#terravision-visualise).
+To compare, pass the state to the interactive page: `terravision visualise --source ./infra --state state.json` (from `terraform state pull` or `terraform show -json`). Each resource then shows its deployed values beside the plan's, icons whose values differ are marked, and a **Differences** list shows every changed value, the resources that are deployed but not in the code, and the reverse. Run `terraform apply -refresh-only` first to include settings changed by hand. Resources created outside Terraform are in no state, so they are not found. See [Usage Guide](usage-guide.md#terravision-visualise).
 
 ---
 

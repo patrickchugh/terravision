@@ -593,8 +593,10 @@ def build_server() -> MCPServer:
         findings on the diagram); the result's next_step says what to offer.
 
         Returns {"path", "provider"} pointing at the generated .html file,
-        "messages" about the state file and security scan when asked for,
-        and "next_step".
+        and "next_step". With security, also "findings", worst first. With
+        statefile, also "differences" between code and deployment: "changed"
+        values, "only_in_code" and "only_in_state". "findings_path" is a
+        file with all of them. Use them to write an action list.
         """
         with _tool_errors():
             return mcp_service.run_interactive_html(

@@ -293,8 +293,10 @@ or `generate_diagram` for those, which also write a self-contained SVG that work
 
 Two optional extras for a review:
 
-- `statefile`: the path to a Terraform state (`terraform state pull` or `terraform show -json` output). Each resource then shows its deployed values (ARNs, IDs, endpoints) beside the plan's. Secrets are replaced with `(sensitive)`. Assistants pass the path and never open the file, which holds secrets.
-- `security`: `auto`, `checkov` or `trivy`. Runs that scanner on the plan and marks its findings on the page: a warning sign with the count on each resource, a **Findings** tab, and a **Security** button listing them all. Fails with an error if the scanner is not installed.
+- `statefile`: the path to a Terraform state (`terraform state pull` or `terraform show -json` output). Each resource then shows its deployed values (ARNs, IDs, endpoints) beside the plan's. Secrets are replaced with `(sensitive)`. Assistants pass the path and never open the file, which holds secrets. The page marks and lists what differs from the code, and the result has the same in `differences`: `changed` (attribute, the code's value and the deployed one), `only_in_code` and `only_in_state`.
+- `security`: `auto`, `checkov` or `trivy`. Runs that scanner on the plan and marks its findings on the page: a warning sign with the count on each resource, a **Findings** tab, and a **Security** button listing them all. Fails with an error if the scanner is not installed. The result has them in `findings`, worst first.
+
+With either, `findings_path` is a file with everything ([its format](usage-guide.md#terravision-visualise)). The result itself carries at most 50 findings and 50 changed values, with `findings_total` and `changed_total`, so an assistant can write an action list for the team that owns the code without reading the page.
 
 ### `open_diagram_file`
 

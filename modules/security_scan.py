@@ -33,6 +33,11 @@ SCAN_TIMEOUT_SECONDS = 600
 _SEVERITY_ORDER = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "UNKNOWN": 4}
 
 
+def worst_first(finding: Dict[str, Any]) -> Tuple[int, str]:
+    """Sort key: the worst severity first, then by check."""
+    return _SEVERITY_ORDER.get(finding["severity"], 5), finding["id"]
+
+
 class ScanError(RuntimeError):
     """The scan could not run or its output could not be read."""
 
@@ -202,7 +207,7 @@ def place_findings(
                 if entry not in by_address.setdefault(target, []):
                     by_address[target].append(entry)
     for entries in by_address.values():
-        entries.sort(key=lambda f: (_SEVERITY_ORDER.get(f["severity"], 5), f["id"]))
+        entries.sort(key=worst_first)
     return by_address
 
 

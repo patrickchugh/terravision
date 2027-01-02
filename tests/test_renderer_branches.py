@@ -212,16 +212,15 @@ def test_code_expressions_skip_malformed_source():
 
 def test_findings_follow_a_variant_and_a_numbered_copy():
     tfdata = {"provider_detection": {"primary_provider": "aws", "providers": ["aws"]}}
-    finding = {"id": "F1"}
+    finding = {"id": "F1", "severity": "HIGH"}
+    by_address = {
+        "aws_rds_cluster.this": [finding, finding],
+        "aws_s3_bucket.b": [finding],
+        "aws_sqs_queue.gone": [finding],
+    }
+    drawn = {"aws_rds_aurora_mysql.this", "aws_s3_bucket.b~1", "aws_s3_bucket.b~2"}
     found = html_renderer._findings_by_drawn_node(
-        {
-            "aws_rds_cluster.this": [finding, finding],
-            "aws_s3_bucket.b": [finding],
-            "aws_sqs_queue.gone": [finding],
-        },
-        {"aws_rds_aurora_mysql.this", "aws_s3_bucket.b~1", "aws_s3_bucket.b~2"},
-        {},
-        tfdata,
+        by_address, html_renderer._drawn_nodes(by_address, drawn, {}, tfdata)
     )
     assert set(found) == {
         "aws_rds_aurora_mysql.this",

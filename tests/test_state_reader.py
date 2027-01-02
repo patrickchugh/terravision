@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from modules import state_reader
+from modules import redaction, state_reader
 
 ROOT = Path(__file__).resolve().parents[1]
 SECRET = "hunter2-do-not-show"
@@ -62,7 +62,7 @@ def test_show_json_state_with_sensitive_values(tmp_path):
         "aws_db_instance.main",
         'module.app["web"].aws_s3_bucket.site',
     }
-    assert state["aws_db_instance.main"]["password"] == state_reader.REDACTED
+    assert state["aws_db_instance.main"]["password"] == redaction.REDACTED
     assert state["aws_db_instance.main"]["endpoint"] == "db.example.internal:5432"
     assert state["aws_db_instance.main"]["tags"] == {"team": "data"}
 
@@ -123,9 +123,9 @@ def test_raw_state_with_keys_modules_and_sensitive_paths(tmp_path):
     assert state["aws_instance.web[1]"]["id"] == "i-1"
     cluster = state["module.db.aws_rds_cluster.main"]
     assert cluster["endpoint"] == "cluster.example"
-    assert cluster["master_password"] == state_reader.REDACTED
-    assert cluster["nested"]["value"] == state_reader.REDACTED
-    assert state['tls_private_key.k["ssh"]']["public"] == state_reader.REDACTED
+    assert cluster["master_password"] == redaction.REDACTED
+    assert cluster["nested"]["value"] == redaction.REDACTED
+    assert state['tls_private_key.k["ssh"]']["public"] == redaction.REDACTED
     assert SECRET not in json.dumps(state)
 
 
@@ -253,7 +253,7 @@ def test_every_counted_resource_in_a_replay_finds_its_state():
     ],
 )
 def test_redaction_of_awkward_values(value, mask, shown):
-    assert state_reader._redact(value, mask) == shown
+    assert redaction.redact(value, mask) == shown
 
 
 @pytest.mark.parametrize("fails", [True, False])

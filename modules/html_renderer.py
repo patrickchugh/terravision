@@ -16,7 +16,10 @@ import re
 import webbrowser
 from html import escape as _html_escape
 from pathlib import Path
-from typing import Any, Dict, Iterator, List
+from typing import Any, Dict, Iterable, Iterator, List, Optional
+
+import modules.review_findings as review_findings
+from modules.security_scan import worst_first
 
 
 def _favicon_data_uri() -> str:
@@ -61,11 +64,14 @@ def render_html(
     show: bool,
     outfile: str,
     source: str,
-) -> None:
+) -> Optional[Dict[str, Any]]:
     """Main entry point for HTML diagram generation.
 
     Orchestrates DOT generation, icon embedding, metadata serialization,
     and HTML assembly into a single self-contained output file.
+
+    Returns what a security scan and a state file showed (see
+    ``review_findings.collect``), or None when neither was asked for.
     """
     import click
     import modules.drawing as drawing
@@ -81,7 +87,7 @@ def render_html(
         click.echo("  Completed (no resources found)")
         if show:
             _open_in_browser(output_path)
-        return
+        return None
 
     # Generate SVG with embedded icons using local Graphviz
     svg_string, icon_paths, node_id_map, cluster_id_map = drawing.generate_svg(
@@ -92,17 +98,12 @@ def render_html(
     metadata = _serialize_metadata(tfdata)
     # Deployed values from a state file (visualise --state, issue #316)
     metadata["deployed"] = tfdata.get("deployed_state") or {}
-    # Security findings (visualise --security, issue #317), also keyed by
-    # the drawn node or box that shows each resource
-    security = dict(tfdata.get("security_findings") or {})
-    if security.get("by_address"):
-        security["by_node"] = _findings_by_drawn_node(
-            security["by_address"],
-            set(node_id_map.values()) | set(cluster_id_map.values()),
-            metadata.get("original_name_map") or {},
-            tfdata,
-        )
-    metadata["security"] = security
+    review = _add_review(
+        metadata,
+        tfdata,
+        set(node_id_map.values()) | set(cluster_id_map.values()),
+        Path(outfile).name,
+    )
     metadata["node_id_map"] = node_id_map
     metadata["cluster_id_map"] = cluster_id_map
     metadata_json = json.dumps(metadata, indent=None, default=str)
@@ -117,10 +118,69 @@ def render_html(
         svg_string, metadata_json, _with_html_extension(outfile), title
     )
     click.echo(f"  Output file: {output_path}")
+    if review:
+        findings_path = findings_file(outfile)
+        findings_path.write_text(review_findings.as_json(review), encoding="utf-8")
+        click.echo(f"  Findings file: {findings_path.resolve()}")
     click.echo("  Completed!")
 
     if show:
         _open_in_browser(output_path)
+    return review
+
+
+def findings_file(outfile: str) -> Path:
+    """Where a page's findings are written: beside it, under its name."""
+    return Path(re.sub(r"\.html$", "", outfile) + ".findings.json")
+
+
+def _add_review(
+    metadata: Dict[str, Any], tfdata: Dict[str, Any], drawn: set, name: str
+) -> Optional[Dict[str, Any]]:
+    """Put security findings (issue #317) and differences from the state
+    (issue #397) in the page's data, by address and by the node or box drawn.
+
+    Returns what was found, or None when neither was asked for.
+    """
+    security = dict(tfdata.get("security_findings") or {})
+    drift = tfdata.get("state_drift") or {}
+    by_address = security.get("by_address") or {}
+    marked = [d["address"] for d in drift.get("changed") or []]
+    marked += drift.get("only_in_code") or []
+    drawn_on = _drawn_nodes(
+        [*by_address, *marked], drawn, metadata.get("original_name_map") or {}, tfdata
+    )
+    if by_address:
+        security["by_node"] = _findings_by_drawn_node(by_address, drawn_on)
+    metadata["security"] = security
+    metadata["drawn_on"] = {a: nodes for a, nodes in drawn_on.items() if nodes}
+    review = review_findings.collect(tfdata, drawn_on)
+    if review and "differences" in review:
+        metadata["differences"] = {
+            **review["differences"],
+            "by_node": _differences_by_drawn_node(drift, drawn_on),
+            "only_in_state_values": drift.get("only_in_state_values") or {},
+        }
+    metadata["exports"] = review_findings.exports(review)
+    metadata["export_name"] = re.sub(r"\.html$", "", name)
+    return review
+
+
+def _differences_by_drawn_node(
+    drift: Dict[str, Any], drawn_on: Dict[str, List[str]]
+) -> Dict[str, Dict[str, int]]:
+    """How many changed values and undeployed resources each node stands for."""
+    counts: Dict[str, Dict[str, int]] = {}
+    changed = [d["address"] for d in drift.get("changed") or []]
+    for kind, addresses in (
+        ("changed", changed),
+        ("not_deployed", drift.get("only_in_code") or []),
+    ):
+        for address in addresses:
+            for node in drawn_on.get(address, []):
+                entry = counts.setdefault(node, {"changed": 0, "not_deployed": 0})
+                entry[kind] += 1
+    return counts
 
 
 def _variant_types(tfdata: Dict[str, Any]) -> Dict[str, set]:
@@ -143,19 +203,34 @@ def _variant_types(tfdata: Dict[str, Any]) -> Dict[str, set]:
 
 
 def _findings_by_drawn_node(
-    by_address: Dict[str, Any],
+    by_address: Dict[str, list], drawn_on: Dict[str, List[str]]
+) -> Dict[str, list]:
+    """Findings keyed by the drawn node or box showing each resource, worst first."""
+    result: Dict[str, list] = {}
+    for address, items in by_address.items():
+        for target in drawn_on.get(address, []):
+            bucket = result.setdefault(target, [])
+            bucket.extend(i for i in items if i not in bucket)
+    for bucket in result.values():
+        bucket.sort(key=worst_first)
+    return result
+
+
+def _drawn_nodes(
+    addresses: Iterable[str],
     drawn: set,
     original_name_map: Dict[str, str],
     tfdata: Dict[str, Any],
-) -> Dict[str, list]:
-    """Findings keyed by the drawn node or box showing each resource.
+) -> Dict[str, List[str]]:
+    """The drawn nodes or boxes showing each resource.
 
     A resource is drawn under its own name or a numbered copy (``~1``), under
     a consolidated node (every log group as one CloudWatch node), as a
     variant of its type (``aws_rds_cluster.this`` as
-    ``aws_rds_aurora_mysql.this``), or renamed for what it guards (security
-    group ``alb`` as ``alb_elb``). Try those in turn; a finding that matches
-    no drawn node stays in the page's findings list only.
+    ``aws_rds_aurora_mysql.this``), as both (an ECS service as
+    ``aws_fargate.ecs``), or renamed for what it guards (security
+    group ``alb`` as ``alb_elb``). Try those in turn; what matches no drawn
+    node stays in the page's lists only.
     """
     consolidated = _consolidated_prefixes(tfdata)
     variants = _variant_types(tfdata)
@@ -170,6 +245,14 @@ def _findings_by_drawn_node(
         kind, _, rest = short(name).partition(".")
         return kind, rest
 
+    def is_variant(drawn_name: str, kind: str, name: str) -> bool:
+        """Whether a node is ``kind.name`` drawn as a variant of its type."""
+        drawn_kind, drawn_rest = kind_name(drawn_name)
+        return drawn_rest == name and any(
+            kind.startswith(base) and drawn_kind in types
+            for base, types in variants.items()
+        )
+
     def drawn_nodes_for(address: str) -> List[str]:
         """The drawn nodes the first rule that matches any finds."""
         kind, name = kind_name(address)
@@ -182,25 +265,22 @@ def _findings_by_drawn_node(
                 short(address).startswith(prefix) and short(d) == short(target)
                 for prefix, target in consolidated.items()
             ),
-            lambda d: kind_name(d)[1] == name
-            and any(
-                kind.startswith(b) and kind_name(d)[0] in v for b, v in variants.items()
-            ),
+            lambda d: is_variant(d, kind, name),
             lambda d: kind_name(d)[0] == kind
             and kind_name(d)[1].startswith(name + "_"),
             # The only drawn resource of its type
             lambda d: kind_name(d)[0] == kind
             and sum(1 for o in drawn if kind_name(o)[0] == kind) == 1,
+            # Merged, and the merged icon drawn as a variant
+            lambda d: any(
+                short(address).startswith(prefix) and is_variant(d, *kind_name(target))
+                for prefix, target in consolidated.items()
+            ),
         ]
         matches = ([d for d in drawn if rule(d)] for rule in rules)
         return next((found for found in matches if found), [])
 
-    result: Dict[str, list] = {}
-    for address, items in by_address.items():
-        for target in drawn_nodes_for(address):
-            bucket = result.setdefault(target, [])
-            bucket.extend(i for i in items if i not in bucket)
-    return result
+    return {address: drawn_nodes_for(address) for address in dict.fromkeys(addresses)}
 
 
 def _write_empty_diagram(outfile: str) -> str:
