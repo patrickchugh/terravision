@@ -51,3 +51,7 @@ RENAMED_TYPES = {
         "google_sql_postgres",
     )
 }
+
+# A node TerraVision adds itself that had a real Terraform type's name. Graphs
+# and terravision.yml files that use the old name still work.
+RENAMED_NODES = {"aws_iam_group.of_services": "tv_aws_iam.iam"}

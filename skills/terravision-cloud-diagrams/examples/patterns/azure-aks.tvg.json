@@ -1,10 +1,5 @@
 {
   "azurerm_container_registry.acr": [],
-  "tv_azurerm_group.shared_services": [
-    "azurerm_container_registry.acr",
-    "azurerm_log_analytics_workspace.aks",
-    "azurerm_storage_account.aks"
-  ],
   "azurerm_kubernetes_cluster.aks": [
     "azurerm_container_registry.acr",
     "azurerm_kubernetes_cluster_node_pool.workload~1",
@@ -26,7 +21,6 @@
   "azurerm_log_analytics_workspace.aks": [],
   "azurerm_resource_group.aks": [
     "azurerm_container_registry.acr",
-    "azurerm_kubernetes_cluster.aks",
     "azurerm_log_analytics_workspace.aks",
     "azurerm_storage_account.aks",
     "azurerm_virtual_network.aks"
@@ -40,6 +34,11 @@
   ],
   "azurerm_virtual_network.aks": [
     "azurerm_subnet.aks_nodes"
+  ],
+  "tv_azurerm_group.shared_services": [
+    "azurerm_container_registry.acr",
+    "azurerm_log_analytics_workspace.aks",
+    "azurerm_storage_account.aks"
   ],
   "tv_azurerm_zone.zone_1": [
     "azurerm_kubernetes_cluster_node_pool.workload~1"

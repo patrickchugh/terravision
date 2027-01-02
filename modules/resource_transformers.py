@@ -902,7 +902,7 @@ def group_shared_services(
     tfdata: Dict[str, Any],
     service_patterns: List[str],
     group_name: str = "aws_group.shared_services",
-    always_include: str = "aws_iam_group.of_services",
+    always_include: str = "",
     skip_contained: bool = False,
     minimum: int = 2,
     only_with: Optional[List[str]] = None,
@@ -913,9 +913,9 @@ def group_shared_services(
         tfdata: Terraform data dictionary
         service_patterns: List of patterns to match shared services
         group_name: Name of the shared services group
-        always_include: Node added to the group whether or not it exists in the
-            plan. Defaults to the AWS IAM node the AWS handlers expect; other
-            providers pass "" so an AWS node does not appear on their diagrams.
+        always_include: Node added to the group although no Terraform resource
+            stands for it: a service every system on that cloud uses. One that
+            terravision.yml removes is not drawn.
         skip_contained: Leave out resources already drawn inside another box
             (a subnet, security group or VPC), so no node sits in two boxes.
         minimum: Fewest icons worth a box; below it nothing is grouped. A box
@@ -930,6 +930,8 @@ def group_shared_services(
     matches = _ungrouped_matches(tfdata, service_patterns, group_name, skip_contained)
     if only_with and not any(p in node for p in only_with for node in matches):
         return tfdata
+    if always_include in ((tfdata.get("annotations") or {}).get("remove") or []):
+        always_include = ""
 
     def drawn_as(service: str) -> str:
         """The consolidated name a service is drawn under, or its own."""

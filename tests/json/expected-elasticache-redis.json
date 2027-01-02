@@ -14,7 +14,7 @@
   "aws_elasticache_subnet_group.redis": [],
   "tv_aws_group.shared_services": [
     "aws_ecr_repository.ecr",
-    "aws_iam_group.of_services"
+    "tv_aws_iam.iam"
   ],
   "aws_subnet.private_a": [
     "aws_elasticache_cluster.redis~1",

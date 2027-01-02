@@ -246,7 +246,6 @@ RESOURCE_HANDLER_CONFIGS = {
                 "params": {
                     "service_patterns": GCP_AGENT_PLATFORM_TYPES,
                     "group_name": "tv_gcp_logical_group.agent_platform",
-                    "always_include": "",
                     "skip_contained": True,
                     "minimum": 2,
                     "only_with": GCP_AGENT_TYPES,
@@ -266,7 +265,6 @@ RESOURCE_HANDLER_CONFIGS = {
                     ],
                     "group_name": "tv_gcp_logical_group.shared_services",
                     # No AWS IAM node on a Google Cloud diagram
-                    "always_include": "",
                     "skip_contained": True,
                     # A box around one icon says nothing
                     "minimum": 2,

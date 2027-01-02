@@ -1,7 +1,7 @@
 {
   "aws_alb.elb~1": [],
   "aws_alb.elb~2": [],
-  "aws_iam_group.of_services": [],
+  "tv_aws_iam.iam": [],
   "aws_internet_gateway.igw": [
     "aws_route_table.public",
     "tv_aws_internet.internet"

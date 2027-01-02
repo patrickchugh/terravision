@@ -30,18 +30,6 @@
     "aws_appautoscaling_policy.scale_up",
     "tv_aws_fargate.ecs~3"
   ],
-  "tv_aws_az.availability_zone_us_east_1a~1": [
-    "module.vpc.aws_subnet.private[0]~1",
-    "module.vpc.aws_subnet.public[0]~1"
-  ],
-  "tv_aws_az.availability_zone_us_east_1b~2": [
-    "module.vpc.aws_subnet.private[1]~2",
-    "module.vpc.aws_subnet.public[1]~2"
-  ],
-  "tv_aws_az.availability_zone_us_east_1c~3": [
-    "module.vpc.aws_subnet.private[2]~3",
-    "module.vpc.aws_subnet.public[2]~3"
-  ],
   "aws_cloudfront_distribution.this": [
     "aws_acm_certificate.acm",
     "aws_lb.elb",
@@ -83,23 +71,6 @@
   ],
   "aws_eip.elastic_ip": [
     "aws_internet_gateway.igw"
-  ],
-  "tv_aws_group.iam_policies": [
-    "aws_iam_policy.task_execution_policy",
-    "aws_iam_policy.task_policy"
-  ],
-  "tv_aws_group.iam_roles": [
-    "aws_iam_role.task_execution_role",
-    "aws_iam_role.task_role"
-  ],
-  "tv_aws_group.shared_services": [
-    "aws_acm_certificate.acm",
-    "aws_cloudwatch_log_group.cloudwatch",
-    "aws_ecr_repository.ecr",
-    "aws_efs_file_system.efs",
-    "aws_eip.elastic_ip",
-    "aws_iam_group.of_services",
-    "aws_ssm_parameter.ssmparam"
   ],
   "aws_iam_policy.task_execution_policy": [],
   "aws_iam_policy.task_policy": [],
@@ -243,6 +214,18 @@
     "module.vpc.aws_route_table.private[0]~1",
     "module.vpc.aws_route_table.public[0]~1"
   ],
+  "tv_aws_az.availability_zone_us_east_1a~1": [
+    "module.vpc.aws_subnet.private[0]~1",
+    "module.vpc.aws_subnet.public[0]~1"
+  ],
+  "tv_aws_az.availability_zone_us_east_1b~2": [
+    "module.vpc.aws_subnet.private[1]~2",
+    "module.vpc.aws_subnet.public[1]~2"
+  ],
+  "tv_aws_az.availability_zone_us_east_1c~3": [
+    "module.vpc.aws_subnet.private[2]~3",
+    "module.vpc.aws_subnet.public[2]~3"
+  ],
   "tv_aws_fargate.ecs~1": [
     "aws_cloudwatch_log_group.cloudwatch",
     "aws_ecr_repository.ecr",
@@ -272,6 +255,23 @@
     "tv_aws_rds_aurora_mysql.this~2",
     "tv_aws_rds_aurora_mysql.this~3",
     "aws_ssm_parameter.ssmparam"
+  ],
+  "tv_aws_group.iam_policies": [
+    "aws_iam_policy.task_execution_policy",
+    "aws_iam_policy.task_policy"
+  ],
+  "tv_aws_group.iam_roles": [
+    "aws_iam_role.task_execution_role",
+    "aws_iam_role.task_role"
+  ],
+  "tv_aws_group.shared_services": [
+    "aws_acm_certificate.acm",
+    "aws_cloudwatch_log_group.cloudwatch",
+    "aws_ecr_repository.ecr",
+    "aws_efs_file_system.efs",
+    "aws_eip.elastic_ip",
+    "aws_ssm_parameter.ssmparam",
+    "tv_aws_iam.iam"
   ],
   "tv_aws_internet.internet": [],
   "tv_aws_rds_aurora_mysql.this~1": [],

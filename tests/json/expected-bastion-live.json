@@ -19,7 +19,7 @@
   ],
   "tv_aws_group.shared_services": [
     "aws_eip.elastic_ip",
-    "aws_iam_group.of_services"
+    "tv_aws_iam.iam"
   ],
   "aws_internet_gateway.igw": [
     "aws_eip.elastic_ip",

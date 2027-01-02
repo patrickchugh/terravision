@@ -46,3 +46,17 @@ def test_a_label_is_the_service_then_the_name(resource_type, service):
 def test_a_short_name_leaves_room_for_the_resources_own(prefix, names):
     cut = [t for t in names if "..." in pretty_name(f"{prefix}{t}.main_db")]
     assert cut == []
+
+
+@pytest.mark.parametrize(
+    "node, label",
+    [
+        ("tv_aws_iam.iam", "IAM"),
+        ("tv_gcp_users_icon.api_clients", "API Clients"),
+        ("tv_azurerm_internet.erp", "ERP"),
+        ("tv_gcp_logical_group.https_load_balancer", "HTTPS Load Balancer"),
+        ("tv_aws_users.site_to_site", "Site To Site"),
+    ],
+)
+def test_an_invented_icon_keeps_acronyms_in_capitals(node, label):
+    assert pretty_name(node).replace("\n", " ") == label

@@ -1,9 +1,6 @@
 {
   "aws_alb.elb~1": [],
   "aws_alb.elb~2": [],
-  "tv_aws_group.shared_services": [
-    "aws_iam_group.of_services"
-  ],
   "aws_internet_gateway.igw": [
     "tv_aws_internet.internet"
   ],
@@ -34,7 +31,8 @@
     "aws_lb.elb"
   ],
   "aws_wafv2_web_acl.waf": [
-    "aws_lb.elb"
+    "aws_alb.elb~1",
+    "aws_alb.elb~2"
   ],
   "tv_aws_az.availability_zone_us_west_2a~1": [
     "aws_subnet.public_a"
@@ -42,5 +40,6 @@
   "tv_aws_az.availability_zone_us_west_2b~2": [
     "aws_subnet.public_b"
   ],
+  "tv_aws_iam.iam": [],
   "tv_aws_internet.internet": []
 }

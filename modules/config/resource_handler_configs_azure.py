@@ -457,7 +457,6 @@ RESOURCE_HANDLER_CONFIGS = {
                 "params": {
                     "service_patterns": AZURE_AI_PLATFORM_TYPES,
                     "group_name": "azurerm_group.azure_ai_foundry",
-                    "always_include": "",
                     "skip_contained": False,
                     "minimum": 2,
                     # Not for a speech or vision account on its own
@@ -482,7 +481,6 @@ RESOURCE_HANDLER_CONFIGS = {
                     ],
                     "group_name": "azurerm_group.shared_services",
                     # No AWS IAM node on an Azure diagram
-                    "always_include": "",
                 },
             },
         ],

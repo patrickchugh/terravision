@@ -253,6 +253,7 @@ DRAWIO_SHAPE_MAP_AWS = {
     "aws_workspaces_directory": "mxgraph.aws4..workspaces",
     "aws_workspaces_workspace": "mxgraph.aws4..workspaces",
     "aws_xray_group": "mxgraph.aws4..xray",
+    "tv_aws_iam": "mxgraph.aws4.identity_and_access_management",
     "tv_aws_internet": "mxgraph.aws4.internet",
     "tv_aws_mobile_client": "mxgraph.aws4.mobile_client",
     "tv_aws_users": "mxgraph.aws4.users",

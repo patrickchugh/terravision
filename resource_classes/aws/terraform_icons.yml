@@ -477,6 +477,8 @@ tv_aws_generic_application: general-icons/generic-application
 tv_aws_git_repository: general-icons/git-repository
 tv_aws_globe: general-icons/globe
 tv_aws_internet: general-icons/internet-alt1
+# The IAM service itself, in the shared services box of every diagram
+tv_aws_iam: security-identity/identity-and-access-management
 tv_aws_iot_sensor: iot/iot-sensor
 tv_aws_json_script: general-icons/json-script
 tv_aws_logs: general-icons/logs

@@ -25,7 +25,7 @@
   ],
   "tv_aws_group.shared_services": [
     "aws_ecr_repository.ecr",
-    "aws_iam_group.of_services"
+    "tv_aws_iam.iam"
   ],
   "aws_iam_role.cluster": [
     "tv_aws_eks_cluster_auto.auto_1",

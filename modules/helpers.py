@@ -1494,6 +1494,15 @@ def _code_name_card(name: str) -> str:
     return f"{_fit_to_card(service, max_lines=1, provider=prov)}\n{hcl}"
 
 
+def _pseudo_node_acronyms(node_type: str) -> List[str]:
+    """The acronyms of the cloud a tv_ type is for, such as API, or none."""
+    clouds = {"tv_aws": "AWS", "tv_azure": "AZURE", "tv_gcp": "GCP"}
+    for prefix, cloud in clouds.items():
+        if node_type.startswith(prefix):
+            return getattr(load_config(cloud), f"{cloud}_ACRONYMS_LIST")
+    return []
+
+
 def _unknown_provider_label(name: str, show_title: bool) -> str:
     """A simple formatted name, for a node that belongs to no known provider."""
     simple_name = name.split(".")[-1]
@@ -1502,7 +1511,9 @@ def _unknown_provider_label(name: str, show_title: bool) -> str:
     node_type = get_no_module_name(name).split(".")[0]
     if node_type in _REGION_TYPES:
         return _format_region(simple_name)
-    simple_name = simple_name.replace("_", " ").title()
+    simple_name = _title_case_dedup(
+        simple_name.replace("_", " "), _pseudo_node_acronyms(node_type), dedup=False
+    )
     title = _PSEUDO_NODE_TITLES.get(node_type)
     return f"{title} {simple_name}" if title and show_title else simple_name
 
@@ -1806,6 +1817,10 @@ def public_text(message: str) -> str:
 
 def internal_name(node: str) -> str:
     """The pipeline's name for a node a graph names with a tv_ type."""
+    from modules.config.renamed_types import RENAMED_NODES
+
+    if isinstance(node, str) and node in RENAMED_NODES:
+        return RENAMED_NODES[node]
     return _rename_type(node, {v: k for k, v in _renamed_types().items()})
 
 

@@ -62,7 +62,7 @@
   ],
   "tv_aws_group.shared_services": [
     "aws_ecr_repository.ecr",
-    "aws_iam_group.of_services"
+    "tv_aws_iam.iam"
   ],
   "tv_karpenter.karpenter~1": [
     "aws_eks_cluster.main~1"

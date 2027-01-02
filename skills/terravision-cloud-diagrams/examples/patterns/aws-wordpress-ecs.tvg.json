@@ -38,9 +38,6 @@
     "tv_aws_fargate.ecs~2",
     "tv_aws_fargate.ecs~3"
   ],
-  "aws_db_subnet_group.this": [
-    "tv_aws_rds_aurora_mysql.this"
-  ],
   "aws_ecr_repository.ecr": [],
   "aws_ecs_cluster.ecs": [],
   "aws_efs_file_system.efs": [],
@@ -55,39 +52,6 @@
   ],
   "aws_eip.elastic_ip": [
     "aws_internet_gateway.igw"
-  ],
-  "tv_aws_fargate.ecs~1": [
-    "aws_cloudwatch_log_group.cloudwatch",
-    "aws_ecr_repository.ecr",
-    "aws_ecs_cluster.ecs",
-    "aws_efs_mount_target.this~1",
-    "tv_aws_rds_aurora_mysql.this",
-    "aws_ssm_parameter.ssmparam"
-  ],
-  "tv_aws_fargate.ecs~2": [
-    "aws_cloudwatch_log_group.cloudwatch",
-    "aws_ecr_repository.ecr",
-    "aws_ecs_cluster.ecs",
-    "aws_efs_mount_target.this~2",
-    "tv_aws_rds_aurora_mysql.this",
-    "aws_ssm_parameter.ssmparam"
-  ],
-  "tv_aws_fargate.ecs~3": [
-    "aws_cloudwatch_log_group.cloudwatch",
-    "aws_ecr_repository.ecr",
-    "aws_ecs_cluster.ecs",
-    "aws_efs_mount_target.this~3",
-    "tv_aws_rds_aurora_mysql.this",
-    "aws_ssm_parameter.ssmparam"
-  ],
-  "tv_aws_group.shared_services": [
-    "aws_acm_certificate.acm",
-    "aws_cloudwatch_log_group.cloudwatch",
-    "aws_ecr_repository.ecr",
-    "aws_efs_file_system.efs",
-    "aws_eip.elastic_ip",
-    "aws_iam_group.of_services",
-    "aws_ssm_parameter.ssmparam"
   ],
   "aws_iam_policy.task_execution_policy": [],
   "aws_iam_policy.task_policy": [],
@@ -124,7 +88,6 @@
     "aws_eip.elastic_ip",
     "aws_internet_gateway.igw"
   ],
-  "tv_aws_rds_aurora_mysql.this": [],
   "aws_route53_record.route_53": [
     "aws_acm_certificate.acm"
   ],
@@ -159,16 +122,19 @@
   ],
   "aws_subnet.private~1": [
     "aws_appautoscaling_target.this~1",
+    "tv_aws_rds_aurora_mysql.this~1",
     "aws_security_group.efs~1",
     "aws_route_table_association.private~1"
   ],
   "aws_subnet.private~2": [
     "aws_appautoscaling_target.this~2",
+    "tv_aws_rds_aurora_mysql.this~2",
     "aws_security_group.efs~2",
     "aws_route_table_association.private~2"
   ],
   "aws_subnet.private~3": [
     "aws_appautoscaling_target.this~3",
+    "tv_aws_rds_aurora_mysql.this~3",
     "aws_security_group.efs~3",
     "aws_route_table_association.private~3"
   ],
@@ -205,7 +171,57 @@
     "aws_subnet.private~3",
     "aws_subnet.public~3"
   ],
+  "tv_aws_fargate.ecs~1": [
+    "aws_cloudwatch_log_group.cloudwatch",
+    "aws_ecr_repository.ecr",
+    "aws_ecs_cluster.ecs",
+    "aws_efs_mount_target.this~1",
+    "tv_aws_rds_aurora_mysql.this~1",
+    "tv_aws_rds_aurora_mysql.this~2",
+    "tv_aws_rds_aurora_mysql.this~3",
+    "aws_ssm_parameter.ssmparam"
+  ],
+  "tv_aws_fargate.ecs~2": [
+    "aws_cloudwatch_log_group.cloudwatch",
+    "aws_ecr_repository.ecr",
+    "aws_ecs_cluster.ecs",
+    "aws_efs_mount_target.this~2",
+    "tv_aws_rds_aurora_mysql.this~1",
+    "tv_aws_rds_aurora_mysql.this~2",
+    "tv_aws_rds_aurora_mysql.this~3",
+    "aws_ssm_parameter.ssmparam"
+  ],
+  "tv_aws_fargate.ecs~3": [
+    "aws_cloudwatch_log_group.cloudwatch",
+    "aws_ecr_repository.ecr",
+    "aws_ecs_cluster.ecs",
+    "aws_efs_mount_target.this~3",
+    "tv_aws_rds_aurora_mysql.this~1",
+    "tv_aws_rds_aurora_mysql.this~2",
+    "tv_aws_rds_aurora_mysql.this~3",
+    "aws_ssm_parameter.ssmparam"
+  ],
+  "tv_aws_group.iam_policies": [
+    "aws_iam_policy.task_execution_policy",
+    "aws_iam_policy.task_policy"
+  ],
+  "tv_aws_group.iam_roles": [
+    "aws_iam_role.task_execution_role",
+    "aws_iam_role.task_role"
+  ],
+  "tv_aws_group.shared_services": [
+    "aws_acm_certificate.acm",
+    "aws_cloudwatch_log_group.cloudwatch",
+    "aws_ecr_repository.ecr",
+    "aws_efs_file_system.efs",
+    "aws_eip.elastic_ip",
+    "aws_ssm_parameter.ssmparam",
+    "tv_aws_iam.iam"
+  ],
   "tv_aws_internet.internet": [],
+  "tv_aws_rds_aurora_mysql.this~1": [],
+  "tv_aws_rds_aurora_mysql.this~2": [],
+  "tv_aws_rds_aurora_mysql.this~3": [],
   "tv_aws_users.users": [
     "aws_cloudfront_distribution.this",
     "aws_route53_record.route_53"

@@ -132,7 +132,9 @@ def test_shared_services_skip_a_resource_in_a_user_group():
         "aws_kms_key.main": [],
     }
     tfdata = group_shared_services(
-        _tfdata(graph), ["aws_cloudwatch_log_group", "aws_kms_key"]
+        _tfdata(graph),
+        ["aws_cloudwatch_log_group", "aws_kms_key"],
+        always_include="tv_aws_iam.iam",
     )
     shared = tfdata["graphdict"]["aws_group.shared_services"]
     assert "aws_cloudwatch_log_group.app" not in shared
@@ -167,7 +169,7 @@ def test_members_leave_an_automatic_group_which_is_then_removed():
     graph = {
         "aws_group.order_workflow": [SFN, *LAMBDAS],
         "aws_group.aws_lambda_function": list(LAMBDAS),
-        "aws_group.shared_services": ["aws_iam_group.of_services"],
+        "aws_group.shared_services": ["tv_aws_iam.iam"],
         **{n: [] for n in LAMBDAS},
         SFN: [],
     }
@@ -176,7 +178,7 @@ def test_members_leave_an_automatic_group_which_is_then_removed():
     assert result["aws_group.order_workflow"] == [SFN, *LAMBDAS]
     assert "aws_group.aws_lambda_function" not in result
     # An automatic group the user group took nothing from is left alone
-    assert result["aws_group.shared_services"] == ["aws_iam_group.of_services"]
+    assert result["aws_group.shared_services"] == ["tv_aws_iam.iam"]
 
 
 def test_a_group_is_nested_in_the_container_its_members_share():

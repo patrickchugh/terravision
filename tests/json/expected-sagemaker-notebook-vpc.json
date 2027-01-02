@@ -1,5 +1,5 @@
 {
-  "aws_iam_group.of_services": [],
+  "tv_aws_iam.iam": [],
   "aws_iam_role.sagemaker_role": [
     "aws_sagemaker_notebook_instance.ml_notebook"
   ],

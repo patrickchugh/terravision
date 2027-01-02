@@ -8,7 +8,7 @@
 
 import pytest
 
-from modules import drawing, graphmaker, helpers
+from modules import annotations, drawing, graphmaker, helpers
 from modules.config.resource_handler_configs_aws import (
     RESOURCE_HANDLER_CONFIGS as AWS_CONFIGS,
 )
@@ -304,7 +304,20 @@ def test_the_iam_icon_on_its_own_is_drawn_without_a_box():
         {"graphdict": {"aws_s3_bucket.b": []}, "meta_data": {}},
         AWS_CONFIGS["aws_"]["transformations"],
     )["graphdict"]
-    assert graph == {"aws_s3_bucket.b": [], "aws_iam_group.of_services": []}
+    assert graph == {"aws_s3_bucket.b": [], "tv_aws_iam.iam": []}
+
+
+@pytest.mark.parametrize("name", ["tv_aws_iam.iam", "aws_iam_group.of_services"])
+def test_the_iam_icon_can_be_removed_by_its_new_or_old_name(name):
+    tfdata = {
+        "graphdict": {"aws_s3_bucket.b": []},
+        "meta_data": {},
+        "annotations": {"remove": [name]},
+    }
+    graph = apply_transformation_pipeline(
+        annotations.use_internal_names(tfdata), AWS_CONFIGS["aws_"]["transformations"]
+    )["graphdict"]
+    assert graph == {"aws_s3_bucket.b": []}
 
 
 def test_an_automatic_group_left_with_one_member_loses_its_box():

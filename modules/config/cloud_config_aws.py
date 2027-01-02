@@ -209,6 +209,7 @@ AWS_SIMPLIFIED_REMOVE_NODES = [
     "aws_iam_instance_profile",
     "aws_iam_group",
     "aws_iam_policy_attachment",
+    "tv_aws_iam",
     # Parts drawn in the full diagram that the overview can do without: a
     # Lambda layer, AgentCore parts that configure a component (a runtime's
     # endpoint, a memory's strategy, gateway targets, rules and policies, a

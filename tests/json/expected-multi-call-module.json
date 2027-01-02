@@ -1,5 +1,5 @@
 {
-  "aws_iam_group.of_services": [],
+  "tv_aws_iam.iam": [],
   "module.other_call.aws_s3_bucket.this": [
     "module.other_call.aws_s3_bucket_versioning.this"
   ],

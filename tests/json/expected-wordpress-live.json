@@ -98,8 +98,8 @@
         "aws_ecr_repository.ecr",
         "aws_efs_file_system.efs",
         "aws_eip.elastic_ip",
-        "aws_iam_group.of_services",
-        "aws_ssm_parameter.ssmparam"
+        "aws_ssm_parameter.ssmparam",
+        "tv_aws_iam.iam"
     ],
     "aws_iam_policy.task_execution_policy": [],
     "aws_iam_policy.task_policy": [],

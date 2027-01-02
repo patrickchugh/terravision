@@ -1,5 +1,5 @@
 {
-  "aws_iam_group.of_services": [],
+  "tv_aws_iam.iam": [],
   "module.per_team[\"alpha\"].aws_dynamodb_table.terraform_state_lock": [],
   "module.per_team[\"alpha\"].aws_s3_bucket.tfstate_bucket": [],
   "module.per_team[\"alpha\"].aws_s3_bucket_lifecycle_configuration.tfstate_bucket_lifecycle[0]~1": [

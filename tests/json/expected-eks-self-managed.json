@@ -30,7 +30,7 @@
   ],
   "tv_aws_group.shared_services": [
     "aws_ecr_repository.ecr",
-    "aws_iam_group.of_services"
+    "tv_aws_iam.iam"
   ],
   "aws_iam_instance_profile.node": [
     "aws_launch_template.node~1",

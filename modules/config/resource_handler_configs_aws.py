@@ -544,6 +544,9 @@ RESOURCE_HANDLER_CONFIGS = {
                         "aws_secretsmanager",
                     ],
                     "group_name": "aws_group.shared_services",
+                    # Every AWS service uses IAM, whether or not the code
+                    # has a resource for it
+                    "always_include": "tv_aws_iam.iam",
                 },
             },
             {
@@ -554,7 +557,6 @@ RESOURCE_HANDLER_CONFIGS = {
                 "params": {
                     "service_patterns": ["aws_bedrockagentcore_", "tv_aws_agentcore_"],
                     "group_name": "aws_group.bedrock_agentcore",
-                    "always_include": "",
                     "skip_contained": True,
                     "minimum": 2,
                 },
@@ -566,7 +568,6 @@ RESOURCE_HANDLER_CONFIGS = {
                 "params": {
                     "service_patterns": ["aws_iam_role."],
                     "group_name": "aws_group.iam_roles",
-                    "always_include": "",
                     "minimum": 2,
                 },
             },
@@ -583,7 +584,6 @@ RESOURCE_HANDLER_CONFIGS = {
                         "aws_iam_policy_attachment.",
                     ],
                     "group_name": "aws_group.iam_policies",
-                    "always_include": "",
                     "skip_contained": True,
                 },
             },
