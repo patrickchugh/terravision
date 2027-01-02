@@ -11,42 +11,6 @@ update:
     label: Factory Site
   tv_gcp_external_saas.paging:
     label: PagerDuty
-  google_compute_forwarding_rule.mqtt:
-    label: Network Load Balancer Mqtt
-  google_bigquery_dataset.plant:
-    label: BigQuery Plant
-  google_bigquery_table.readings:
-    label: BigQuery Table Readings
-  google_bigtable_instance.timeseries:
-    label: Bigtable Timeseries
-  google_cloud_run_v2_service.maintenance:
-    label: Cloud Run Maintenance
-  google_compute_region_backend_service.mqtt:
-    label: Backend Service Mqtt
-  google_compute_router.egress:
-    label: Cloud Router Egress
-  google_compute_router_nat.egress:
-    label: Cloud NAT Egress
-  google_dataflow_flex_template_job.telemetry:
-    label: Dataflow Telemetry
-  google_firestore_database.work_orders:
-    label: Firestore Work Orders
-  google_logging_project_sink.iot:
-    label: Log Sink Iot
-  google_looker_instance.plant_dashboards:
-    label: Looker Plant Dashboards
-  google_privateca_certificate_authority.devices:
-    label: CA Service Devices
-  google_pubsub_subscription.dataflow:
-    label: Subscription Dataflow
-  google_pubsub_subscription.maintenance:
-    label: Subscription Maintenance
-  google_pubsub_topic.anomalies:
-    label: Pub/Sub Anomalies
-  google_pubsub_topic.telemetry:
-    label: Pub/Sub Telemetry
-  google_secret_manager_secret.broker_admin:
-    label: Secret Manager Broker Admin
 connect:
   tv_gcp_server.edge_gateway:
   - google_compute_forwarding_rule.mqtt: MQTT TLS 8883
@@ -54,6 +18,17 @@ connect:
   - google_pubsub_topic.telemetry: Bridge
   google_compute_instance.mqtt_broker~2:
   - google_pubsub_topic.telemetry: Bridge
+  google_dataflow_flex_template_job.telemetry:
+  - google_pubsub_subscription.dataflow: Streaming pull
+  - google_bigtable_instance.timeseries: Time series
+  - google_bigquery_table.readings: Readings
+  - google_pubsub_topic.anomalies: Anomalies
+  google_cloud_run_v2_service.maintenance:
+  - google_firestore_database.work_orders: Work order
+  google_looker_instance.plant_dashboards:
+  - google_bigquery_table.readings: SQL queries
+  google_compute_router_nat.egress:
+  - tv_gcp_server.pagerduty: Page on-call
 flows:
   Telemetry:
     description: Sensor readings reach Google Cloud

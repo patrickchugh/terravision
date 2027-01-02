@@ -23,6 +23,7 @@ rules change. It writes skills/terravision-cloud-diagrams/examples/patterns/
 """
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -147,17 +148,12 @@ _INDEX = re.compile(r"\[([^\]]*)\]")
 
 
 def simple_address(address: str) -> str:
-    """Drop module paths and indexes, keeping the type, name and ~N copy.
-
-    TerraVision's pipeline still names availability zones aws_az; patterns use
-    the documented tv_aws_az, which draws the same.
-    """
+    """Drop module paths and indexes, keeping the type, name and ~N copy."""
     copy = ""
     match = re.search(r"~\d+$", address)
     if match:
         copy, address = match.group(0), address[: match.start()]
     address = _INDEX.sub("", _MODULE_PATH.sub("", address))
-    address = re.sub(r"^aws_az\.", "tv_aws_az.", address)
     return address + copy
 
 
@@ -182,12 +178,15 @@ def container_types() -> set:
     """Types drawn as boxes rather than nodes, from every provider's config."""
     sys.path.insert(0, str(ROOT))
     from modules.config import cloud_config_aws, cloud_config_azure, cloud_config_gcp
+    from modules.config.renamed_types import RENAMED_TYPES
 
-    return {
+    types = {
         *cloud_config_aws.AWS_GROUP_NODES,
         *cloud_config_azure.AZURE_GROUP_NODES,
         *cloud_config_gcp.GCP_GROUP_NODES,
     }
+    # The graphs hold the public tv_ names, the configs the pipeline's own
+    return types | {RENAMED_TYPES[t] for t in types if t in RENAMED_TYPES}
 
 
 def prune(graph: dict, keep: set, containers: set) -> dict:
@@ -219,13 +218,17 @@ def drawn(graph: dict) -> tuple:
     (icon, text and the boxes around each), the visible edges between them,
     and the addresses of the drawn nodes.
     """
+    from modules.helpers import public_name
+
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / "g.tvg.json"
         source.write_text(json.dumps(graph))
         subprocess.run(
-            ["terravision", "draw", "--source", str(source), "--format", "dot",
+            [sys.executable, "-m", "terravision.terravision", "draw",
+             "--source", str(source), "--format", "dot",
              "--outfile", str(Path(tmp) / "g")],
             cwd=tmp, check=True, capture_output=True,
+            env={**os.environ, "PYTHONPATH": str(ROOT)},
         )  # fmt: skip
         exported = subprocess.run(
             ["neato", "-n2", "-Tjson0", str(Path(tmp) / "g.dot.dot")],
@@ -245,7 +248,7 @@ def drawn(graph: dict) -> tuple:
         if address is not None and "nodes" not in obj:
             gvid = obj["_gvid"]
             keys[gvid] = (*_node_key(obj), tuple(sorted(boxes.get(gvid, []))))
-            names.add(address)
+            names.add(public_name(address))
     edges = Counter(
         (keys.get(e["tail"]), keys.get(e["head"]))
         for e in data.get("edges", [])

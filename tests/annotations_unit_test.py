@@ -4,7 +4,12 @@ from unittest.mock import patch, MagicMock
 parent_dir = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.append(parent_dir)
 
-from modules.annotations import add_annotations, modify_nodes, modify_metadata
+from modules.annotations import (
+    _fan_out_edge_labels_to_numbered_siblings,
+    add_annotations,
+    modify_metadata,
+    modify_nodes,
+)
 
 
 class TestAddAnnotations(unittest.TestCase):
@@ -143,6 +148,56 @@ class TestModifyMetadata(unittest.TestCase):
         metadata = {"node1": {}}
         result = modify_metadata(annotations, graphdict, metadata)
         self.assertEqual(result, metadata)
+
+
+class TestWildcardsAndSiblings(unittest.TestCase):
+    def test_connect_disconnect_and_remove_match_names_without_their_module(self):
+        graph = {
+            "module.x.aws_lambda_function.a": ["aws_s3_bucket.b"],
+            "aws_lambda_function.c": [],
+            "aws_sqs_queue.q": ["aws_s3_bucket.b"],
+            "aws_iam_role.r": [],
+        }
+        result = modify_nodes(
+            graph,
+            {
+                "connect": {
+                    "aws_lambda*": [{"aws_sqs_queue.q": "sends"}],
+                    "aws_missing.x": ["aws_sqs_queue.q"],
+                },
+                "disconnect": {"aws_lambda*": ["aws_s3_bucket.b"]},
+                "remove": ["aws_iam*", "aws_missing.y"],
+            },
+        )
+        self.assertEqual(
+            result,
+            {
+                "module.x.aws_lambda_function.a": ["aws_sqs_queue.q"],
+                "aws_lambda_function.c": ["aws_sqs_queue.q"],
+                "aws_sqs_queue.q": ["aws_s3_bucket.b"],
+            },
+        )
+
+    def test_edge_labels_reach_siblings_under_their_own_target_names(self):
+        tfdata = {
+            "graphdict": {
+                "aws_fargate.e~1": ["aws_efs_mount_target.t[0]~1"],
+                "aws_fargate.e~2": ["aws_efs_mount_target.t[1]~2"],
+                "aws_fargate.e~3": [],
+            },
+            "meta_data": {
+                "aws_fargate.e~1": {
+                    "edge_labels": [{"aws_efs_mount_target.t[0]~1": "mounts"}, "plain"]
+                },
+                "aws_fargate.e~2": {},
+            },
+        }
+        _fan_out_edge_labels_to_numbered_siblings(tfdata)
+        self.assertEqual(
+            tfdata["meta_data"]["aws_fargate.e~2"]["edge_labels"],
+            [{"aws_efs_mount_target.t[1]~2": "mounts"}, "plain"],
+        )
+        self.assertNotIn("aws_fargate.e~3", tfdata["meta_data"])
 
 
 if __name__ == "__main__":

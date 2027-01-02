@@ -7,10 +7,10 @@
     "aws_alb.ingress~2",
     "aws_alb.ingress~3"
   ],
-  "aws_account.eks_control_plane": [
-    "aws_eks_service.cluster"
+  "tv_aws_account.eks_control_plane": [
+    "tv_aws_eks_service.cluster"
   ],
-  "aws_eks_service.cluster": [
+  "tv_aws_eks_service.cluster": [
     "tv_karpenter.karpenter~1",
     "tv_karpenter.karpenter~2",
     "tv_karpenter.karpenter~3"
@@ -51,17 +51,17 @@
   ],
   "aws_subnet.private~1": [
     "tv_karpenter.karpenter~1",
-    "aws_group.karpenter_nodepool~1",
+    "tv_aws_group.karpenter_nodepool~1",
     "aws_vpc_endpoint.ecr_ec2_sqs~1"
   ],
   "aws_subnet.private~2": [
     "tv_karpenter.karpenter~2",
-    "aws_group.karpenter_nodepool~2",
+    "tv_aws_group.karpenter_nodepool~2",
     "aws_vpc_endpoint.ecr_ec2_sqs~2"
   ],
   "aws_subnet.private~3": [
     "tv_karpenter.karpenter~3",
-    "aws_group.karpenter_nodepool~3",
+    "tv_aws_group.karpenter_nodepool~3",
     "aws_vpc_endpoint.ecr_ec2_sqs~3"
   ],
   "aws_subnet.data~1": [
@@ -106,13 +106,13 @@
   "aws_internet_gateway.igw": [
     "tv_aws_internet.internet"
   ],
-  "aws_group.shared_services": [
+  "tv_aws_group.shared_services": [
     "aws_ecr_repository.images",
     "aws_cloudwatch_log_group.cluster_logs",
     "aws_kms_key.secrets",
     "aws_iam_role.karpenter_controller"
   ],
-  "aws_group.karpenter_nodepool~1": [
+  "tv_aws_group.karpenter_nodepool~1": [
     "aws_instance.on_demand_node~1",
     "aws_spot_instance_request.spot_node~1"
   ],
@@ -121,7 +121,7 @@
     "aws_vpc_endpoint.s3_gateway"
   ],
   "aws_spot_instance_request.spot_node~1": [],
-  "aws_group.karpenter_nodepool~2": [
+  "tv_aws_group.karpenter_nodepool~2": [
     "aws_instance.on_demand_node~2",
     "aws_spot_instance_request.spot_node~2"
   ],
@@ -130,7 +130,7 @@
     "aws_vpc_endpoint.s3_gateway"
   ],
   "aws_spot_instance_request.spot_node~2": [],
-  "aws_group.karpenter_nodepool~3": [
+  "tv_aws_group.karpenter_nodepool~3": [
     "aws_instance.on_demand_node~3",
     "aws_spot_instance_request.spot_node~3"
   ],

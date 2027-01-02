@@ -149,7 +149,7 @@ terravision draw [OPTIONS]
 | `--planfile` | Pre-generated Terraform plan JSON | None | `--planfile plan.json` |
 | `--graphfile` | Pre-generated Terraform graph DOT | None | `--graphfile graph.dot` |
 | `--engine` | Infra engine binary: `terraform`, `tofu` (OpenTofu), or `auto` (detect) | `auto` | `--engine tofu` |
-| `--mockcreds` | Plan AWS or Google Cloud code with placeholder credentials (also tried automatically when credentials are missing). See [Draw prod without prod access](draw-any-environment.md) | False | `--mockcreds` |
+| `--mockcreds` | Plan with placeholder credentials (also tried automatically when credentials are missing). See [Draw prod without prod access](draw-any-environment.md) | False | `--mockcreds` |
 | `--debug` | Enable debug output | False | `--debug` |
 
 ### `terravision visualise`
@@ -193,7 +193,7 @@ terravision visualise [OPTIONS]
 | `--planfile` | Pre-generated Terraform plan JSON | None | `--planfile plan.json` |
 | `--graphfile` | Pre-generated Terraform graph DOT | None | `--graphfile graph.dot` |
 | `--engine` | Infra engine binary: `terraform`, `tofu` (OpenTofu), or `auto` (detect) | `auto` | `--engine tofu` |
-| `--mockcreds` | Plan AWS or Google Cloud code with placeholder credentials (also tried automatically when credentials are missing). See [Draw prod without prod access](draw-any-environment.md) | False | `--mockcreds` |
+| `--mockcreds` | Plan with placeholder credentials (also tried automatically when credentials are missing). See [Draw prod without prod access](draw-any-environment.md) | False | `--mockcreds` |
 | `--state` | Terraform state, to show deployed values in each resource's details panel (see below) | None | `--state state.json` |
 | `--security` | Run a security scanner on the plan and mark its findings (see below): `auto`, `checkov` or `trivy` | None | `--security auto` |
 | `--debug` | Enable debug output | False | `--debug` |
@@ -209,14 +209,22 @@ terravision visualise [OPTIONS]
 - **Escape key** closes the detail panel
 - **Empty/computed fields** hidden by default with a "Show N fields" toggle
 
-**Deployed values from state.** A plan shows ARNs, IDs and endpoints as "known after apply". Pass a state file and each resource's attribute list shows its real values, marked **deployed** (the rest marked **plan**). Where the state contradicts a value the plan states, both are shown, under **plan differs**: usually the code changed since the last apply. TerraVision also lists resources that are in the state but not the code, or the reverse:
+**Deployed values from state.** A plan shows ARNs, IDs and endpoints as "known after apply". Pass a state file and each resource's attribute list shows its real values, marked **deployed** (the rest marked **plan**). Where the state contradicts a value the plan states, both are shown, under **plan differs**: usually the code changed since the last apply. A **Differences** button lists everything that differs, in three groups:
+
+- **Deployed, not in the code**: resources Terraform created that this code no longer has, or never had (deleted from the code without an apply, or deployed from another branch). They are listed, not drawn.
+- **Deployed value differs from the code**: each attribute, with the code's value and the deployed one. The icon has a white tag with "≠" and the number of values.
+- **In the code, not deployed**: the next apply would create these. The icon has a white tag with "+".
+
+Each entry opens its resource, and the list can be saved as Markdown or CSV:
 
 ```bash
 terraform state pull > state.json          # or: terraform show -json > state.json
 terravision visualise --source ./infra --state state.json
 ```
 
-TerraVision never fetches state itself: you pull it with your own access. State holds secrets in plain text, so every value Terraform marks sensitive, and any attribute named like a secret (password, token, private key...), is replaced with `(sensitive)` before it reaches the page. The page still holds deployed values, so share it with care. The MCP tool `generate_interactive_html` takes the same file as `statefile`.
+The state is as of its last apply or refresh. To include settings changed by hand, run `terraform apply -refresh-only` first: it updates the state and leaves the resources alone. A resource created outside Terraform, in the console or by another tool, is in no state, so it cannot be listed. Values the code does not set, and values hidden as secrets, are not compared.
+
+TerraVision never fetches state itself: you pull it with your own access. State holds secrets in plain text, so every value Terraform marks sensitive, and any attribute named like a secret (password, token, private key...), is replaced with `(sensitive)` before it reaches the page, also inside JSON text such as `container_definitions`. The page still holds deployed values, so share it with care. The MCP tool `generate_interactive_html` takes the same file as `statefile`.
 
 **Security findings for review.** The scan is optional: leave `--security` out to draw the page alone. Asked for, it needs Checkov or Trivy installed, and stops with an error saying how to install one if neither is. `--security` runs an infrastructure-as-code scanner on the plan and puts its findings on the page: a warning sign (a triangle with "!") on each resource or box with findings, with the number of findings, coloured by the worst severity (red for critical through green for low; a white sign with a red border when the scanner gives no severity), a **Findings** tab in its details panel, and a **Security** button listing every finding, worst first, each linked to its resource.
 
@@ -229,6 +237,32 @@ terravision visualise --source ./infra --security auto
 |---------|----------|------------|
 | Checkov | Names each resource by its full Terraform address, so every finding lands on the right resource | Severity needs a Prisma Cloud API key; otherwise findings show as UNRATED |
 | Trivy | Rates each finding LOW to CRITICAL | Reports resources from a plan without their module path, so a finding shows on every resource with that type and name |
+
+**Passing findings on.** The Security and Differences lists each have **Save as Markdown** (a checklist for a ticket or an email) and **Save as CSV** (for a spreadsheet). Both work offline. With `--security` or `--state`, TerraVision also writes `<outfile>.findings.json` beside the page, for scripts and assistants, and says where:
+
+```json
+{
+  "format_version": "1.0",
+  "source": "trivy",
+  "findings": [
+    {
+      "address": "aws_db_instance.orders",
+      "drawn_on": ["aws_db_instance.orders"],
+      "id": "AWS-0080",
+      "title": "RDS encryption has not been enabled at a DB Instance level.",
+      "severity": "HIGH",
+      "link": "https://avd.aquasec.com/misconfig/aws-0080"
+    }
+  ],
+  "differences": {
+    "changed": [{"address": "aws_ecs_service.api", "attribute": "desired_count", "plan": 2, "deployed": 7}],
+    "only_in_code": ["aws_sqs_queue.retries"],
+    "only_in_state": [{"address": "aws_instance.bastion", "type": "aws_instance", "name": "bastion", "deployed": {"id": "i-0abc12345def67890"}}]
+  }
+}
+```
+
+`findings` is there only with `--security`, and `differences` only with `--state`. Findings are worst first. Schema: `https://patrickchugh.github.io/terravision/schemas/terravision-findings-1.0.schema.json`. The file can hold deployed values (IDs, ARNs), so share it with care.
 
 `auto` uses Checkov when it is installed, else Trivy. The scanner runs on your machine like Graphviz and Terraform; nothing is sent anywhere. The MCP tool `generate_interactive_html` takes the same choice as `security`.
 
@@ -272,7 +306,7 @@ terravision graphdata [OPTIONS]
 | `--planfile` | Pre-generated Terraform plan JSON | None | `--planfile plan.json` |
 | `--graphfile` | Pre-generated Terraform graph DOT | None | `--graphfile graph.dot` |
 | `--engine` | Infra engine binary: `terraform`, `tofu` (OpenTofu), or `auto` (detect) | `auto` | `--engine tofu` |
-| `--mockcreds` | Plan AWS or Google Cloud code with placeholder credentials (also tried automatically when credentials are missing). See [Draw prod without prod access](draw-any-environment.md) | False | `--mockcreds` |
+| `--mockcreds` | Plan with placeholder credentials (also tried automatically when credentials are missing). See [Draw prod without prod access](draw-any-environment.md) | False | `--mockcreds` |
 
 ### `terravision mcp`
 
@@ -561,7 +595,7 @@ terravision draw --source ./path-to-your-terraform --simplified --outfile overvi
 
 The overview leaves out networks, subnets, security groups, IAM detail and configuration parts (Lambda layers, AgentCore gateway targets, endpoints and policies), bridging arrows through them. IAM is still shown, as counted icons in an IAM box ("IAM roles ×20" pointing at "IAM policies ×24" and at the resources that use a role), and several shared services of one type (ECR repositories, parameters) become one counted icon. Compute in a network with an internet gateway and no NAT gateway gets an arrow to the internet gateway, since the network's box that showed the route is gone. When a full diagram draws more than 60 resources, TerraVision suggests `--simplified` after drawing it.
 
-The full diagram always draws every resource, however many there are of one type. It keeps them readable with boxes instead: IAM roles in one box and IAM policies in another, three or more Lambdas, DynamoDB tables or alarms in a box of their own, and any other type with 10 or more resources (EC2 instances, Fargate tasks, queues...) in its own box too. Three or more arrows between a box's members and one other box or resource are drawn as one thick line between them. Resources inside a network box (a subnet or VPC) stay there, since that shows where they run. Which resource uses which stays in the interactive HTML details.
+The full diagram always draws every resource, however many there are of one type. It keeps them readable with boxes instead: two or more IAM roles in one box and two or more IAM policies in another, two or more shared services in a third, three or more Lambdas, DynamoDB tables or alarms in a box of their own, and any other type with 10 or more resources (EC2 instances, Fargate tasks, queues...) in its own box too. A single resource never gets a group box of its own. Three or more arrows between a box's members and one other box or resource are drawn as one thick line between them. Resources inside a network box (a subnet or VPC) stay there, since that shows where they run. Which resource uses which stays in the interactive HTML details.
 
 ### Amazon Bedrock AgentCore
 
@@ -594,6 +628,23 @@ TerraVision also draws the people and places outside AWS that the infrastructure
 Gateways and runtimes that speak MCP or A2A say so in their label ("AgentCore Gateway Tools (MCP)"), whether they come from `agentcore.json` or Terraform, and a Terraform gateway target with an `mcp_server` endpoint gets its outside server too. Tools that exist only in code (a Lambda's functions, the tool list in a schema file) are not drawn; their names are in the target's details in the interactive HTML, with the runtime's model provider, protocol, network mode and session timeouts.
 
 Environment variable values are only matched against the plan, never copied into the diagram. The exceptions are AWS's own identifiers: Bedrock model IDs and the built-in tool IDs. An outside endpoint is shown by its host name only, and AWS-hosted endpoints (a Lambda function URL) are not drawn as outside servers. Set `TV_AGENTCORE` to a path to use another file, or to `off` to leave the agent layer out.
+
+### Azure AI Foundry and Google Cloud agents
+
+Agent platforms on Azure and Google Cloud are drawn the same way, from Terraform alone:
+
+| | Azure | Google Cloud |
+|---|---|---|
+| Box | "Azure AI Foundry", inside the resource group: the AI account, its projects, model deployments, content filters and connections, and the older AI Foundry hubs | "Agent Platform": Vertex AI Agent Engine, Dialogflow, Customer Engagement Suite agents, Vertex AI Search apps and data stores, RAG corpora and model endpoints |
+| Drawn when | there is a hub, project or model deployment, and at least two parts. A speech or vision account alone gets no box | there is an agent, and at least two parts |
+| Arrows | the account to its projects, models and filters; a project to what it uses; a container app to the project or model it calls | an agent to its tools, data stores, models and the services it calls; a Cloud Run service to the agent it calls |
+| Users | they open a container app with external ingress, or a web app; they call a project directly when no app in the diagram does | they open a Cloud Run service that is not internal, and talk to Dialogflow and Customer Engagement Suite agents; they call an Agent Engine directly when no app in the diagram does |
+| Connections | a project connection becomes an arrow to the search service, database or storage it reaches. One to something outside your Terraform keeps its icon | |
+| Permissions | each role assignment is a dashed arrow labelled with the role | a grant to a service account on a Cloud Run service, secret, search app or agent is a dashed arrow labelled with the role. A grant to anyone else (`allUsers`) stays an icon |
+
+Users are only drawn at what nothing else in the diagram calls: with a load balancer, gateway or another app in front, that is the way in. To leave them out, list `tv_azurerm_users.users` or `tv_gcp_users_icon.users` under `remove:` in `terravision.yml`.
+
+An Azure AI account is drawn with the icon of its `kind`: Azure AI Foundry, Azure OpenAI, Speech, Document Intelligence, Content Safety, Language, Translator or Vision. Agents defined outside Terraform (in the Foundry portal, an SDK or an Agent Development Kit project) are not read.
 
 ### AI-Powered Annotations
 

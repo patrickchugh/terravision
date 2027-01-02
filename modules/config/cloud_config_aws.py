@@ -209,6 +209,7 @@ AWS_SIMPLIFIED_REMOVE_NODES = [
     "aws_iam_instance_profile",
     "aws_iam_group",
     "aws_iam_policy_attachment",
+    "tv_aws_iam",
     # Parts drawn in the full diagram that the overview can do without: a
     # Lambda layer, AgentCore parts that configure a component (a runtime's
     # endpoint, a memory's strategy, gateway targets, rules and policies, a
@@ -225,6 +226,14 @@ AWS_SIMPLIFIED_REMOVE_NODES = [
     "aws_bedrockagentcore_resource_policy",
     "aws_bedrockagentcore_token_vault_cmk",
     "aws_s3vectors_vector_bucket_policy",
+]
+
+# Of the types above, those that list what they give access to. Two resources
+# on one list are not connected to each other, so no arrow joins them when
+# the list is removed.
+AWS_SIMPLIFIED_GRANT_TYPES = [
+    "aws_iam_policy",
+    "aws_iam_role_policy",
 ]
 
 # In simplified mode, each of these types is drawn as one icon with a count
@@ -525,6 +534,11 @@ AWS_SHARED_SERVICES = [
     "aws_secretsmanager",
 ]
 
+# Boxes that hold most of a diagram, so say nothing about one icon in them. An
+# icon in no other box still gets its arrows to and from shared services, which
+# are otherwise left out: without them it would float with no arrow at all.
+AWS_OUTERMOST_BOXES = ["tv_aws_region", "aws_account"]
+
 AWS_ALWAYS_DRAW_LINE = [
     "aws_lb",
     "aws_iam_role",
@@ -657,6 +671,19 @@ AWS_ACRONYMS_LIST = [
     "vpc",
     "vpn",
     "waf",
+    "dms",
+    "tgw",
+    "crm",
+    "dns",
+    "erp",
+    "mgn",
+    "ml",
+    "acl",
+    "cdc",
+    "dlq",
+    "mwaa",
+    "sftp",
+    "emr",
 ]
 
 AWS_NAME_REPLACEMENTS = {
@@ -685,7 +712,49 @@ AWS_NAME_REPLACEMENTS = {
     "s3tables_table_bucket": "S3 Table Bucket",
     "s3vectors": "S3 Vectors",
     "s3vectors_vector_bucket": "S3 Vector Bucket",
+    # Service names Terraform writes as one word
+    "apigatewayv2": "API Gateway",
+    "codeartifact": "CodeArtifact",
+    "codecommit": "CodeCommit",
+    "codeconnections": "CodeConnections",
+    "emrserverless": "EMR Serverless",
+    "globalaccelerator": "Global Accelerator",
+    "lakeformation": "Lake Formation",
+    "networkfirewall": "Network Firewall",
+    "opensearchserverless": "OpenSearch Serverless",
+    "redshiftserverless": "Redshift Serverless",
+    "secretsmanager": "Secrets Manager",
+    "securityhub": "Security Hub",
+    "wafv2": "WAF",
+    # Whole types whose name in full leaves no room for the resource's own name
+    "chatbot_slack_channel_configuration": "Chatbot Slack Channel",
+    "cloudwatch_event_bus": "EventBridge Bus",
+    "cloudwatch_event_rule": "EventBridge Rule",
+    "codeconnections_connection": "CodeConnections",
+    "config_configuration_recorder": "Config Recorder",
+    "dms_replication_instance": "DMS Instance",
+    "dx_connection": "Direct Connect",
+    "ec2_client_vpn_endpoint": "Client VPN",
+    "ec2_transit_gateway_vpc_attachment": "Transit Gateway Attachment",
+    "elasticache_replication_group": "ElastiCache",
+    "elasticache_serverless_cache": "ElastiCache",
+    "globalaccelerator_accelerator": "Global Accelerator",
+    "glue_catalog_database": "Glue Database",
+    "kinesis_firehose_delivery_stream": "Data Firehose",
+    "networkfirewall_firewall": "Network Firewall",
+    "prometheus_workspace": "Prometheus",
+    "rds_aurora_postgres": "Aurora Postgres",
+    "route53_resolver_endpoint": "Route53 Resolver",
+    "secretsmanager_secret": "Secrets Manager",
+    "sns_topic_subscription": "SNS Subscription",
+    "vpc_peering_connection": "VPC Peering",
     "this": "",
+    "bedrockagentcore_api_key_credential_provider": "AgentCore API Key",
+    "bedrockagentcore_code_interpreter": "Code Interpreter",
+    "bedrockagentcore_oauth2_credential_provider": "AgentCore OAuth",
+    "bedrockagentcore_online_evaluation_config": "Online Evaluation",
+    "sagemaker_model_package_group": "Model Registry",
+    "sagemaker_feature_group": "Feature Store",
 }
 
 # Configuration patterns for multi-instance resource detection
@@ -703,6 +772,14 @@ AWS_MULTI_INSTANCE_PATTERNS = [
         "also_expand_attributes": ["security_groups"],
         "resource_pattern": r"\$\{(aws_\w+\.\w+)",
         "description": "ALB/NLB spanning multiple subnets",
+    },
+    {
+        "resource_types": ["aws_lb", "aws_alb", "aws_nlb", "aws_gwlb"],
+        "trigger_attributes": ["subnet_mapping", "dynamic"],
+        "also_expand_attributes": ["security_groups"],
+        # Not the Elastic IP named beside each subnet
+        "resource_pattern": r"\$\{(aws_subnet\.\w+)",
+        "description": "NLB with its subnets in subnet_mapping blocks",
     },
     {
         "resource_types": ["aws_ecs_service"],

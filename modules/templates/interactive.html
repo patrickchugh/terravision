@@ -70,6 +70,18 @@
             line-height: 1;
         }
         .ctrl-btn:hover { background: #e8e8e8; }
+        #btn-differences { width: auto; padding: 0 10px; color: #6d28d9; font-weight: 600; }
+        .panel-list { padding: 14px 16px; }
+        .list-heading { font-weight: 700; margin: 16px 0 8px; }
+        .list-heading:first-child { margin-top: 0; }
+        .list-sign { display: inline-block; min-width: 20px; margin-right: 6px; padding: 0 3px; text-align: center;
+            border: 2px solid #6d28d9; border-radius: 4px; background: #fff; color: #6d28d9; font-weight: 800; }
+        .list-note { color: #8fa3bf; font-size: 12px; margin: 0 0 10px; }
+        .finding .was { color: #8fa3bf; font-size: 12px; overflow-wrap: anywhere; }
+        .export-bar { display: flex; gap: 8px; margin: 0 0 12px; }
+        .export-bar button { background: #16294a; color: #c8d6e5; border: 1px solid #2c4a7c; border-radius: 4px;
+            padding: 5px 10px; font-size: 12px; cursor: pointer; }
+        .export-bar button:hover { background: #1f3a66; }
         #btn-security { width: auto; padding: 0 10px; color: #c0392b; font-weight: 600; }
         .finding { border-left: 3px solid #7f8c8d; padding: 6px 10px; margin: 0 0 8px; background: #0f1f38; }
         .finding .sev { font-size: 11px; font-weight: 700; margin-right: 6px; }
@@ -78,6 +90,7 @@
         .sev-UNRATED, .sev-UNKNOWN { color: #8fa3bf; }
         .finding-CRITICAL { border-left-color: #ff4d4f; } .finding-HIGH { border-left-color: #ff7a45; }
         .finding-MEDIUM { border-left-color: #ffc53d; } .finding-LOW { border-left-color: #73d13d; }
+        .finding-DIFFERENCE { border-left-color: #a78bfa; }
         .finding a { color: #00d4ff; }
         .finding .where { color: #8fa3bf; font-size: 12px; cursor: pointer; text-decoration: underline; }
         .ctrl-btn.active { background: #e8f4fd; border-color: #3498db; color: #3498db; }
@@ -540,6 +553,7 @@
         <button class="ctrl-btn" id="btn-fit" title="Fit diagram to screen">Fit</button>
         <button class="ctrl-btn" id="btn-anim" title="Animate all edges">&#x25B6;</button>
         <button class="ctrl-btn" id="btn-security" title="Security findings" style="display:none"></button>
+        <button class="ctrl-btn" id="btn-differences" title="Differences between the code and what is deployed" style="display:none"></button>
     </div>
 
     <!-- Detail Panel -->
@@ -980,8 +994,9 @@
 
             // Populate tabs
             var planAttrs = (origMeta && Object.keys(origMeta).length > 0) ? origMeta : meta;
-            sectionProcessed.innerHTML = buildAttributes(
-                planAttrs, deployedFor(tfName, origKey), codeFor(tfName, origKey));
+            sectionProcessed.innerHTML = differencesOn(tfName) + buildAttributes(
+                planAttrs, deployedFor(tfName, origKey), codeFor(tfName, origKey), changedFor(tfName, origKey));
+            wireAddresses();
             showFindings(findingsFor(tfName, origKey));
 
             // Activate first tab
@@ -1120,7 +1135,7 @@
 
             var planAttrs = (origMeta && Object.keys(origMeta).length > 0) ? origMeta : meta;
             sectionProcessed.innerHTML = buildAttributes(
-                planAttrs, deployedFor(tfName, tfName), codeFor(tfName, tfName));
+                planAttrs, deployedFor(tfName, tfName), codeFor(tfName, tfName), changedFor(tfName, tfName));
             showFindings(findingsFor(tfName, tfName));
 
             document.querySelectorAll('.panel-tab').forEach(function(t) { t.classList.remove('active'); });
@@ -1134,18 +1149,65 @@
             removeHighlight();
         }
 
-        // Deployed values from a state file (visualise --state). A numbered
-        // copy aws_x.y~2 is the state's aws_x.y[1] when Terraform counted it.
-        function deployedFor(tfName, origKey) {
-            var deployed = TERRAVISION_DATA.deployed || {};
-            var base = tfName.split('~')[0];
-            var copy = tfName.indexOf('~') > -1 ? parseInt(tfName.split('~')[1], 10) : 0;
-            var names = [origKey, tfName, base];
-            if (copy) names.push(base + '[' + (copy - 1) + ']');
+        // The entry for a resource in something keyed by plan address. A
+        // numbered copy aws_x.y~2 is aws_x.y[1] when Terraform counted it.
+        function lookup(byAddress, tfName, origKey) {
+            var names = lookupCandidates(tfName, origKey);
             for (var i = 0; i < names.length; i++) {
-                if (names[i] && deployed[names[i]]) return deployed[names[i]];
+                if (names[i] && byAddress[names[i]]) return byAddress[names[i]];
             }
             return null;
+        }
+
+        // Deployed values from a state file (visualise --state), and how
+        // they differ from the code
+        var DIFFERENCES = TERRAVISION_DATA.differences || {};
+
+        function deployedFor(tfName, origKey) {
+            return lookup(TERRAVISION_DATA.deployed || {}, tfName, origKey) ||
+                lookup(DIFFERENCES.only_in_state_values || {}, tfName, origKey);
+        }
+
+        function changeHtml(d) {
+            function text(value) {
+                return value === null || value === undefined || value === '' ? 'not set' : String(value);
+            }
+            return '<div class="finding finding-DIFFERENCE">' + escapeHtml(d.attribute) +
+                '<div class="was">code: ' + escapeHtml(text(d.plan)) + '</div>' +
+                '<div class="was">deployed: ' + escapeHtml(text(d.deployed)) + '</div>' +
+                '<div class="where" data-address="' + escapeHtml(d.address) + '">' + escapeHtml(d.address) + '</div></div>';
+        }
+
+        // What differs on a drawn icon, above its attributes: it may stand
+        // for several resources (a Fargate icon for an ECS service and task)
+        function differencesOn(tfName) {
+            var drawnOn = TERRAVISION_DATA.drawn_on || {};
+            function here(address) { return (drawnOn[address] || []).indexOf(tfName) > -1; }
+            var changed = (DIFFERENCES.changed || []).filter(function(d) { return here(d.address); });
+            var missing = (DIFFERENCES.only_in_code || []).filter(here);
+            if (!changed.length && !missing.length) return '';
+            return '<div class="panel-list">' +
+                (changed.length ? '<div class="list-heading"><span class="list-sign">\u2260</span>Deployed value differs from the code</div>' : '') +
+                changed.map(function(d) { return changeHtml(d); }).join('') +
+                (missing.length ? '<div class="list-heading"><span class="list-sign">+</span>In the code, not deployed</div>' +
+                    missing.map(function(a) { return '<div class="finding finding-DIFFERENCE">' + escapeHtml(a) + '</div>'; }).join('') : '') +
+                '</div>';
+        }
+
+        function wireAddresses() {
+            sectionProcessed.querySelectorAll('.where').forEach(function(el) {
+                el.addEventListener('click', function() { goTo(el.getAttribute('data-address')); });
+            });
+        }
+
+        // Attribute -> true for each one whose deployed value differs
+        function changedFor(tfName, origKey) {
+            var changed = {};
+            (DIFFERENCES.changed || []).forEach(function(d) { changed[d.address] = changed[d.address] || {}; });
+            (DIFFERENCES.changed || []).forEach(function(d) {
+                changed[d.address][d.attribute.split(/[.\[]/)[0]] = true;
+            });
+            return lookup(changed, tfName, origKey) || {};
         }
 
         // Security findings (visualise --security), by plan address
@@ -1155,7 +1217,7 @@
         function lookupCandidates(tfName, origKey) {
             var base = tfName.split('~')[0];
             var copy = tfName.indexOf('~') > -1 ? parseInt(tfName.split('~')[1], 10) : 0;
-            var names = [origKey, tfName, base];
+            var names = [origKey, tfName, base, String(origKey).replace(/~\d+$/, '')];
             if (copy) names.push(base + '[' + (copy - 1) + ']');
             return names;
         }
@@ -1164,11 +1226,7 @@
 
         function findingsFor(tfName, origKey) {
             if (FINDINGS_BY_NODE[tfName]) return FINDINGS_BY_NODE[tfName];
-            var names = lookupCandidates(tfName, origKey);
-            for (var i = 0; i < names.length; i++) {
-                if (names[i] && FINDINGS[names[i]]) return FINDINGS[names[i]];
-            }
-            return null;
+            return lookup(FINDINGS, tfName, origKey);
         }
 
         function findingHtml(f, address) {
@@ -1185,6 +1243,7 @@
         }
 
         function showFindings(list) {
+            document.querySelector('.panel-tab[data-tab="processed"]').textContent = 'Attributes';
             var tab = document.getElementById('tab-findings');
             var section = document.getElementById('section-findings');
             tab.style.display = list ? '' : 'none';
@@ -1202,12 +1261,7 @@
 
         // How the code computes each attribute (the .tf source, unresolved)
         function codeFor(tfName, origKey) {
-            var code = TERRAVISION_DATA.code || {};
-            var names = lookupCandidates(tfName, origKey);
-            for (var i = 0; i < names.length; i++) {
-                if (names[i] && code[names[i]]) return code[names[i]];
-            }
-            return {};
+            return lookup(TERRAVISION_DATA.code || {}, tfName, origKey) || {};
         }
 
         function hasValue(val) {
@@ -1216,34 +1270,10 @@
                 (typeof val === 'object' && val !== null && Object.keys(val).length === 0));
         }
 
-        // Does the deployed value contradict what the plan states? Parts the
-        // plan leaves open (known after apply, unset) and fields the provider
-        // adds never count as a difference.
-        function contradicts(plan, deployed) {
-            plan = decodeJsonText(plan);
-            deployed = decodeJsonText(deployed);
-            if (plan === UNKNOWN || plan === true || plan === null || plan === undefined) return false;
-            if (Array.isArray(plan)) {
-                if (!Array.isArray(deployed) || deployed.length !== plan.length) return plan.length > 0;
-                for (var i = 0; i < plan.length; i++) {
-                    if (contradicts(plan[i], deployed[i])) return true;
-                }
-                return false;
-            }
-            if (typeof plan === 'object') {
-                if (!deployed || typeof deployed !== 'object') return Object.keys(plan).length > 0;
-                for (var k in plan) {
-                    if (contradicts(plan[k], deployed[k])) return true;
-                }
-                return false;
-            }
-            return String(plan) !== String(deployed);
-        }
-
         // One list of attributes from every source: the deployed value
         // (visualise --state) where the state has one, else the plan's,
         // with how the code computes it underneath.
-        function buildAttributes(plan, deployed, code) {
+        function buildAttributes(plan, deployed, code, changed) {
             plan = plan || {};
             code = code || {};
             var keys = {};
@@ -1287,7 +1317,7 @@
                 if (source) {
                     cell = '<span class="attr-source attr-source-' + source + '">' + source + '</span>' + cell;
                 }
-                if (source === 'deployed' && hasValue(p) && contradicts(p, d)) {
+                if (source === 'deployed' && hasValue(p) && changed[key]) {
                     cell += '<div class="attr-note attr-plan-differs"><span class="attr-note-label">plan differs</span>' +
                         formatValue(p, key + ' (plan)') + '</div>';
                 }
@@ -1471,6 +1501,77 @@
         document.getElementById('panel-close').addEventListener('click', closePanel);
 
         // Click on SVG nodes
+        // Each drawn node or box: its element, and its size before any mark
+        var allMap = Object.assign({}, nodeMap, TERRAVISION_DATA.cluster_id_map || {});
+        var nodeElements = {};
+        var nodeBoxes = {};
+        svg.selectAll('.node, .cluster').each(function() {
+            var titleEl = this.querySelector('title');
+            var gvId = titleEl ? titleEl.textContent.trim() : '';
+            nodeElements[gvId] = this;
+            nodeBoxes[gvId] = this.getBBox();
+        });
+
+        function eachDrawn(mark) {
+            for (var gvId in nodeElements) {
+                if (allMap[gvId]) mark(nodeElements[gvId], allMap[gvId], nodeBoxes[gvId]);
+            }
+        }
+
+        // Show a list in the side panel. Each address in it opens its resource
+        function openList(title, subtitle, heading, kind, html) {
+            panelTitle.textContent = title;
+            panelSubtitle.textContent = subtitle;
+            panelInstanceBadge.style.display = 'none';
+            var saved = (TERRAVISION_DATA.exports || {})[kind];
+            sectionProcessed.innerHTML = '<div class="panel-list">' + (saved ? '<div class="export-bar">' +
+                '<button data-format="md">Save as Markdown</button>' +
+                '<button data-format="csv">Save as CSV</button></div>' : '') + html + '</div>';
+            showFindings(null);
+            document.querySelector('.panel-tab[data-tab="processed"]').textContent = heading;
+            document.querySelectorAll('.panel-tab').forEach(function(t) { t.classList.remove('active'); });
+            document.querySelectorAll('.panel-section').forEach(function(sec) { sec.classList.remove('active'); });
+            document.querySelector('.panel-tab[data-tab="processed"]').classList.add('active');
+            sectionProcessed.classList.add('active');
+            sectionProcessed.querySelectorAll('.export-bar button').forEach(function(el) {
+                el.addEventListener('click', function() {
+                    var format = el.getAttribute('data-format');
+                    saveText((TERRAVISION_DATA.export_name || 'architecture') + '-' + kind + '.' + format,
+                        format === 'csv' ? 'text/csv' : 'text/markdown', saved[format]);
+                });
+            });
+            wireAddresses();
+            relatedSection.style.display = 'none';
+            panel.classList.add('open');
+        }
+
+        // Save text as a file, without a server. The mark at the start tells
+        // Excel that a CSV file is UTF-8
+        function saveText(name, type, text) {
+            var url = URL.createObjectURL(new Blob([type === 'text/csv' ? '\ufeff' : '', text], {type: type + ';charset=utf-8'}));
+            var link = document.createElement('a');
+            link.href = url;
+            link.download = name;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+        }
+
+        // Open a resource: on the diagram when it is drawn, else its details
+        function goTo(address) {
+            var shownBy = ((TERRAVISION_DATA.drawn_on || {})[address] || [])[0] || address;
+            var gvId = Object.keys(allMap).find(function(id) { return allMap[id] === shownBy && nodeElements[id]; });
+            var original = (TERRAVISION_DATA.original_name_map || {})[shownBy] || shownBy;
+            if (gvId && lookupCandidates(shownBy, original).indexOf(address) > -1) {
+                openPanel(gvId, nodeElements[gvId]);
+            } else {
+                // One of several behind an icon, or not drawn: its own details
+                showNonDrawnResource(address);
+            }
+            if (gvId) addHighlight(nodeElements[gvId]);
+        }
+
         // Mark resources with security findings, and list them all
         (function() {
             var total = 0;
@@ -1479,19 +1580,10 @@
             var button = document.getElementById('btn-security');
             button.style.display = '';
             button.textContent = 'Security (' + total + ')';
-            var reverseOrig = {};
             var origMap = TERRAVISION_DATA.original_name_map || {};
-            var nodeElements = {};
-            var allMap = Object.assign({}, nodeMap, TERRAVISION_DATA.cluster_id_map || {});
-            svg.selectAll('.node, .cluster').each(function() {
-                var titleEl = this.querySelector('title');
-                var gvId = titleEl ? titleEl.textContent.trim() : '';
-                nodeElements[gvId] = this;
-                var tfName = allMap[gvId];
-                if (!tfName) return;
+            eachDrawn(function(node, tfName, box) {
                 var list = findingsFor(tfName, origMap[tfName] || tfName);
                 if (!list) return;
-                var box = this.getBBox();
                 var worst = list[0].severity;
                 var colour = {CRITICAL: '#ff4d4f', HIGH: '#ff7a45', MEDIUM: '#faad14', LOW: '#52c41a'}[worst] || '#8fa3bf';
                 // A warning sign (triangle with "!"), coloured by the worst
@@ -1503,9 +1595,10 @@
                 var fill = rated ? colour : '#fff';
                 var edge = rated ? '#fff' : '#e02424';
                 var ink = (!rated || worst === 'MEDIUM' || worst === 'LOW') ? '#1a1a1a' : '#fff';
-                var tipX = box.x + box.width - 40, top = box.y - 30, side = 72;
+                var tipX = box.x + box.width - 40, side = 72;
+                var top = box.y - (d3.select(node).classed('cluster') ? 58 : 30);
                 var h = side * Math.sqrt(3) / 2;
-                var mark = d3.select(this).append('g').attr('class', 'finding-mark');
+                var mark = d3.select(node).append('g').attr('class', 'finding-mark');
                 mark.append('path')
                     .attr('d', 'M' + tipX + ',' + top + ' L' + (tipX + side / 2) + ',' + (top + h) +
                         ' L' + (tipX - side / 2) + ',' + (top + h) + ' Z')
@@ -1524,9 +1617,6 @@
                 mark.append('title').text(list.length + ' security finding(s), worst ' + worst);
             });
             button.addEventListener('click', function() {
-                panelTitle.textContent = 'Security findings';
-                panelSubtitle.textContent = total + ' from ' + (SECURITY.scanner || 'scanner');
-                panelInstanceBadge.style.display = 'none';
                 var rows = [];
                 Object.keys(FINDINGS).sort().forEach(function(address) {
                     FINDINGS[address].forEach(function(f) { rows.push([f, address]); });
@@ -1536,35 +1626,73 @@
                     return ((order[x[0].severity] !== undefined ? order[x[0].severity] : 4) -
                             (order[y[0].severity] !== undefined ? order[y[0].severity] : 4));
                 });
-                sectionProcessed.innerHTML = rows.map(function(r) { return findingHtml(r[0], r[1]); }).join('');
-                showFindings(null);
-                document.querySelectorAll('.panel-tab').forEach(function(t) { t.classList.remove('active'); });
-                document.querySelectorAll('.panel-section').forEach(function(sec) { sec.classList.remove('active'); });
-                document.querySelector('.panel-tab[data-tab="processed"]').classList.add('active');
-                sectionProcessed.classList.add('active');
-                sectionProcessed.querySelectorAll('.where').forEach(function(el) {
-                    el.addEventListener('click', function() {
-                        var address = el.getAttribute('data-address');
-                        var gvId = null;
-                        for (var id in allMap) {
-                            var listed = FINDINGS_BY_NODE[allMap[id]] || [];
-                            if (allMap[id] === address || origMap[allMap[id]] === address ||
-                                listed === FINDINGS[address] ||
-                                (FINDINGS[address] || []).some(function(f) { return listed.indexOf(f) > -1; })) {
-                                gvId = id; break;
-                            }
-                        }
-                        if (gvId && nodeElements[gvId]) {
-                            var nodeEl = nodeElements[gvId];
-                            openPanel(gvId, nodeEl);
-                            addHighlight(nodeEl);
-                        } else {
-                            showNonDrawnResource(address);
-                        }
-                    });
-                });
-                relatedSection && (relatedSection.style.display = 'none');
-                panel.classList.add('open');
+                openList('Security findings', total + ' from ' + (SECURITY.scanner || 'scanner'), 'Full List of Findings', 'security',
+                    rows.map(function(r) { return findingHtml(r[0], r[1]); }).join(''));
+            });
+        })();
+
+        // Mark resources that differ from the code (visualise --state), and
+        // list every difference, with the resources only the state has
+        (function() {
+            var changed = DIFFERENCES.changed || [];
+            var notDeployed = DIFFERENCES.only_in_code || [];
+            var notInCode = DIFFERENCES.only_in_state || [];
+            if (!DIFFERENCES.changed) return;
+            var total = changed.length + notDeployed.length + notInCode.length;
+            var button = document.getElementById('btn-differences');
+            button.style.display = '';
+            button.textContent = 'Differences (' + total + ')';
+            eachDrawn(function(node, tfName, box) {
+                var counts = (DIFFERENCES.by_node || {})[tfName];
+                if (!counts) return;
+                // A white tag at the top left: security findings are
+                // triangles at the top right, flow steps are round
+                // On a box it sits above the border, clear of the box's title
+                var top = box.y - (d3.select(node).classed('cluster') ? 50 : 28);
+                var label = counts.changed ? '\u2260 ' + counts.changed : '+';
+                var width = counts.changed ? 62 + 22 * String(counts.changed).length : 56;
+                var mark = d3.select(node).append('g').attr('class', 'finding-mark difference-mark');
+                mark.append('rect').attr('x', box.x + 4).attr('y', top).attr('width', width).attr('height', 54)
+                    .attr('rx', 8).attr('fill', '#fff').attr('stroke', '#6d28d9').attr('stroke-width', 6)
+                    .attr('stroke-dasharray', counts.changed ? null : '10 6');
+                mark.append('text').attr('x', box.x + 4 + width / 2).attr('y', top + 41)
+                    .attr('text-anchor', 'middle').attr('font-size', 40).attr('font-weight', 800)
+                    .attr('font-family', 'Arial, sans-serif').attr('fill', '#6d28d9').text(label);
+                var says = [];
+                if (counts.changed) says.push(counts.changed + ' deployed value(s) differ from the code');
+                if (counts.not_deployed) says.push(counts.not_deployed + ' resource(s) in the code, not deployed');
+                mark.append('title').text(says.join('; '));
+            });
+
+            function where(address) {
+                return '<div class="where" data-address="' + escapeHtml(address) + '">' + escapeHtml(address) + '</div>';
+            }
+            function entry(html) {
+                return '<div class="finding finding-DIFFERENCE">' + html + '</div>';
+            }
+            function group(sign, title, note, items) {
+                return '<div class="list-heading">' + (sign ? '<span class="list-sign">' + sign + '</span>' : '') +
+                    title + ' (' + items.length + ')</div><div class="list-note">' + note + '</div>' +
+                    items.join('');
+            }
+            button.addEventListener('click', function() {
+                var html = group('', 'Deployed, not in the code',
+                    'Terraform created these, and this code no longer has them or never did. They are not on the diagram.',
+                    notInCode.map(function(r) {
+                        return entry(where(r.address) + Object.keys(r.deployed).map(function(k) {
+                            return '<div class="was">' + escapeHtml(k) + ': ' + escapeHtml(r.deployed[k]) + '</div>';
+                        }).join(''));
+                    }));
+                html += group('\u2260', 'Deployed value differs from the code',
+                    'The code changed since the last apply, or the setting was changed by hand.',
+                    changed.map(function(d) { return changeHtml(d); }));
+                html += group('+', 'In the code, not deployed', 'The next apply would create these.',
+                    notDeployed.map(function(a) { return entry(where(a)); }));
+                html += '<div class="list-note">The state is as of its last apply or refresh: run ' +
+                    '<code>terraform apply -refresh-only</code> before saving it to include changes made by hand. ' +
+                    'Resources created outside Terraform are not in any state, so they cannot be listed here.</div>';
+                openList('Differences', 'between the code and what is deployed',
+                    'Full List of Differences', 'differences', html);
             });
         })();
 

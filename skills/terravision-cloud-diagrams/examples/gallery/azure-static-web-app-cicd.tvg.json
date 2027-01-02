@@ -63,7 +63,7 @@
   "azurerm_public_ip.egress": [
     "azurerm_communication_service.email"
   ],
-  "azurerm_group.shared_services": [
+  "tv_azurerm_group.shared_services": [
     "azurerm_key_vault.secrets",
     "azurerm_application_insights.site",
     "azurerm_log_analytics_workspace.site",

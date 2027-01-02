@@ -3,6 +3,10 @@
 format: '0.3'
 title: Azure web application migrated from on-premises to VM Scale Sets across three zones
 update:
+  azurerm_local_network_gateway.datacenter:
+    label: Local Network Gateway
+  azurerm_database_migration_service.dms:
+    label: Database Migration Service
   azurerm_virtual_network.web:
     address_space:
     - 10.72.0.0/16
@@ -32,44 +36,8 @@ update:
     label: Web Servers (source)
   tv_azurerm_database.sql_server:
     label: SQL Server (source)
-  azurerm_local_network_gateway.datacenter:
-    label: VPN Device
-  azurerm_virtual_network_gateway.vpn:
-    label: VPN Gateway
-  azurerm_application_gateway.web:
-    label: App Gateway WAF v2
-  azurerm_linux_virtual_machine_scale_set.web~1:
-    label: Web VMSS
-  azurerm_linux_virtual_machine_scale_set.web~2:
-    label: Web VMSS
-  azurerm_linux_virtual_machine_scale_set.web~3:
-    label: Web VMSS
-  azurerm_monitor_autoscale_setting.web:
-    label: Autoscale (CPU 60%)
-  azurerm_database_migration_service.dms:
-    label: Database Migration Service
-  azurerm_mssql_database.shop:
-    label: Azure SQL (zone redundant)
-  azurerm_storage_share.content:
-    label: Azure Files Content
-  azurerm_managed_redis.sessions:
-    label: Managed Redis Sessions
-  azurerm_recovery_services_vault.migration:
-    label: Azure Migrate Vault
-  azurerm_bastion_host.admin:
-    label: Azure Bastion
   tv_azurerm_internet.payment_provider:
     label: Payment Provider
-  azurerm_shared_image_gallery.golden_images:
-    label: Compute Gallery Images
-  azurerm_dns_zone.shop:
-    label: Azure DNS
-  azurerm_log_analytics_workspace.web:
-    label: Log Analytics
-  azurerm_private_dns_zone.privatelink:
-    label: Private DNS Zones
-  azurerm_web_application_firewall_policy.waf:
-    label: WAF Policy
 connect:
   azurerm_local_network_gateway.datacenter:
   - azurerm_virtual_network_gateway.vpn: Site-to-site VPN
@@ -77,6 +45,20 @@ connect:
   - azurerm_storage_share.content: SMB 445
   azurerm_private_endpoint.sql:
   - azurerm_mssql_database.shop: TDS 1433
+  tv_azurerm_server.web_servers:
+  - azurerm_local_network_gateway.datacenter: Replication
+  tv_azurerm_users.customers:
+  - azurerm_dns_zone.shop: DNS
+  azurerm_public_ip.app_gateway:
+  - azurerm_application_gateway.web: HTTPS 443
+  azurerm_database_migration_service.dms:
+  - azurerm_private_endpoint.sql: Data sync
+  azurerm_monitor_autoscale_setting.web:
+  - azurerm_linux_virtual_machine_scale_set.web~1: Scale out
+  azurerm_private_endpoint.redis:
+  - azurerm_managed_redis.sessions: Redis TLS 10000
+  azurerm_public_ip.egress:
+  - tv_azurerm_internet.payment_provider: HTTPS 443
 flows:
   Migrate:
     description: The application moves from the data centre

@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Type
 import json
 import sys
 import traceback
@@ -165,6 +165,7 @@ def _enrich_graph_data(
         Enriched tfdata dictionary
     """
     steps = [
+        annotations.use_internal_names,
         interpreter.prefix_module_names,
         lambda t: interpreter.resolve_all_variables(t, debug, already_processed),
         resource_handlers.handle_special_cases,
@@ -183,6 +184,7 @@ def _enrich_graph_data(
         resource_handlers.match_resources,
         graphmaker.handle_numbered_resources,
         graphmaker.drop_links_to_unnumbered_names,
+        annotations.add_entry_points,
         graphmaker.group_repeated_types,
         graphmaker.place_annotation_groups,
     ]
@@ -208,6 +210,150 @@ def _print_graph_debug(outputdict: Dict[str, Any], title: str) -> None:
     """
     click.echo(click.style(f"\n{title}:\n", fg="white", bold=True))
     click.echo(json.dumps(outputdict, indent=4, sort_keys=True))
+
+
+def _load_saved_graph(source: str, annotate: str) -> Dict[str, Any]:
+    """Load a graph (.tvg.json) or replay (tfdata.json) with its annotations."""
+    tfdata = tfwrapper.load_json_source(source)
+    is_replay = "all_resource" in tfdata
+    if annotate and is_replay:
+        # A tfdata.json replay carries the annotations of the run that
+        # wrote it; a file given now replaces them (issue #375)
+        with open(annotate, "r", encoding="utf-8") as file:
+            click.echo(f"  Will use architecture annotation file : {file.name} \n")
+            tfdata["annotations"] = yaml.safe_load(file) or {}
+    elif annotate:
+        tfdata["annotations"] = annotations.load_graph_annotations(
+            annotate, tfdata["graphdict"]
+        )
+        for warning in annotations.apply_edge_labels(
+            tfdata, tfdata["annotations"].get("connect")
+        ) + annotations.apply_attribute_updates(
+            tfdata, tfdata["annotations"].get("update")
+        ):
+            click.echo(click.style(f"  WARNING: {warning}", fg="yellow"))
+    if not is_replay:
+        # Two nodes listing each other draw as one line with arrowheads
+        # at both ends, as they do when drawn from Terraform
+        tfdata["bidirectional_edges"] = helpers.mutual_pairs(tfdata["graphdict"])
+        _print_graph_debug(tfdata["graphdict"], "Loaded JSON graphviz dictionary")
+    return tfdata
+
+
+def _plan_terragrunt(
+    detection: Dict[str, Any],
+    source: str,
+    varfile: List[str],
+    workspace: str,
+    debug: bool,
+    upgrade: bool,
+) -> Dict[str, Any]:
+    """Plan a Terragrunt source, all its modules or the one it holds."""
+    is_multi = detection["is_multi_module"]
+    n = len(detection["child_modules"])
+    mode = f"multi-module, {n} child modules" if is_multi else "single-module"
+    click.echo(
+        click.style(
+            f"\nTerragrunt detected ({mode})\n",
+            fg="cyan",
+            bold=True,
+        )
+    )
+    plan = tgwrapper.tg_run_all_plan if is_multi else tgwrapper.tg_initplan
+    return plan(source, varfile, workspace, debug, upgrade)
+
+
+def _read_terragrunt_source(
+    tfdata: Dict[str, Any], varfile: List[str], annotate: str, debug: bool
+) -> Dict[str, Any]:
+    """Continue a Terragrunt plan: graph building and source parsing."""
+    tfdata = tfwrapper.tf_makegraph(tfdata, debug)
+    # For multi-module: inject cross-module refs now that meta_data is populated
+    dep_info = tfdata.pop("_tg_dependency_info", None)
+    if dep_info:
+        tfdata = tgwrapper._inject_dependency_refs(
+            tfdata,
+            dep_info["per_module_deps"],
+            dep_info["per_module_resources"],
+            dep_info["source_root"],
+        )
+    codepath = tfdata["codepath"]
+    if isinstance(codepath, str):
+        codepath = [codepath]
+    tfdata = fileparser.read_tfsource(codepath, varfile, annotate, tfdata)
+    if debug:
+        helpers.export_tfdata(tfdata)
+    return tfdata
+
+
+def _detect_cloud_provider(tfdata: Dict[str, Any]) -> None:
+    """Detect the cloud provider and store it in tfdata (multi-cloud support)."""
+    try:
+        provider_detection = detect_providers(tfdata)
+        tfdata["provider_detection"] = provider_detection
+        click.echo(
+            click.style(
+                f"\nDetected cloud provider: {provider_detection['primary_provider'].upper()} "
+                f"({provider_detection['resource_counts'][provider_detection['primary_provider']]} resources)\n",
+                fg="cyan",
+                bold=True,
+            )
+        )
+    except Exception as e:
+        raise helpers.TerravisionError(
+            f"Failed to detect cloud provider: {e}", tfdata=tfdata
+        )
+
+
+def _enrich_or_report(
+    tfdata: Dict[str, Any], debug: bool, already_processed: bool
+) -> Dict[str, Any]:
+    """Enrich the graph, showing it before and after.
+
+    Crash-reporting boundary: converts unexpected bugs into a
+    TerravisionError carrying the state at the failure point, so
+    --debug runs get a traceback plus a replayable tfdata.json.
+    """
+    _print_graph_debug(tfdata["graphdict"], "Terraform JSON graph dictionary")
+    try:
+        tfdata = _enrich_graph_data(tfdata, debug, already_processed)
+    except helpers.TerravisionError:
+        raise
+    except Exception as e:
+        raise helpers.TerravisionError(
+            f"Unexpected error while enriching the resource graph: {e}\n"
+            "This is likely a TerraVision bug. Please re-run with --debug "
+            "and open a GitHub issue attaching the traceback and the "
+            "tfdata.json replay file.",
+            tfdata=tfdata,
+        ) from e
+    tfdata["graphdict"] = helpers.sort_graphdict(tfdata["graphdict"])
+    _print_graph_debug(tfdata["graphdict"], "Enriched graphviz dictionary")
+    return tfdata
+
+
+def _add_ai_annotations(
+    tfdata: Dict[str, Any], source: str, aibackend: str, already_processed: bool
+) -> Dict[str, Any]:
+    """Apply new AI annotations, or the ones an earlier run saved."""
+    ai_dict = None
+    if aibackend:
+        ai_dict = llm.generate_ai_annotations(
+            tfdata,
+            aibackend,
+            source_dir=source if isinstance(source, str) else None,
+            output_dir=None,
+        )
+    # Without fresh AI output (no --ai-annotate, or the model call failed),
+    # a saved terravision.ai.yml from an earlier run applies instead, at
+    # the lowest precedence. It was loaded but never applied (issue #214).
+    # Replays (tfdata.json) are left as they were captured, to reproduce
+    # the original run.
+    if not already_processed:
+        ai_dict = ai_dict or tfdata.get("ai_annotations")
+    if ai_dict:
+        tfdata = annotations.apply_ai_annotations(tfdata, ai_dict)
+    return tfdata
 
 
 def compile_tfdata(
@@ -247,132 +393,66 @@ def compile_tfdata(
         )
     elif helpers.is_graph_json_source(source):
         validators.validate_source(source)
-        tfdata = tfwrapper.load_json_source(source)
+        tfdata = _load_saved_graph(source, annotate)
         already_processed = True
-        if annotate and "all_resource" not in tfdata:
-            tfdata["annotations"] = annotations.load_graph_annotations(
-                annotate, tfdata["graphdict"]
-            )
-            for warning in annotations.apply_edge_labels(
-                tfdata, tfdata["annotations"].get("connect")
-            ) + annotations.apply_attribute_updates(
-                tfdata, tfdata["annotations"].get("update")
-            ):
-                click.echo(click.style(f"  WARNING: {warning}", fg="yellow"))
-        elif annotate:
-            # A tfdata.json replay carries the annotations of the run that
-            # wrote it; a file given now replaces them (issue #375)
-            with open(annotate, "r", encoding="utf-8") as file:
-                click.echo(f"  Will use architecture annotation file : {file.name} \n")
-                tfdata["annotations"] = yaml.safe_load(file) or {}
-        if "all_resource" not in tfdata:
-            # Two nodes listing each other draw as one line with arrowheads
-            # at both ends, as they do when drawn from Terraform
-            tfdata["bidirectional_edges"] = helpers.mutual_pairs(tfdata["graphdict"])
-            _print_graph_debug(tfdata["graphdict"], "Loaded JSON graphviz dictionary")
     else:
         validators.validate_source(source)
         # Check for Terragrunt source before falling back to Terraform
         tg_detection = validators.is_terragrunt_source(source)
         if tg_detection["is_terragrunt"]:
-            is_multi = tg_detection["is_multi_module"]
-            n = len(tg_detection["child_modules"])
-            mode = f"multi-module, {n} child modules" if is_multi else "single-module"
-            click.echo(
-                click.style(
-                    f"\nTerragrunt detected ({mode})\n",
-                    fg="cyan",
-                    bold=True,
-                )
+            tfdata = _plan_terragrunt(
+                tg_detection, source, varfile, workspace, debug, upgrade
             )
-            if is_multi:
-                tfdata = tgwrapper.tg_run_all_plan(
-                    source, varfile, workspace, debug, upgrade
-                )
-            else:
-                tfdata = tgwrapper.tg_initplan(
-                    source, varfile, workspace, debug, upgrade
-                )
-            # Continue with standard pipeline: graph building + source parsing
-            tfdata = tfwrapper.tf_makegraph(tfdata, debug)
-            # For multi-module: inject cross-module refs now that meta_data is populated
-            dep_info = tfdata.pop("_tg_dependency_info", None)
-            if dep_info:
-                tfdata = tgwrapper._inject_dependency_refs(
-                    tfdata,
-                    dep_info["per_module_deps"],
-                    dep_info["per_module_resources"],
-                    dep_info["source_root"],
-                )
-            codepath = (
-                [tfdata["codepath"]]
-                if isinstance(tfdata["codepath"], str)
-                else tfdata["codepath"]
-            )
-            tfdata = fileparser.read_tfsource(codepath, varfile, annotate, tfdata)
-            if debug:
-                helpers.export_tfdata(tfdata)
+            tfdata = _read_terragrunt_source(tfdata, varfile, annotate, debug)
         else:
             tfdata = tfwrapper.process_terraform_source(
                 source, varfile, workspace, annotate, debug, upgrade, mockcreds
             )
 
-    # Detect cloud provider and store in tfdata (multi-cloud support)
-    if "all_resource" in tfdata and "provider_detection" not in tfdata:
-        try:
-            provider_detection = detect_providers(tfdata)
-            tfdata["provider_detection"] = provider_detection
-            click.echo(
-                click.style(
-                    f"\nDetected cloud provider: {provider_detection['primary_provider'].upper()} "
-                    f"({provider_detection['resource_counts'][provider_detection['primary_provider']]} resources)\n",
-                    fg="cyan",
-                    bold=True,
-                )
-            )
-        except Exception as e:
-            raise helpers.TerravisionError(
-                f"Failed to detect cloud provider: {e}", tfdata=tfdata
-            )
+    # A graph file is drawn as it is
+    if "all_resource" not in tfdata:
+        return tfdata
+    if "provider_detection" not in tfdata:
+        _detect_cloud_provider(tfdata)
+    tfdata = _enrich_or_report(tfdata, debug, already_processed)
+    return _add_ai_annotations(tfdata, source, aibackend, already_processed)
 
-    if "all_resource" in tfdata:
-        _print_graph_debug(tfdata["graphdict"], "Terraform JSON graph dictionary")
-        try:
-            tfdata = _enrich_graph_data(tfdata, debug, already_processed)
-        except helpers.TerravisionError:
-            raise
-        except Exception as e:
-            # Crash-reporting boundary: convert unexpected bugs into a
-            # TerravisionError carrying the state at the failure point, so
-            # --debug runs get a traceback plus a replayable tfdata.json
-            raise helpers.TerravisionError(
-                f"Unexpected error while enriching the resource graph: {e}\n"
-                "This is likely a TerraVision bug. Please re-run with --debug "
-                "and open a GitHub issue attaching the traceback and the "
-                "tfdata.json replay file.",
-                tfdata=tfdata,
-            ) from e
-        tfdata["graphdict"] = helpers.sort_graphdict(tfdata["graphdict"])
-        _print_graph_debug(tfdata["graphdict"], "Enriched graphviz dictionary")
 
-        ai_dict = None
-        if aibackend:
-            ai_dict = llm.generate_ai_annotations(
-                tfdata,
-                aibackend,
-                source_dir=source if isinstance(source, str) else None,
-                output_dir=None,
+def _warn_of_unused_options(planfile: str, workspace: str, varfile: tuple) -> None:
+    """Say which options a pre-generated plan makes no use of."""
+    if planfile and (workspace != "default" or varfile):
+        click.echo(
+            click.style(
+                "WARNING: --workspace and --varfile are ignored when --planfile is provided.",
+                fg="yellow",
             )
-        # Without fresh AI output (no --ai-annotate, or the model call failed),
-        # a saved terravision.ai.yml from an earlier run applies instead, at
-        # the lowest precedence. It was loaded but never applied (issue #214).
-        # Replays (tfdata.json) are left as they were captured, to reproduce
-        # the original run.
-        if not already_processed:
-            ai_dict = ai_dict or tfdata.get("ai_annotations")
-        if ai_dict:
-            tfdata = annotations.apply_ai_annotations(tfdata, ai_dict)
-    return tfdata
+        )
+
+
+def _outfile_for_provider(outfile: str, tfdata: Dict[str, Any]) -> str:
+    """Output filename with the detected provider at its end."""
+    if not tfdata.get("provider_detection"):
+        return outfile
+    provider = tfdata["provider_detection"].get("primary_provider", "aws")
+    if outfile.endswith(f"-{provider}"):
+        return outfile
+    return f"{outfile}-{provider}"
+
+
+def _attach_or_stop(
+    attach: Callable[[Dict[str, Any], str], List[str]],
+    tfdata: Dict[str, Any],
+    option: str,
+    error: Type[Exception],
+) -> None:
+    """Add what an option asks for to the diagram, or stop on its *error*."""
+    try:
+        for message in attach(tfdata, option):
+            # Information, not a warning: cyan like the tips, not yellow
+            click.echo(click.style(f"\n{message}", fg="cyan"))
+    except error as err:
+        click.echo(click.style(f"\nERROR: {err}", fg="red", bold=True))
+        sys.exit(1)
 
 
 def preflight_check(
@@ -502,7 +582,7 @@ def cli(ctx) -> None:
     "--mockcreds",
     is_flag=True,
     default=False,
-    help="Plan AWS or Google Cloud code with placeholder credentials, for no cloud access at all (also tried automatically when credentials are missing). Data sources that look up existing resources still need real credentials; Azure always does",
+    help="Plan with placeholder credentials, for no cloud access at all (also tried automatically when credentials are missing). Data sources that look up existing resources still need real credentials, and so does Azure on macOS and Windows",
 )
 @click.option(
     "--engine",
@@ -563,17 +643,11 @@ def draw(
     iconsize: int,
     title: str,
 ) -> None:
-    """Draw architecture diagram from Terraform code."""
+    """Draw architecture diagram from Terraform or JSON files."""
     _install_excepthook(debug)
     _show_banner()
 
-    if planfile and (workspace != "default" or varfile):
-        click.echo(
-            click.style(
-                "WARNING: --workspace and --varfile are ignored when --planfile is provided.",
-                fg="yellow",
-            )
-        )
+    _warn_of_unused_options(planfile, workspace, varfile)
     preflight_check(
         ai_annotate if not planfile else None,
         engine=engine,
@@ -607,12 +681,7 @@ def draw(
     if title:
         tfdata.setdefault("annotations", {})["title"] = title
 
-    # Add provider suffix to output filename for non-AWS providers
-    final_outfile = outfile
-    if tfdata.get("provider_detection"):
-        provider = tfdata["provider_detection"].get("primary_provider", "aws")
-        if not outfile.endswith(f"-{provider}"):
-            final_outfile = f"{outfile}-{provider}"
+    final_outfile = _outfile_for_provider(outfile, tfdata)
 
     drawing.render_diagram(tfdata, show, final_outfile, format, source)
     tip = "" if simplified else helpers.simplify_tip(tfdata)
@@ -691,7 +760,7 @@ def draw(
     "--mockcreds",
     is_flag=True,
     default=False,
-    help="Plan AWS or Google Cloud code with placeholder credentials, for no cloud access at all (also tried automatically when credentials are missing). Data sources that look up existing resources still need real credentials; Azure always does",
+    help="Plan with placeholder credentials, for no cloud access at all (also tried automatically when credentials are missing). Data sources that look up existing resources still need real credentials, and so does Azure on macOS and Windows",
 )
 @click.option(
     "--engine",
@@ -721,13 +790,7 @@ def graphdata(
     _install_excepthook(debug)
     _show_banner()
 
-    if planfile and (workspace != "default" or varfile):
-        click.echo(
-            click.style(
-                "WARNING: --workspace and --varfile are ignored when --planfile is provided.",
-                fg="yellow",
-            )
-        )
+    _warn_of_unused_options(planfile, workspace, varfile)
     preflight_check(
         ai_annotate if not planfile else None,
         engine=engine,
@@ -833,7 +896,7 @@ def graphdata(
     "--mockcreds",
     is_flag=True,
     default=False,
-    help="Plan AWS or Google Cloud code with placeholder credentials, for no cloud access at all (also tried automatically when credentials are missing). Data sources that look up existing resources still need real credentials; Azure always does",
+    help="Plan with placeholder credentials, for no cloud access at all (also tried automatically when credentials are missing). Data sources that look up existing resources still need real credentials, and so does Azure on macOS and Windows",
 )
 @click.option(
     "--engine",
@@ -940,13 +1003,7 @@ def visualise(
                 fg="yellow",
             )
         )
-    if planfile and (workspace != "default" or varfile):
-        click.echo(
-            click.style(
-                "WARNING: --workspace and --varfile are ignored when --planfile is provided.",
-                fg="yellow",
-            )
-        )
+    _warn_of_unused_options(planfile, workspace, varfile)
 
     preflight_check(
         ai_annotate if not planfile else None,
@@ -980,31 +1037,18 @@ def visualise(
     if title:
         tfdata.setdefault("annotations", {})["title"] = title
 
-    # Add provider suffix to output filename for non-AWS providers
-    final_outfile = outfile
-    if tfdata.get("provider_detection"):
-        provider = tfdata["provider_detection"].get("primary_provider", "aws")
-        if not outfile.endswith(f"-{provider}"):
-            final_outfile = f"{outfile}-{provider}"
+    final_outfile = _outfile_for_provider(outfile, tfdata)
 
     if statefile:
-        try:
-            for message in state_reader.attach_state(tfdata, statefile):
-                # Information, not a warning: cyan like the tips, not yellow
-                click.echo(click.style(f"\n{message}", fg="cyan"))
-        except state_reader.StateError as err:
-            click.echo(click.style(f"\nERROR: {err}", fg="red", bold=True))
-            sys.exit(1)
+        _attach_or_stop(
+            state_reader.attach_state, tfdata, statefile, state_reader.StateError
+        )
 
     if security:
         click.echo(click.style("\nRunning security scan...", fg="white", bold=True))
-        try:
-            for message in security_scan.attach_findings(tfdata, security):
-                # Information, not a warning: cyan like the tips, not yellow
-                click.echo(click.style(f"\n{message}", fg="cyan"))
-        except security_scan.ScanError as err:
-            click.echo(click.style(f"\nERROR: {err}", fg="red", bold=True))
-            sys.exit(1)
+        _attach_or_stop(
+            security_scan.attach_findings, tfdata, security, security_scan.ScanError
+        )
 
     html_renderer.render_html(tfdata, show, final_outfile, source)
 

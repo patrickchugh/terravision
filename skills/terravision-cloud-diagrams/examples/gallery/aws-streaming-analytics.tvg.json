@@ -67,7 +67,7 @@
   "aws_kinesis_stream.clickstream": [
     "aws_kinesis_firehose_delivery_stream.lake"
   ],
-  "aws_group.event_lake": [
+  "tv_aws_group.event_lake": [
     "aws_kinesis_firehose_delivery_stream.lake",
     "aws_s3_bucket.event_lake",
     "aws_glue_crawler.events",
@@ -92,7 +92,7 @@
     "aws_redshiftserverless_workgroup.analytics~1",
     "aws_redshiftserverless_workgroup.analytics~2"
   ],
-  "aws_group.shared_services": [
+  "tv_aws_group.shared_services": [
     "aws_cloudwatch_log_group.flink",
     "aws_kms_key.streams"
   ]

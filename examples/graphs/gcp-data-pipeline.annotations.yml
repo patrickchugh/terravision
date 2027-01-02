@@ -3,6 +3,8 @@
 format: '0.3'
 title: Google Cloud streaming and batch data platform in a VPC
 update:
+  google_cloud_run_v2_service.recommendations_api:
+    label: Cloud Run Recommender API
   google_compute_subnetwork.processing:
     ip_cidr_range: 10.95.0.0/20
   google_compute_subnetwork.orchestration:

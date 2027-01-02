@@ -30,7 +30,7 @@ Terraform, which TerraVision runs to plan the code, needs credentials the provid
 
 1. **Run Terraform locally** with read-only credentials for any account with the same provider. The plan output stays on your machine.
 2. **Use pre-generated plan files**: run `terraform plan` once (in a trusted environment), export the output, and pass it to TerraVision with `--planfile` and `--graphfile`. The diagramming step then needs no credentials at all. See [Pre-Generated Plan Input](usage-guide.md#pre-generated-plan-input).
-3. **Use placeholder credentials** (AWS and Google Cloud): `--mockcreds` gives Terraform made-up credentials, enough to plan most code. TerraVision also retries with them by itself when a plan fails only for lack of credentials. Azure is not supported yet. See [Draw prod without prod access](draw-any-environment.md).
+3. **Use placeholder credentials**: `--mockcreds` gives Terraform made-up credentials, enough to plan most code. TerraVision also retries with them by itself when a plan fails only for lack of credentials. For Azure code this works on Linux only, which includes CI jobs and the Docker image. See [Draw prod without prod access](draw-any-environment.md).
 
 The exception is code that reads from the target account, such as a data source looking up an existing VPC; see [Draw prod without prod access](draw-any-environment.md#when-the-target-account-is-still-needed).
 
@@ -104,7 +104,7 @@ Yes. OpenTofu's CLI is a drop-in replacement for the Terraform binary on PATH.
 
 The graph is built from `terraform plan` output, which represents the *desired* state declared in your code. If your deployed infrastructure has drifted (manual changes in the console, another tool, etc.), the diagram reflects the code, not the drift. Run `terraform plan` yourself to see the same divergence.
 
-To compare, pass the state to the interactive page: `terravision visualise --source ./infra --state state.json` (from `terraform state pull` or `terraform show -json`). Each resource then shows its deployed values beside the plan's, with any value that differs flagged, and TerraVision lists resources that are in the state but not in the code, and the reverse. See [Usage Guide](usage-guide.md#terravision-visualise).
+To compare, pass the state to the interactive page: `terravision visualise --source ./infra --state state.json` (from `terraform state pull` or `terraform show -json`). Each resource then shows its deployed values beside the plan's, icons whose values differ are marked, and a **Differences** list shows every changed value, the resources that are deployed but not in the code, and the reverse. Run `terraform apply -refresh-only` first to include settings changed by hand. Resources created outside Terraform are in no state, so they are not found. See [Usage Guide](usage-guide.md#terravision-visualise).
 
 ---
 
@@ -164,8 +164,8 @@ Create a `terravision.yml` in your Terraform directory. See the [Annotations Gui
 | Provider         | Status          | Resource types |
 | ---------------- | --------------- | -------------- |
 | **AWS**          | ✅ Full support | 450 types      |
-| **Google Cloud** | ✅ Full support | 267 types      |
-| **Azure**        | ✅ Full support | 263 types      |
+| **Google Cloud** | ✅ Full support | 345 types      |
+| **Azure**        | ✅ Full support | 287 types      |
 
 The full list is on the [Node types](node-types.md) page.
 
@@ -203,7 +203,7 @@ Graphviz isn't installed. See [Troubleshooting → Graphviz Not Found](troublesh
 
 ### "terraform plan" fails inside TerraVision
 
-TerraVision runs `terraform init` and `terraform plan` using your normal Terraform setup, so a plan failure inside TerraVision means the plan would fail outside it too. Run `terraform plan` yourself to debug, then retry. If it fails only because there are no cloud credentials, `--mockcreds` plans AWS and Google Cloud code with placeholder ones (TerraVision tries this by itself when it sees a credentials error). If plan succeeds but TerraVision still fails, that's a TerraVision bug — please open an issue.
+TerraVision runs `terraform init` and `terraform plan` using your normal Terraform setup, so a plan failure inside TerraVision means the plan would fail outside it too. Run `terraform plan` yourself to debug, then retry. If it fails only because there are no cloud credentials, `--mockcreds` plans with placeholder ones (TerraVision tries this by itself when it sees a credentials error). If plan succeeds but TerraVision still fails, that's a TerraVision bug — please open an issue.
 
 ### My diagram is too large / unreadable
 

@@ -65,5 +65,10 @@
   ],
   "google_secret_manager_secret.collector_keys": [],
   "google_logging_project_sink.pipeline": [],
-  "google_monitoring_dashboard.pipeline": []
+  "google_monitoring_dashboard.pipeline": [],
+  "tv_gcp_logical_group.shared_services": [
+    "google_secret_manager_secret.collector_keys",
+    "google_logging_project_sink.pipeline",
+    "google_monitoring_dashboard.pipeline"
+  ]
 }

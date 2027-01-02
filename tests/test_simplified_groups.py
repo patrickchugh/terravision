@@ -58,3 +58,29 @@ def test_flow_still_bridges_through_removed_leaves():
         }
     )
     assert graph["aws_lambda_function.api"] == ["aws_dynamodb_table.orders"]
+
+
+def test_two_resources_named_in_one_policy_are_not_joined():
+    """The role's user reaches both; they do not reach each other (issue #394)."""
+    graph = _simplify(
+        {
+            "aws_lambda_function.copy": ["aws_iam_role.copy"],
+            "aws_iam_role.copy": ["aws_iam_role_policy.copy"],
+            "aws_iam_role_policy.copy": ["aws_s3_bucket.a", "aws_s3_bucket.b"],
+            "aws_s3_bucket.a": ["aws_iam_role_policy.copy"],
+            "aws_s3_bucket.b": ["aws_iam_role_policy.copy"],
+        }
+    )
+    assert graph["aws_lambda_function.copy"] == ["aws_s3_bucket.a", "aws_s3_bucket.b"]
+    assert graph["aws_s3_bucket.a"] == graph["aws_s3_bucket.b"] == []
+
+
+def test_a_user_still_reaches_what_its_policy_names():
+    graph = _simplify(
+        {
+            "aws_iam_user.ci": ["aws_iam_policy.deploy"],
+            "aws_iam_policy.deploy": ["aws_s3_bucket.site"],
+            "aws_s3_bucket.site": ["aws_iam_policy.deploy"],
+        }
+    )
+    assert graph["aws_iam_user.ci"] == ["aws_s3_bucket.site"]

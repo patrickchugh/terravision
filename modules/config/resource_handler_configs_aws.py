@@ -70,8 +70,23 @@ RESOURCE_HANDLER_CONFIGS = {
         ],
     },
     "aws_autoscaling_group": {
-        "description": "Pure Function: Expand autoscaling groups, launch templates and policies to numbered instances per subnet",
-        "additional_handler_function": "expand_autoscaling_groups_to_subnets",
+        "description": "Pure Config-Driven: Expand autoscaling groups to numbered instances per subnet, each with its own launch template and scaling policies",
+        "transformations": [
+            {
+                "operation": "expand_to_numbered_instances",
+                "params": {
+                    "resource_pattern": "aws_autoscaling_group",
+                    "subnet_key": "vpc_zone_identifier",
+                    # A group is drawn as a box: its other links would pull
+                    # what they point at (an EKS cluster) inside it
+                    "inherit_connections": False,
+                    "numbered_children": [
+                        "aws_launch_template",
+                        "aws_autoscaling_policy",
+                    ],
+                },
+            },
+        ],
     },
     "random_string": {
         "description": "Pure Config-Driven: Remove random string resources",
@@ -307,12 +322,31 @@ RESOURCE_HANDLER_CONFIGS = {
         ],
     },
     "aws_vpc": {
-        "description": "Pure Function: Draw each VPC in a box for its region when the VPCs span more than one region (single-region diagrams get no region box)",
-        "additional_handler_function": "aws_handle_vpc_region_grouping",
+        "description": "Pure Config-Driven: Draw each VPC in a box for its region when the VPCs span more than one region (single-region diagrams get no region box)",
+        "transformations": [
+            {
+                "operation": "group_by_provider_region",
+                "params": {
+                    "resource_type": "aws_vpc",
+                    "region_type": "tv_aws_region",
+                },
+            },
+        ],
     },
     "aws_s3_bucket": {
-        "description": "Pure Function: Group S3 buckets by region for cross-region replication scenarios",
-        "additional_handler_function": "aws_handle_s3_cross_region_grouping",
+        "description": "Hybrid: Draw S3 buckets in boxes for their regions when they span more than one, with an arrow for each replication between them",
+        "transformations": [
+            {
+                "operation": "group_by_provider_region",
+                "params": {
+                    "resource_type": "aws_s3_bucket",
+                    "region_type": "tv_aws_region",
+                    "use_default_region": False,
+                    "companion_types": ["aws_s3_bucket_versioning"],
+                },
+            },
+        ],
+        "additional_handler_function": "aws_link_s3_replication",
     },
     "aws_s3_bucket_notification": {
         "description": "Pure Config-Driven: Link S3 notifications to targets + create transitive S3 bucket → target links",
@@ -441,6 +475,26 @@ RESOURCE_HANDLER_CONFIGS = {
             },
         ],
     },
+    "aws_kinesis_firehose_delivery_stream": {
+        "description": "Pure Config-Driven: Point a Firehose stream at where it delivers, the function that transforms its records and its error log; a subscription filter's log group points at the stream",
+        "transformations": [
+            {
+                "operation": "point_along_references",
+                "params": {
+                    "resource_patterns": ["aws_kinesis_firehose_delivery_stream."],
+                    # Not its role or the stream it reads, which point at it
+                    "only_with": [
+                        "aws_s3_bucket.",
+                        "aws_lambda_function.",
+                        "aws_cloudwatch_log_group.",
+                        "aws_opensearch",
+                        "aws_elasticsearch_domain",
+                        "aws_redshift",
+                    ],
+                },
+            },
+        ],
+    },
     "aws_lambda_event_source_mapping": {
         "description": "Pure Config-Driven: Draw each event source (SQS, Kinesis, DynamoDB Streams) straight to the Lambda function it triggers, without the mapping node",
         "transformations": [
@@ -490,6 +544,9 @@ RESOURCE_HANDLER_CONFIGS = {
                         "aws_secretsmanager",
                     ],
                     "group_name": "aws_group.shared_services",
+                    # Every AWS service uses IAM, whether or not the code
+                    # has a resource for it
+                    "always_include": "tv_aws_iam.iam",
                 },
             },
             {
@@ -500,19 +557,18 @@ RESOURCE_HANDLER_CONFIGS = {
                 "params": {
                     "service_patterns": ["aws_bedrockagentcore_", "tv_aws_agentcore_"],
                     "group_name": "aws_group.bedrock_agentcore",
-                    "always_include": "",
                     "skip_contained": True,
                     "minimum": 2,
                 },
             },
             {
-                # IAM roles in a box of their own, always, so IAM reads the
-                # same in every diagram (issue #314)
+                # IAM roles in a box of their own, from two: a box around a
+                # single icon only adds clutter
                 "operation": "group_shared_services",
                 "params": {
                     "service_patterns": ["aws_iam_role."],
                     "group_name": "aws_group.iam_roles",
-                    "always_include": "",
+                    "minimum": 2,
                 },
             },
             {
@@ -528,7 +584,6 @@ RESOURCE_HANDLER_CONFIGS = {
                         "aws_iam_policy_attachment.",
                     ],
                     "group_name": "aws_group.iam_policies",
-                    "always_include": "",
                     "skip_contained": True,
                 },
             },

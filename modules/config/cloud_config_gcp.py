@@ -179,6 +179,16 @@ GCP_AUTO_ANNOTATIONS = [
         "google_compute_address": {
             "link": ["tv_gcp_internet.internet"],
             "arrow": "forward",
+            "unless": {"address_type": ["INTERNAL"]},
+        }
+    },
+    # A private Cloud NAT translates between networks, not to the internet.
+    # Cloud Router gets no such link: it only exchanges routes
+    {
+        "google_compute_router_nat": {
+            "link": ["tv_gcp_internet.internet"],
+            "arrow": "forward",
+            "unless": {"type": ["PRIVATE"]},
         }
     },
     {
@@ -205,6 +215,72 @@ GCP_AUTO_ANNOTATIONS = [
             "arrow": "reverse",
         }
     },
+    # Entry points: what nothing else in the diagram calls is opened by the
+    # users themselves. unless_called: these wait until the arrows have their
+    # directions, so a load balancer, gateway or app in front is the way in
+    # instead. An agent is usually called by the web app in front of it,
+    # while people talk to a Dialogflow or CX Agent Studio agent themselves.
+    {
+        "google_cloud_run_v2_service.": {
+            "link": ["tv_gcp_users_icon.users"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+            "unless_called": True,
+            "unless": {
+                "ingress": [
+                    "INGRESS_TRAFFIC_INTERNAL_ONLY",
+                    "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER",
+                ]
+            },
+        }
+    },
+    {
+        "google_vertex_ai_reasoning_engine.": {
+            "link": ["tv_gcp_users_icon.users"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+            "unless_called": True,
+        }
+    },
+    {
+        "google_dialogflow_agent.": {
+            "link": ["tv_gcp_users_icon.users"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+            "unless_called": True,
+        }
+    },
+    {
+        "google_dialogflow_cx_agent.": {
+            "link": ["tv_gcp_users_icon.users"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+            "unless_called": True,
+        }
+    },
+    {
+        "google_ces_app.": {
+            "link": ["tv_gcp_users_icon.users"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+            "unless_called": True,
+        }
+    },
+    {
+        "google_discovery_engine_chat_engine.": {
+            "link": ["tv_gcp_users_icon.users"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+            "unless_called": True,
+        }
+    },
+]
+
+# Types whose arrow to an app says where it runs, not who calls it (see
+# unless_called in GCP_AUTO_ANNOTATIONS)
+GCP_NOT_CALLERS = [
+    "google_artifact_registry_repository",
+    "google_container_registry",
 ]
 
 # Variant icons for the same service - matches keyword in meta data and changes resource type
@@ -250,6 +326,35 @@ GCP_FORCED_DEST = [
 # Force certain resources to be a origin connection only - original TF node relationships only
 GCP_FORCED_ORIGIN = ["google_dns_managed_zone", "google_compute_global_forwarding_rule"]
 
+# Workloads that reach the internet through Cloud NAT when their subnet has
+# it: the attribute that names the subnet, and what their plan must say
+# (only_if: one of these values; unless_set: not there at all). A VM with an
+# external address goes out on its own, and Cloud Run sends only private
+# traffic through the network unless told otherwise.
+GCP_NAT_LABEL = "Outbound only"
+GCP_NAT_WORKLOADS = {
+    "google_compute_instance.": {
+        "network": "network_interface",
+        "unless_set": "network_interface.access_config",
+    },
+    "google_compute_instance_group_manager.": {
+        "network": "network_interface",
+        "unless_set": "network_interface.access_config",
+    },
+    "google_compute_region_instance_group_manager.": {
+        "network": "network_interface",
+        "unless_set": "network_interface.access_config",
+    },
+    "google_cloud_run_v2_service.": {
+        "network": "template",
+        "only_if": {"template.vpc_access.egress": ["ALL_TRAFFIC"]},
+    },
+    "google_cloud_run_v2_job.": {
+        "network": "template",
+        "only_if": {"template.template.vpc_access.egress": ["ALL_TRAFFIC"]},
+    },
+}
+
 GCP_IMPLIED_CONNECTIONS = {
     "kms_key_name": "google_kms_crypto_key",
     "service_account": "google_service_account",
@@ -275,6 +380,14 @@ GCP_SHARED_SERVICES = [
     "google_container_registry",
     "google_secret_manager_secret",
 ]
+
+# Boxes that hold most of a diagram (see AWS_OUTERMOST_BOXES)
+GCP_OUTERMOST_BOXES = ["tv_gcp_account", "google_project", "tv_gcp_region"]
+
+# Arrow labels have no white ground on Google Cloud's blue: each is drawn in its
+# flow's colour where that reads on the box behind it, else in whichever of
+# these does (white on the blue, dark blue on white and pale boxes)
+GCP_EDGE_LABEL_COLORS = ["#FFFFFF", "#174EA6"]
 
 GCP_ALWAYS_DRAW_LINE = [
     "google_compute_forwarding_rule",
@@ -312,6 +425,26 @@ GCP_ACRONYMS_LIST = [
     "igm",
     "url",
     "http",
+    "ai",
+    "cx",
+    "https",
+    "nat",
+    "ha",
+    "ca",
+    "cdn",
+    "crm",
+    "dlp",
+    "dms",
+    "dns",
+    "erp",
+    "iap",
+    "ml",
+    "mqtt",
+    "psc",
+    "scc",
+    "cdc",
+    "cmek",
+    "ngfw",
 ]
 
 # Drawn as nothing: plumbing with no architectural meaning. Like the AWS list,
@@ -322,6 +455,16 @@ GCP_HIDE_NODES = [
 ]
 
 GCP_NAME_REPLACEMENTS = {
+    "ces_agent": "CX Agent",
+    "dialogflow_cx_agent": "Dialogflow CX Agent",
+    "dialogflow_cx_flow": "Dialogflow CX Flow",
+    "dialogflow_cx_playbook": "Dialogflow CX Playbook",
+    "dialogflow_cx_tool": "Dialogflow CX Tool",
+    "dialogflow_cx_webhook": "Dialogflow CX Webhook",
+    "discovery_engine_data_store": "Vertex AI Search Data",
+    "discovery_engine_search_engine": "Vertex AI Search App",
+    "vertex_ai_endpoint_with_model_garden_deployment": "Model Garden Model",
+    "vertex_ai_reasoning_engine": "Vertex AI Agent Engine",
     "compute_instance": "VM Instance",
     "compute_network": "VPC",
     "compute_subnetwork": "Subnet",
@@ -340,7 +483,69 @@ GCP_NAME_REPLACEMENTS = {
     "service_account": "Service Account",
     "compute_instance_group_manager": "Instance Group Manager",
     "compute": "",
+    # Names as Google Cloud writes them, short enough to leave room for the resource's own
+    "app_engine_application": "App Engine",
+    "app_engine_flexible_app_version": "App Engine",
+    "app_engine_standard_app_version": "App Engine",
+    "artifact_registry_repository": "Artifact Registry",
+    "cloud_run_v2_job": "Cloud Run Job",
+    "cloud_run_v2_service": "Cloud Run",
+    "cloud_run_v2_worker_pool": "Cloud Run Worker Pool",
+    "clouddeploy_delivery_pipeline": "Cloud Deploy",
+    "cloudfunctions2_function": "Cloud Function",
+    "composer_environment": "Cloud Composer",
+    "compute_interconnect_attachment": "VLAN Attachment",
+    "compute_router": "Cloud Router",
+    "compute_router_nat": "Cloud NAT",
+    "container_node_pool": "GKE Node Pool",
+    "memorystore_instance": "Memorystore",
+    "pubsub_subscription": "Subscription",
+    "vertex_ai_featurestore": "Feature Store",
+    "vpc_access_connector": "VPC Connector",
     "this": "",
+    "access_context_manager_service_perimeter": "Service Perimeter",
+    "apigee_instance": "Apigee",
+    "bigtable_instance": "Bigtable",
+    "cloud_asset_folder_feed": "Asset Feed",
+    "cloud_scheduler_job": "Cloud Scheduler",
+    "cloudbuild_trigger": "Cloud Build",
+    "compute_ha_vpn_gateway": "HA VPN",
+    "compute_security_policy": "Cloud Armor",
+    "compute_target_http_proxy": "HTTP Proxy",
+    "compute_target_https_proxy": "HTTPS Proxy",
+    "dataflow_flex_template_job": "Dataflow",
+    "dataflow_job": "Dataflow",
+    "dns_managed_zone": "Cloud DNS",
+    "document_ai_processor": "Document AI",
+    "eventarc_trigger": "Eventarc",
+    "filestore_instance": "Filestore",
+    "firestore_database": "Firestore",
+    "iap_client": "IAP",
+    "identity_platform_config": "Identity Platform",
+    "identity_platform_tenant": "Identity Platform",
+    "kms_crypto_key": "KMS Key",
+    "logging_metric": "Log Metric",
+    "logging_organization_sink": "Org Log Sink",
+    "logging_project_bucket_config": "Log Bucket",
+    "logging_project_sink": "Log Sink",
+    "looker_instance": "Looker",
+    "lustre_instance": "Managed Lustre",
+    "monitoring_alert_policy": "Alert Policy",
+    "monitoring_dashboard": "Dashboard",
+    "monitoring_notification_channel": "Notification Channel",
+    "monitoring_uptime_check_config": "Uptime Check",
+    "network_security_firewall_endpoint": "Cloud NGFW",
+    "privateca_certificate_authority": "CA Service",
+    "redis_instance": "Memorystore",
+    "scc_notification_config": "SCC Notification",
+    "spanner_instance": "Spanner",
+    "transcoder_job": "Transcoder",
+    "vertex_ai_feature_online_store": "Feature Store",
+    "video_transcoder_job_template": "Transcoder Template",
+    "workbench_instance": "Workbench",
+    "workflows_workflow": "Workflows",
+    "workstations_workstation_cluster": "Workstations",
+    "cloudbuildv2": "Cloud Build",
 }
 
 # Configuration patterns for multi-instance resource detection
@@ -396,6 +601,9 @@ GCP_GROUP_LINKS = [
 # and a user coming in are the same line - and a site-to-site VPN tunnel is
 # bidirectional by definition.
 GCP_BIDIRECTIONAL_NODES = ["tv_gcp_internet"]
+
+# A NAT lets traffic out and nothing in, so its arrow to the internet is one-way
+GCP_OUTBOUND_ONLY_NODES = ["google_compute_router_nat"]
 
 
 # What a type is, for the shared graph code (graphmaker._types_on_any_cloud)

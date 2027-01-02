@@ -125,6 +125,20 @@ _NAME_KEYS = (
 )
 
 
+def _project_above(folder: Path) -> Optional[Path]:
+    """The nearest agentcore.json, from a folder up to its repository root."""
+    for candidate_dir in [folder, *folder.parents]:
+        for name in ("agentcore/agentcore.json", "agentcore.json"):
+            candidate = candidate_dir / name
+            if candidate.is_file():
+                return candidate
+        # Stop at the repository root: a file above it belongs to
+        # another project
+        if (candidate_dir / ".git").exists():
+            break
+    return None
+
+
 def find_project(codepath: Any) -> Optional[Path]:
     """The agentcore.json for this source, or None."""
     setting = os.environ.get("TV_AGENTCORE", "").strip()
@@ -137,16 +151,9 @@ def find_project(codepath: Any) -> Optional[Path]:
     for start in paths:
         if not start or not os.path.isdir(str(start)):
             continue
-        folder = Path(str(start)).resolve()
-        for candidate_dir in [folder, *folder.parents]:
-            for name in ("agentcore/agentcore.json", "agentcore.json"):
-                candidate = candidate_dir / name
-                if candidate.is_file():
-                    return candidate
-            # Stop at the repository root: a file above it belongs to
-            # another project
-            if (candidate_dir / ".git").exists():
-                break
+        found = _project_above(Path(str(start)).resolve())
+        if found:
+            return found
     return None
 
 
@@ -523,39 +530,46 @@ class _ProjectReader:
 
     def add_runtimes(self) -> None:
         for runtime in _named(self.project.get("runtimes")):
-            name = runtime["name"]
-            lifecycle = runtime.get("lifecycleConfiguration") or {}
-            variables = runtime.get("envVars") or []
-            node = self.runtimes[name] = self.node_for(
-                RUNTIME,
-                name,
-                {
-                    "protocol": runtime.get("protocol"),
-                    "authorizer_type": runtime.get("authorizerType"),
-                    "environment_variables": [v["name"] for v in _named(variables)],
-                    "endpoints": sorted((runtime.get("endpoints") or {}).keys()),
-                    "model_provider": runtime.get("modelProvider"),
-                    "network_mode": runtime.get("networkMode"),
-                    "idle_session_timeout": lifecycle.get("idleRuntimeSessionTimeout"),
-                    "max_lifetime": lifecycle.get("maxLifetime"),
-                },
-            )
-            self.link_used(runtime.get("executionRoleArn"), node)
-            values = [v.get("value") for v in variables]
-            values = [v for v in values if isinstance(v, str)]
-            for value in values:
-                self.link_variable(value, node)
-            self.link_user_pool(runtime, node)
-            models = [v for v in values if _MODEL_ID.match(v)]
-            model_id = models[-1] if models else None
-            provider = runtime.get("modelProvider") or ("Bedrock" if models else None)
-            model = _model_node(self.tfdata, provider, model_id)
-            if model:
-                # Written runtime -> model: a TerraVision node is not turned
-                # round by reverse_relations
-                _link(self.graph, node, model)
-            for connection in runtime.get("connections") or []:
-                self.link_connection((connection or {}).get("to") or {}, node)
+            self.add_runtime(runtime)
+
+    def add_runtime(self, runtime: Dict[str, Any]) -> None:
+        """A runtime, and everything its settings point it at."""
+        name = runtime["name"]
+        lifecycle = runtime.get("lifecycleConfiguration") or {}
+        variables = runtime.get("envVars") or []
+        node = self.runtimes[name] = self.node_for(
+            RUNTIME,
+            name,
+            {
+                "protocol": runtime.get("protocol"),
+                "authorizer_type": runtime.get("authorizerType"),
+                "environment_variables": [v["name"] for v in _named(variables)],
+                "endpoints": sorted((runtime.get("endpoints") or {}).keys()),
+                "model_provider": runtime.get("modelProvider"),
+                "network_mode": runtime.get("networkMode"),
+                "idle_session_timeout": lifecycle.get("idleRuntimeSessionTimeout"),
+                "max_lifetime": lifecycle.get("maxLifetime"),
+            },
+        )
+        self.link_used(runtime.get("executionRoleArn"), node)
+        values = [v.get("value") for v in variables]
+        values = [v for v in values if isinstance(v, str)]
+        for value in values:
+            self.link_variable(value, node)
+        self.link_user_pool(runtime, node)
+        self.link_model(runtime.get("modelProvider"), values, node)
+        for connection in runtime.get("connections") or []:
+            self.link_connection((connection or {}).get("to") or {}, node)
+
+    def link_model(self, provider: Any, values: List[str], node: str) -> None:
+        """Link a runtime to the model its settings or variables name."""
+        models = [v for v in values if _MODEL_ID.match(v)]
+        provider = provider or ("Bedrock" if models else None)
+        model = _model_node(self.tfdata, provider, models[-1] if models else None)
+        if model:
+            # Written runtime -> model: a TerraVision node is not turned
+            # round by reverse_relations
+            _link(self.graph, node, model)
 
     def link_variable(self, value: str, node: str) -> None:
         """Link what an environment variable points the runtime at."""
@@ -611,25 +625,33 @@ class _ProjectReader:
 
     def add_evaluations(self) -> None:
         for evaluator in _named(self.project.get("evaluators")):
-            node = self.evaluators[evaluator["name"]] = self.node_for(
-                EVALUATOR, evaluator["name"], {"level": evaluator.get("level")}
-            )
-            config = evaluator.get("config") or {}
-            self.link_judge(config.get("llmAsAJudge") or {}, node)
-            external = (config.get("codeBased") or {}).get("external") or {}
-            for function in self.plan_nodes(external.get("lambdaArn")):
-                _link(self.graph, node, function)
+            self.add_evaluator(evaluator)
         for config in _named(self.project.get("onlineEvalConfigs")):
-            online = self.node_for(
-                ONLINE_EVAL,
-                config["name"],
-                {"sampling_rate": config.get("samplingRate")},
-            )
-            if config.get("agent") in self.runtimes:
-                _link(self.graph, self.runtimes[config["agent"]], online)
-            for name in config.get("evaluators") or []:
-                if name in self.evaluators:
-                    _link(self.graph, self.evaluators[name], online)
+            self.add_online_evaluation(config)
+
+    def add_evaluator(self, evaluator: Dict[str, Any]) -> None:
+        """An evaluator, and the model or function that judges for it."""
+        node = self.evaluators[evaluator["name"]] = self.node_for(
+            EVALUATOR, evaluator["name"], {"level": evaluator.get("level")}
+        )
+        config = evaluator.get("config") or {}
+        self.link_judge(config.get("llmAsAJudge") or {}, node)
+        external = (config.get("codeBased") or {}).get("external") or {}
+        for function in self.plan_nodes(external.get("lambdaArn")):
+            _link(self.graph, node, function)
+
+    def add_online_evaluation(self, config: Dict[str, Any]) -> None:
+        """An online evaluation, linked to what it watches and uses."""
+        online = self.node_for(
+            ONLINE_EVAL,
+            config["name"],
+            {"sampling_rate": config.get("samplingRate")},
+        )
+        if config.get("agent") in self.runtimes:
+            _link(self.graph, self.runtimes[config["agent"]], online)
+        for name in config.get("evaluators") or []:
+            if name in self.evaluators:
+                _link(self.graph, self.evaluators[name], online)
 
     def link_judge(self, judge: Dict[str, Any], node: str) -> None:
         """Link an evaluator to the model that judges for it."""
@@ -691,6 +713,26 @@ def inject_agentcore_project(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     return tfdata
 
 
+def _runtime_protocol(meta: Dict[str, Any]) -> Any:
+    """Protocol of a runtime, from agentcore.json or its Terraform block."""
+    protocol = meta.get("protocol")
+    if isinstance(protocol, str):
+        return protocol
+    configs = meta.get("protocol_configuration") or [{}]
+    first = configs[0] if isinstance(configs, list) and configs else {}
+    return first.get("server_protocol") if isinstance(first, dict) else None
+
+
+def _protocol_label(kind: str, meta: Dict[str, Any]) -> Optional[str]:
+    """What a gateway or runtime speaks, as its label says it, or None."""
+    if kind == GATEWAY:
+        return "MCP" if str(meta.get("protocol_type")).upper() == "MCP" else None
+    if kind != RUNTIME:
+        return None
+    text = _PROTOCOL_LABELS.get(str(_runtime_protocol(meta)).upper())
+    return "MCP tool" if text and meta.get("mcp_tool") else text
+
+
 def enrich_agentcore(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Mark MCP and A2A parts, and draw the MCP servers a gateway calls.
 
@@ -706,29 +748,16 @@ def enrich_agentcore(tfdata: Dict[str, Any]) -> Dict[str, Any]:
         meta = metadata.get(node) or {}
         if not isinstance(meta, dict):
             continue
-        pretty = helpers.pretty_name(node).replace("\n", " ")
-        if kind == GATEWAY and str(meta.get("protocol_type")).upper() == "MCP":
-            _label(tfdata, node, f"{pretty} (MCP)")
-        elif kind == RUNTIME:
-            protocol = meta.get("protocol")
-            if not isinstance(protocol, str):
-                configs = meta.get("protocol_configuration") or [{}]
-                first = configs[0] if isinstance(configs, list) and configs else {}
-                protocol = (
-                    first.get("server_protocol") if isinstance(first, dict) else None
-                )
-            text = _PROTOCOL_LABELS.get(str(protocol).upper())
-            if text and meta.get("mcp_tool"):
-                text = "MCP tool"
-            if text:
-                _label(tfdata, node, f"{pretty} ({text})")
-        elif kind == TARGET:
+        text = _protocol_label(kind, meta)
+        if text:
+            pretty = helpers.pretty_name(node).replace("\n", " ")
+            _label(tfdata, node, f"{pretty} ({text})")
+        if kind == TARGET:
             endpoint = _find_key(meta.get("target_configuration"), "endpoint")
             host = _host(endpoint)
             if host:
-                _link(
-                    graph, node, _outside(tfdata, f"MCP server {host}", {"host": host})
-                )
+                server = _outside(tfdata, f"MCP server {host}", {"host": host})
+                _link(graph, node, server)
     return tfdata
 
 

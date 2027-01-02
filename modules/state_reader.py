@@ -15,24 +15,18 @@ Accepted formats:
 TerraVision never fetches remote state itself, so it still needs no access to
 a backend or cloud account: the user pulls the state with their own access.
 
-State holds secrets in plain text. Every value Terraform marks sensitive is
-replaced with "(sensitive)", and so is any attribute whose name says it holds
-a secret (password, token, private key...), before anything reaches the page.
+State holds secrets in plain text: ``modules/redaction.py`` hides them before
+anything reaches the page.
 """
 
 import json
 import re
+from itertools import takewhile
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-REDACTED = "(sensitive)"
-
-# Attribute names that hold secrets whether or not the provider marks them
-_SECRET_NAMES = re.compile(
-    r"(password|passwd|secret|token|private_key|api_key|access_key|credential"
-    r"|connection_string|auth_key|master_key|client_secret|sas)",
-    re.IGNORECASE,
-)
+from modules.redaction import redact
+from modules.state_differences import differences, planned_values, shown
 
 
 class StateError(ValueError):
@@ -64,7 +58,7 @@ def _from_show_json(module: Dict[str, Any]) -> Iterable[Tuple[str, Dict[str, Any
         if resource.get("mode") != "managed" or "address" not in resource:
             continue
         values = resource.get("values") or {}
-        yield resource["address"], _redact(
+        yield resource["address"], redact(
             values, resource.get("sensitive_values") or {}
         )
     for child in module.get("child_modules") or []:
@@ -87,47 +81,42 @@ def _from_raw_state(resources: List[Dict[str, Any]]) -> Iterable[Tuple[str, Dict
             else:
                 address = base
             values = instance.get("attributes") or {}
-            yield address, _redact(
+            yield address, redact(
                 values, _paths_to_mask(instance.get("sensitive_attributes") or [])
             )
 
 
+def _step_name(step: Any) -> Optional[str]:
+    """The attribute, map key or list index a path step names, as text.
+
+    Raw state writes an attribute as {"value": "tags"} and a key or index as
+    {"value": {"value": 0, "type": "number"}}.
+    """
+    name = step.get("value") if isinstance(step, dict) else None
+    if isinstance(name, dict):
+        name = name.get("value")
+    return None if name is None or isinstance(name, (dict, list)) else str(name)
+
+
 def _paths_to_mask(paths: List[Any]) -> Dict[str, Any]:
-    """Raw state's list of sensitive paths, as a show-json style mask."""
+    """Raw state's list of sensitive paths, as a show-json style mask.
+
+    A path with a step that names nothing hides everything from there on.
+    """
     mask: Dict[str, Any] = {}
     for path in paths:
         steps = path if isinstance(path, list) else [path]
-        node = mask
-        names = [s.get("value") for s in steps if isinstance(s, dict) and "value" in s]
+        names = list(takewhile(lambda n: n is not None, map(_step_name, steps)))
         if not names:
             continue
+        node = mask
         for name in names[:-1]:
-            child = node.get(str(name))
-            if not isinstance(child, dict):
-                child = node[str(name)] = {}
-            node = child
-        node[str(names[-1])] = True
+            node = node.setdefault(name, {})
+            if node is True:
+                break  # all of it is hidden already
+        else:
+            node[names[-1]] = True
     return mask
-
-
-def _redact(value: Any, mask: Any, key: str = "") -> Any:
-    """``value`` with every sensitive part replaced by REDACTED."""
-    if mask is True or (key and _SECRET_NAMES.search(key) and value not in (None, "")):
-        return REDACTED
-    if isinstance(value, dict):
-        sub = mask if isinstance(mask, dict) else {}
-        return {k: _redact(v, sub.get(k, False), k) for k, v in value.items()}
-    if isinstance(value, list):
-        if isinstance(mask, list):
-            return [
-                _redact(v, mask[i] if i < len(mask) else False, key)
-                for i, v in enumerate(value)
-            ]
-        sub = mask if isinstance(mask, dict) else {}
-        return [_redact(v, sub.get(str(i), False), key) for i, v in enumerate(value)]
-    if isinstance(value, str) and "PRIVATE KEY-----" in value:
-        return REDACTED
-    return value
 
 
 def match_to_diagram(
@@ -171,21 +160,51 @@ _ADDRESS = re.compile(
 )
 
 
+def _changed_values(
+    tfdata: Dict[str, Any], state: Dict[str, Dict[str, Any]]
+) -> List[Dict[str, Any]]:
+    """Every deployed value that is not what the plan states."""
+    return [
+        {
+            "address": address,
+            "attribute": attribute,
+            "plan": shown(plan),
+            "deployed": shown(value),
+        }
+        for address, planned in sorted(planned_values(tfdata).items())
+        if address in state
+        for attribute, plan, value in differences(planned, state[address])
+    ]
+
+
 def attach_state(tfdata: Dict[str, Any], path: str) -> List[str]:
     """Add a state file's deployed values to ``tfdata`` for the HTML page.
 
     Returns the messages to show: how much matched, the drift, and a
     reminder that the page now holds deployed values.
     """
-    deployed, only_state, only_code = match_to_diagram(load_state(path), tfdata)
+    state = load_state(path)
+    deployed, only_state, only_code = match_to_diagram(state, tfdata)
+    changed = _changed_values(tfdata, state)
     tfdata["deployed_state"] = deployed
-    tfdata["state_drift"] = {"only_in_state": only_state, "only_in_code": only_code}
+    tfdata["state_drift"] = {
+        "changed": changed,
+        "only_in_code": only_code,
+        "only_in_state": only_state,
+        "only_in_state_values": {address: state[address] for address in only_state},
+    }
     messages = [
         f"State: deployed values for {len(deployed)} resource(s) added to the "
         "details panel, marked deployed. Values Terraform marks sensitive, and "
         "attributes named like secrets, are replaced with (sensitive), but the "
         "page holds deployed values (ARNs, IDs, endpoints): share it with care."
     ]
+    if changed:
+        resources = {difference["address"] for difference in changed}
+        messages.append(
+            f"Deployed values that differ from the code: {len(changed)} on "
+            f"{len(resources)} resource(s)"
+        )
     if only_state:
         messages.append(
             f"In the state but not in the code ({len(only_state)}): "

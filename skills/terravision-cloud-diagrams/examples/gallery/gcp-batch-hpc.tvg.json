@@ -86,5 +86,10 @@
   ],
   "google_secret_manager_secret.market_feed": [],
   "google_logging_project_sink.batch": [],
-  "google_kms_key_ring.risk": []
+  "google_kms_key_ring.risk": [],
+  "tv_gcp_logical_group.shared_services": [
+    "google_secret_manager_secret.market_feed",
+    "google_logging_project_sink.batch",
+    "google_kms_key_ring.risk"
+  ]
 }

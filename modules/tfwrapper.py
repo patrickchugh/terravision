@@ -10,9 +10,11 @@ import os
 import re
 import copy
 import shutil
+from contextlib import nullcontext
 from pathlib import Path
 import subprocess
 import click
+import modules.azure_signin as azure_signin
 import modules.gitlibs as gitlibs
 import modules.mockcreds as mockcreds
 import modules.helpers as helpers
@@ -317,7 +319,7 @@ def _select_workspace(workspace, debug):
         )
 
 
-def _run_terraform_plan(vfiles, tfplan_path, debug, mock=False):
+def _run_terraform_plan(vfiles, tfplan_path, debug, env=None):
     """Run terraform plan to a binary plan file and return the result.
 
     Output is captured so a failure can be inspected (missing credentials,
@@ -334,13 +336,12 @@ def _run_terraform_plan(vfiles, tfplan_path, debug, mock=False):
     for vf in vfiles:
         plan_cmd.extend(["-var-file", vf])
     plan_cmd.extend(["-out", tfplan_path])
-    env = mockcreds.mock_env(_tf_env()) if mock else _tf_env()
     result = subprocess.run(
         plan_cmd,
         capture_output=True,
         text=True,
         stdin=subprocess.DEVNULL,
-        env=env,
+        env=env or _tf_env(),
     )
     if debug:
         click.echo(result.stdout)
@@ -358,14 +359,41 @@ def _plan_failed(result, debug):
     )
 
 
-def _enable_mockcreds(codepath, override_dest):
-    """Add placeholder-credential provider blocks to the run-time override."""
-    if mockcreds.needs_azure_login(codepath):
+def _plan_with_placeholders(codepath, override_dest, vfiles, tfplan_path, debug):
+    """Plan with placeholder credentials in the run-time override file.
+
+    Azure providers need somewhere to sign in, so a stand-in service runs on
+    this machine until the plan is done.
+    """
+    azure = mockcreds.uses_azure(codepath)
+    if azure and not azure_signin.is_supported():
         _tf_error(mockcreds.AZURE_NEEDS_LOGIN)
-    blocks = mockcreds.mock_blocks(codepath)
-    if override_dest and blocks:
-        with open(override_dest, "a") as handle:
-            handle.write("\n" + blocks)
+    service = azure_signin.SignInServer(temp_dir.name) if azure else nullcontext()
+    with service as signin:
+        blocks = mockcreds.mock_blocks(codepath, signin.host if signin else "")
+        if override_dest and blocks:
+            with open(override_dest, "a") as handle:
+                handle.write("\n" + blocks)
+        env = mockcreds.mock_env(_tf_env())
+        if signin:
+            env["SSL_CERT_FILE"] = signin.trust_file
+        return _run_terraform_plan(vfiles, tfplan_path, debug, env)
+
+
+def _explain_failed_lookups(output: str) -> None:
+    """Name the data sources that placeholder credentials could not read."""
+    lookups = mockcreds.data_sources_in_error(output)
+    if lookups:
+        click.echo(
+            click.style(
+                "\nWith placeholder credentials, these data sources cannot look "
+                "up existing resources: " + ", ".join(lookups) + ". Use real "
+                "credentials (read-only is enough), or plan elsewhere and draw "
+                "with --planfile and --graphfile.",
+                fg="yellow",
+                bold=True,
+            )
+        )
 
 
 def _plan_with_credentials_fallback(
@@ -375,16 +403,18 @@ def _plan_with_credentials_fallback(
 
     Returns whether the plan that worked used placeholder credentials.
     """
+    plan_args = (vfiles, tfplan_path, debug)
     if use_mock:
-        _enable_mockcreds(codepath, override_dest)
-    result = _run_terraform_plan(vfiles, tfplan_path, debug, mock=use_mock)
+        result = _plan_with_placeholders(codepath, override_dest, *plan_args)
+    else:
+        result = _run_terraform_plan(*plan_args, _tf_env())
     output = (result.stderr or "") + (result.stdout or "")
     if (
         result.returncode != 0
         and not use_mock
         and mockcreds.is_credential_error(output)
     ):
-        if mockcreds.needs_azure_login(codepath):
+        if mockcreds.uses_azure(codepath) and not azure_signin.is_supported():
             click.echo(click.style(f"\n{mockcreds.AZURE_NEEDS_LOGIN}", fg="yellow"))
             _plan_failed(result, debug)
         click.echo(
@@ -396,22 +426,11 @@ def _plan_with_credentials_fallback(
             )
         )
         use_mock = True
-        _enable_mockcreds(codepath, override_dest)
-        result = _run_terraform_plan(vfiles, tfplan_path, debug, mock=True)
+        result = _plan_with_placeholders(codepath, override_dest, *plan_args)
         output = (result.stderr or "") + (result.stdout or "")
     if result.returncode != 0:
-        lookups = mockcreds.data_sources_in_error(output) if use_mock else []
-        if lookups:
-            click.echo(
-                click.style(
-                    "\nWith placeholder credentials, these data sources cannot look "
-                    "up existing resources: " + ", ".join(lookups) + ". Use real "
-                    "credentials (read-only is enough), or plan elsewhere and draw "
-                    "with --planfile and --graphfile.",
-                    fg="yellow",
-                    bold=True,
-                )
-            )
+        if use_mock:
+            _explain_failed_lookups(output)
         _plan_failed(result, debug)
     return use_mock
 
@@ -619,6 +638,43 @@ def _detect_provider(tfdata):
     return detected_provider
 
 
+def _planned_node(resource: Dict[str, Any]) -> str:
+    """Graph name of a resource in the plan, with its count or for_each index."""
+    node = str(resource["address"])
+    index = resource.get("index")
+    if isinstance(index, int):
+        # Numeric count index: append the ~N suffix that the rest
+        # of the codebase matches on (aws_subnet.private[0]~1).
+        return node + "~" + str(index + 1)
+    if index is not None and not node.endswith('["' + str(index) + '"]'):
+        # for_each key: `address` already carries it as ["key"], so
+        # appending again produced a doubled ["key"][key] name that
+        # matched nothing. Only append when the address lacks it.
+        return node + "[" + str(index) + "]"
+    return node
+
+
+def _planned_attributes(resource: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """A resource's attributes after apply, or None when it is to be deleted."""
+    details = resource["change"]["after"]
+    if details is None:
+        return None
+    # Mark fields that are "known after apply" without overwriting real values
+    for k, v in resource["change"]["after_unknown"].items():
+        if k not in details or details[k] is None:
+            details[k] = v
+    # Add module name if resource is in a module
+    if "module." in resource["address"]:
+        # The module block's name without its for_each key or
+        # count index: variables are filed under per_team, not
+        # per_team["a"] (issue #295)
+        innermost = helpers._address_parts(resource["module_address"])[-1]
+        details["module"] = innermost.split("[", 1)[0]
+    else:
+        details["module"] = "main"
+    return details
+
+
 def setup_tfdata(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Initialize tfdata data structures from terraform plan.
 
@@ -639,44 +695,18 @@ def setup_tfdata(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     tfdata["hidden"] = hidden_nodes
     tfdata["annotations"] = dict()
     # Create nodes from resources in plan
-    for object in tfdata["tf_resources_created"]:
+    for resource in tfdata["tf_resources_created"]:
         # Only process managed resources (not data sources)
-        if object["mode"] == "managed":
-            node = str(object["address"])
-            # Handle count/for_each indexed resources
-            index = object.get("index")
-            if index is not None:
-                if isinstance(index, int):
-                    # Numeric count index: append the ~N suffix that the rest
-                    # of the codebase matches on (aws_subnet.private[0]~1).
-                    node = node + "~" + str(index + 1)
-                elif not node.endswith('["' + str(index) + '"]'):
-                    # for_each key: `address` already carries it as ["key"], so
-                    # appending again produced a doubled ["key"][key] name that
-                    # matched nothing. Only append when the address lacks it.
-                    node = node + "[" + str(index) + "]"
-            # Initialize node with empty connections
-            tfdata["graphdict"][node] = list()
-            tfdata["node_list"].append(node)
-            # Collect resource metadata from plan
-            details = object["change"]["after"]
-            if details is not None:
-                # Mark fields that are "known after apply" without overwriting real values
-                for k, v in object["change"]["after_unknown"].items():
-                    if k not in details or details[k] is None:
-                        details[k] = v
-                # Add module name if resource is in a module
-                if "module." in object["address"]:
-                    # The module block's name without its for_each key or
-                    # count index: variables are filed under per_team, not
-                    # per_team["a"] (issue #295)
-                    modname = helpers._address_parts(object["module_address"])[
-                        -1
-                    ].split("[", 1)[0]
-                    details["module"] = modname
-                else:
-                    details["module"] = "main"
-                tfdata["meta_data"][node] = details
+        if resource["mode"] != "managed":
+            continue
+        node = _planned_node(resource)
+        # Initialize node with empty connections
+        tfdata["graphdict"][node] = list()
+        tfdata["node_list"].append(node)
+        # Collect resource metadata from plan
+        details = _planned_attributes(resource)
+        if details is not None:
+            tfdata["meta_data"][node] = details
     # Remove duplicates from node list
     tfdata["node_list"] = list(dict.fromkeys(tfdata["node_list"]))
     return tfdata
@@ -774,6 +804,43 @@ def _without_keys(address: str) -> str:
     return ".".join(p.split("[", 1)[0] for p in parts)
 
 
+def _node_for_graph_name(name: str, graphdict: Dict[str, List[str]]) -> str:
+    """The one numbered node a generic graph name stands for, else the name."""
+    if name in graphdict:
+        return name
+    matches = [k for k in graphdict if k.startswith(name)]
+    return matches[0] if len(matches) == 1 else name
+
+
+def _add_graph_edge(
+    node: str,
+    target: str,
+    graphdict: Dict[str, List[str]],
+    reverse_arrow_list: List[str],
+) -> None:
+    """Add one terraform graph edge from a node to *target*, if it is drawn."""
+    # terraform graph names a resource per module call; the node
+    # may sit in one instance of it (issue #298)
+    tail_name = _in_same_instance(target, node)
+    if not any(tail_name in k for k in graphdict):
+        return
+    conn = _node_for_graph_name(tail_name, graphdict)
+    # Normal arrow (node points to connection)
+    origin, destination = node, conn
+    # Handle reverse arrow resources (connection points to node).
+    # The reverse_arrow_list entries are prefixes (e.g.
+    # "aws_cloudfront") that must match against the full
+    # resource type (e.g. "aws_cloudfront_distribution").
+    if target.split(".")[0].startswith(tuple(reverse_arrow_list)):
+        origin, destination = conn, node
+        graphdict.setdefault(conn, list())
+    # Skip multi-instance resources
+    if helpers.has_own_index(origin):
+        return
+    if destination not in graphdict[origin]:
+        graphdict[origin].append(destination)
+
+
 def _process_edges(tfdata, gvid_table, reverse_arrow_list):
     """Walk terraform graph edges and populate graphdict connections."""
     for node in dict(tfdata["graphdict"]):
@@ -782,44 +849,14 @@ def _process_edges(tfdata, gvid_table, reverse_arrow_list):
         except helpers.TerravisionError as e:
             e.tfdata = tfdata
             raise
-        if tfdata["tfgraph"].get("edges"):
-            for connection in tfdata["tfgraph"]["edges"]:
-                head = connection["head"]
-                tail = connection["tail"]
-                if node_id != head:
-                    continue
-                # terraform graph names a resource per module call; the node
-                # may sit in one instance of it (issue #298)
-                tail_name = _in_same_instance(gvid_table[tail], node)
-                # Check if this edge connects to our node
-                if len([k for k in tfdata["graphdict"] if tail_name in k]) > 0:
-                    conn = tail_name
-                    conn_type = gvid_table[tail].split(".")[0]
-                    # Find actual numbered nodes if connection is generic
-                    matched_connections = [
-                        k for k in tfdata["graphdict"] if k.startswith(tail_name)
-                    ]
-                    if (
-                        conn not in tfdata["graphdict"]
-                        and len(matched_connections) == 1
-                    ):
-                        conn = matched_connections[0]
-                    # Handle reverse arrow resources (connection points to node).
-                    # The reverse_arrow_list entries are prefixes (e.g.
-                    # "aws_cloudfront") that must match against the full
-                    # resource type (e.g. "aws_cloudfront_distribution").
-                    if any(conn_type.startswith(r) for r in reverse_arrow_list):
-                        if conn not in tfdata["graphdict"].keys():
-                            tfdata["graphdict"][conn] = list()
-                        # Skip multi-instance resources
-                        if not helpers.has_own_index(conn):
-                            if node not in tfdata["graphdict"][conn]:
-                                tfdata["graphdict"][conn].append(node)
-                    # Normal arrow (node points to connection)
-                    else:
-                        if not helpers.has_own_index(node):
-                            if conn not in tfdata["graphdict"].get(node, []):
-                                tfdata["graphdict"][node].append(conn)
+        for connection in tfdata["tfgraph"].get("edges") or []:
+            if connection["head"] == node_id:
+                _add_graph_edge(
+                    node,
+                    gvid_table[connection["tail"]],
+                    tfdata["graphdict"],
+                    reverse_arrow_list,
+                )
 
 
 def tf_makegraph(tfdata: Dict[str, Any], debug: bool) -> Dict[str, Any]:
@@ -866,6 +903,22 @@ def tf_makegraph(tfdata: Dict[str, Any], debug: bool) -> Dict[str, Any]:
     return tfdata
 
 
+def _module_prefix(address: str) -> str:
+    """Outermost module call of an address, e.g. "module.gitlab_vpc."."""
+    if not address.startswith("module."):
+        return ""
+    return ".".join(address.split(".")[:2]) + "."
+
+
+def _nodes_of_type(graphdict: Dict[str, List[str]], resource_type: str) -> List[str]:
+    """Nodes of one resource type, in any module."""
+    return [
+        k
+        for k in graphdict
+        if helpers.get_no_module_name(k).startswith(resource_type + ".")
+    ]
+
+
 def add_vpc_implied_relations(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Add VPC to subnet relationships based on CIDR overlap.
 
@@ -876,47 +929,31 @@ def add_vpc_implied_relations(tfdata: Dict[str, Any]) -> Dict[str, Any]:
         Updated tfdata with VPC-subnet connections
     """
     # Find all VPC and subnet resources
-    vpc_resources = [
-        k
-        for k, v in tfdata["graphdict"].items()
-        if helpers.get_no_module_name(k).startswith("aws_vpc.")
-    ]
-    subnet_resources = [
-        k
-        for k, v in tfdata["graphdict"].items()
-        if helpers.get_no_module_name(k).startswith("aws_subnet.")
-    ]
+    graphdict = tfdata["graphdict"]
+    vpc_resources = _nodes_of_type(graphdict, "aws_vpc")
+    subnet_resources = _nodes_of_type(graphdict, "aws_subnet")
     # Link subnets to VPCs based on CIDR overlap (within same module only)
-    if len(vpc_resources) > 0 and len(subnet_resources) > 0:
-        for vpc in vpc_resources:
-            vpc_cidr = _cidr_network(tfdata["meta_data"].get(vpc, {}).get("cidr_block"))
-            if vpc_cidr is None:
+    for vpc in vpc_resources:
+        vpc_cidr = _planned_cidr(vpc, tfdata)
+        if vpc_cidr is None:
+            continue
+        for subnet in subnet_resources:
+            # Only connect subnets in the same module as the VPC
+            if _module_prefix(vpc) != _module_prefix(subnet):
                 continue
-            # Extract module prefix (e.g., "module.gitlab_vpc." from "module.gitlab_vpc.aws_vpc.vpc")
-            vpc_module = (
-                ".".join(vpc.split(".")[:2]) + "." if vpc.startswith("module.") else ""
-            )
-            for subnet in subnet_resources:
-                # Only connect subnets in the same module as the VPC
-                subnet_module = (
-                    ".".join(subnet.split(".")[:2]) + "."
-                    if subnet.startswith("module.")
-                    else ""
-                )
-                if vpc_module != subnet_module:
-                    continue
-                subnet_cidr = _cidr_network(
-                    tfdata["meta_data"].get(subnet, {}).get("cidr_block")
-                )
-                if subnet_cidr is None:
-                    continue
-                # Add subnet to VPC if CIDR ranges overlap and not already present
-                if (
-                    subnet_cidr.overlaps(vpc_cidr)
-                    and subnet not in tfdata["graphdict"][vpc]
-                ):
-                    tfdata["graphdict"][vpc].append(subnet)
+            subnet_cidr = _planned_cidr(subnet, tfdata)
+            if subnet_cidr is None or not subnet_cidr.overlaps(vpc_cidr):
+                continue
+            if subnet not in graphdict[vpc]:
+                graphdict[vpc].append(subnet)
     return tfdata
+
+
+def _planned_cidr(
+    node: str, tfdata: Dict[str, Any]
+) -> Optional[ipaddress._BaseNetwork]:
+    """A node's cidr_block from the plan, or None when it is not known."""
+    return _cidr_network(tfdata["meta_data"].get(node, {}).get("cidr_block"))
 
 
 def _cidr_network(cidr: Any) -> Optional[ipaddress._BaseNetwork]:

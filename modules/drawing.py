@@ -29,6 +29,7 @@ try:
 except PackageNotFoundError:
     _TERRAVISION_VERSION = "dev"
 
+import modules.arrow_labels as arrow_labels
 import modules.config_loader as config_loader
 import modules.helpers as helpers
 from modules.provider_detector import (
@@ -215,6 +216,11 @@ SHARED_SERVICES = []
 PERMISSION_SOURCES = []
 GROUP_LINKS = []
 ALWAYS_DRAW_LINE = []
+OUTERMOST_BOXES = []
+
+# The colours arrow labels may take, drawn without a ground of their own; none
+# keeps the white ground. Set per provider from <PROVIDER>_EDGE_LABEL_COLORS.
+EDGE_LABEL_COLORS = []
 NEVER_DRAW_LINE = []
 
 
@@ -535,6 +541,100 @@ def _drawn_node_inside(resource: str, tfdata: Dict[str, Any]):
     return None
 
 
+def _attributes_of(node: str, tfdata: Dict[str, Any]) -> Dict[str, Any]:
+    """A node's attributes, from the plan and the HCL together."""
+    # Shared with the reference matching in graphmaker rather than
+    # reimplemented, because a link needs BOTH metadata views and which one
+    # holds the answer varies per attribute. A single peering shows it:
+    #   virtual_network_name      'VNET.apps'   the plan resolved this
+    #   remote_virtual_network_id True          only the HCL names the target
+    # terravision plans against empty state, so anything the provider assigns
+    # is usually unknown - reading the plan alone drew no peering at all.
+    from modules.graphmaker import _resolved_metadata
+
+    return _resolved_metadata(node, tfdata)
+
+
+def _groups_by_identity(groups: List[str], tfdata: Dict[str, Any]) -> Dict[str, str]:
+    """Every value a link resource might name a group by, and that group.
+
+    The Terraform address is included because it is what survives when the
+    id does not: the HCL expression left in place of an unknown id names
+    its target as azurerm_virtual_network.generic_vnet["security"], which is
+    the graph key rather than any provider identifier.
+    """
+    by_identity = {}
+    for group in groups:
+        by_identity[group.split("~")[0]] = group
+        metadata = _attributes_of(group, tfdata)
+        for key in ("id", "self_link", "name"):
+            value = metadata.get(key)
+            if isinstance(value, str) and value:
+                by_identity[value] = group
+    return by_identity
+
+
+def _group_named_in(
+    child: str, attribute: str, by_identity: Dict[str, str], tfdata: Dict[str, Any]
+) -> Optional[str]:
+    """The group that ``attribute`` of ``child`` refers to, if any."""
+    reference = str(_attributes_of(child, tfdata).get(attribute, ""))
+    return next(
+        (
+            g
+            for identity, g in by_identity.items()
+            if identity and identity in reference
+        ),
+        None,
+    )
+
+
+def _remote_group(
+    child: str,
+    link: Dict[str, Any],
+    groups: List[str],
+    by_identity: Dict[str, str],
+    tfdata: Dict[str, Any],
+) -> Optional[str]:
+    """The group at the far end of the linking resource ``child``."""
+    remote = _group_named_in(child, link["remote_attribute"], by_identity, tfdata)
+    # A graph file has no attributes: the link lists the group it
+    # connects to, and is listed in its own.
+    if not remote and "all_resource" not in tfdata:
+        remote = next(
+            (g for g in tfdata["graphdict"].get(child, []) if g in groups), None
+        )
+    return remote
+
+
+def _local_group(
+    child: str,
+    owner: str,
+    link: Dict[str, Any],
+    by_identity: Dict[str, str],
+    tfdata: Dict[str, Any],
+) -> str:
+    """The group the linking resource ``child``, listed in ``owner``, belongs to.
+
+    Prefer the link's own idea of which group that is. Graph parentage is
+    unreliable here: a peering frequently ends up nested under the VNET it
+    points AT rather than the one that declares it, which made both ends
+    resolve to the same box and every line was skipped as a self-link.
+    """
+    local_attribute = link.get("local_attribute")
+    if not local_attribute:
+        return owner
+    return _group_named_in(child, local_attribute, by_identity, tfdata) or owner
+
+
+def _group_link_config(resource: str) -> Optional[Dict[str, Any]]:
+    """The <PROVIDER>_GROUP_LINKS entry for a linking resource, else None."""
+    resource_type = helpers.get_no_module_name(resource).split(".")[0]
+    return next(
+        (link for link in GROUP_LINKS if link["resource_type"] == resource_type), None
+    )
+
+
 def _group_link_ends(
     tfdata: Dict[str, Any], groups
 ) -> List[Tuple[str, str, str, Dict[str, Any]]]:
@@ -545,80 +645,19 @@ def _group_link_ends(
     end is also one of ``groups``. A link declared from both sides appears
     once per side.
     """
-    link_types = GROUP_LINKS
     groups = list(groups)
-    if not link_types or len(groups) < 2:
+    if not GROUP_LINKS or len(groups) < 2:
         return []
 
-    # Shared with the reference matching in graphmaker rather than
-    # reimplemented, because a link needs BOTH metadata views and which one
-    # holds the answer varies per attribute. A single peering shows it:
-    #   virtual_network_name      'VNET.apps'   the plan resolved this
-    #   remote_virtual_network_id True          only the HCL names the target
-    # terravision plans against empty state, so anything the provider assigns
-    # is usually unknown - reading the plan alone drew no peering at all.
-    from modules.graphmaker import _resolved_metadata as resolved_metadata
-
-    def resolved(node: str) -> Dict[str, Any]:
-        return resolved_metadata(node, tfdata)
-
-    # Index every group by the values a link resource might reference it by.
-    # The Terraform address is included because it is what survives when the
-    # id does not: the HCL expression left in place of an unknown id names
-    # its target as azurerm_virtual_network.generic_vnet["security"], which is
-    # the graph key rather than any provider identifier.
-    by_identity = {}
-    for group in groups:
-        by_identity[group.split("~")[0]] = group
-        metadata = resolved(group)
-        for key in ("id", "self_link", "name"):
-            value = metadata.get(key)
-            if isinstance(value, str) and value:
-                by_identity[value] = group
-
-    def group_referenced_by(reference: str):
-        return next(
-            (
-                g
-                for identity, g in by_identity.items()
-                if identity and identity in reference
-            ),
-            None,
-        )
-
+    by_identity = _groups_by_identity(groups, tfdata)
     ends = []
     for owner in groups:
         for child in tfdata["graphdict"].get(owner, []):
-            child_type = helpers.get_no_module_name(child).split(".")[0]
-            link = next(
-                (l for l in link_types if l["resource_type"] == child_type), None
-            )
+            link = _group_link_config(child)
             if not link:
                 continue
-
-            remote = group_referenced_by(
-                str(resolved(child).get(link["remote_attribute"], ""))
-            )
-            # A graph file has no attributes: the link lists the group it
-            # connects to, and is listed in its own.
-            if not remote and "all_resource" not in tfdata:
-                remote = next(
-                    (g for g in tfdata["graphdict"].get(child, []) if g in groups),
-                    None,
-                )
-
-            # Prefer the link's own idea of which group it belongs to. Graph
-            # parentage is unreliable here: a peering frequently ends up nested
-            # under the VNET it points AT rather than the one that declares it,
-            # which made both ends resolve to the same box and every line was
-            # skipped as a self-link.
-            local_attribute = link.get("local_attribute")
-            local = (
-                group_referenced_by(str(resolved(child).get(local_attribute, "")))
-                if local_attribute
-                else None
-            )
-            local = local or owner
+            remote = _remote_group(child, link, groups, by_identity, tfdata)
+            local = _local_group(child, owner, link, by_identity, tfdata)
             if remote and remote != local:
                 ends.append((child, local, remote, link))
     return ends
@@ -632,11 +671,7 @@ def _plan_group_links(tfdata: Dict[str, Any]) -> None:
     in the diagram, such as a peering to another account's VPC, keeps its
     icon: it is all that shows the link exists.
     """
-    groups = [
-        node
-        for node in tfdata["graphdict"]
-        if helpers.get_no_module_name(node).split(".")[0] in GROUP_NODES
-    ]
+    groups = [node for node in tfdata["graphdict"] if helpers.is_group(node)]
     tfdata["group_link_nodes"] = sorted(
         {link for link, _, _, _ in _group_link_ends(tfdata, groups)}
     )
@@ -645,6 +680,58 @@ def _plan_group_links(tfdata: Dict[str, Any]) -> None:
 def _is_group_link(resource: str, tfdata: Dict[str, Any]) -> bool:
     """Whether ``resource`` is drawn as a line between groups, not an icon."""
     return resource in tfdata.get("group_link_nodes", ())
+
+
+def _cluster_names(tfdata: Dict[str, Any]) -> Dict[str, str]:
+    """Each drawn box's Graphviz cluster name, by its resource."""
+    return {res: name for name, res in (tfdata.get("cluster_id_map") or {}).items()}
+
+
+def _group_link_label(link: Dict[str, Any], colour: str) -> str:
+    """The label on a line between two groups: its icon over its caption.
+
+    An icon on the line, where the provider ships one, so the link
+    reads as the service it is rather than a coloured line with a
+    word next to it. Optional: providers without a peering icon fall
+    back to the plain text label.
+    """
+    icon = link.get("icon")
+    caption = link.get("label", "")
+    if not icon:
+        return caption
+    repo_root = Path(os.path.abspath(os.path.dirname(__file__))).parent
+    icon_path = f"{repo_root}/{icon}"
+    # Stacked rather than side by side: these lines are clipped to
+    # the gap between two cluster borders, and clumped VNETs leave
+    # barely 100pt of it, so a wide label is squashed against the
+    # boxes. Stacking halves the width it needs.
+    return (
+        '<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0">'
+        '<TR><TD FIXEDSIZE="TRUE" WIDTH="96" HEIGHT="96">'
+        f'<IMG SCALE="TRUE" SRC="{icon_path}"/></TD></TR>'
+        f'<TR><TD><FONT POINT-SIZE="24" COLOR="{colour}">{caption}'
+        "</FONT></TD></TR></TABLE>>"
+    )
+
+
+def _warn_undrawn_group_links(tfdata: Dict[str, Any], linked: Set[str]) -> None:
+    """Name each link that is drawn neither as a line nor as an icon.
+
+    A link that is not drawn as an icon must not vanish without a word.
+    """
+    link_types = {link["resource_type"] for link in GROUP_LINKS}
+    for node in sorted(set(tfdata["graphdict"]).union(*tfdata["graphdict"].values())):
+        node_type = helpers.get_no_module_name(node).split(".")[0]
+        if node in linked or node_type not in link_types:
+            continue
+        if _is_group_link(node, tfdata) or node_type in tfdata["hidden"]:
+            click.echo(
+                click.style(
+                    f"   WARNING: {node} is not drawn: could not tell which two "
+                    "networks it connects",
+                    fg="yellow",
+                )
+            )
 
 
 def _draw_group_links(tfdata: Dict[str, Any], diagram) -> None:
@@ -663,7 +750,7 @@ def _draw_group_links(tfdata: Dict[str, Any], diagram) -> None:
     each entry names the linking resource type and the attribute holding the
     remote group's identity.
     """
-    clusters = {res: name for name, res in (tfdata.get("cluster_id_map") or {}).items()}
+    clusters = _cluster_names(tfdata)
     linked = set()
     drawn_pairs = set()
     for child, owner, remote, link in _group_link_ends(tfdata, clusters):
@@ -681,28 +768,6 @@ def _draw_group_links(tfdata: Dict[str, Any], diagram) -> None:
 
         drawn_pairs.add(pair)
         colour = link.get("color", "#7B2CBF")
-        # An icon on the line, where the provider ships one, so the link
-        # reads as the service it is rather than a coloured line with a
-        # word next to it. Optional: providers without a peering icon fall
-        # back to the plain text label.
-        icon = link.get("icon")
-        caption = link.get("label", "")
-        if icon:
-            repo_root = Path(os.path.abspath(os.path.dirname(__file__))).parent
-            icon_path = f"{repo_root}/{icon}"
-            # Stacked rather than side by side: these lines are clipped to
-            # the gap between two cluster borders, and clumped VNETs leave
-            # barely 100pt of it, so a wide label is squashed against the
-            # boxes. Stacking halves the width it needs.
-            label_html = (
-                '<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0">'
-                '<TR><TD FIXEDSIZE="TRUE" WIDTH="96" HEIGHT="96">'
-                f'<IMG SCALE="TRUE" SRC="{icon_path}"/></TD></TR>'
-                f'<TR><TD><FONT POINT-SIZE="24" COLOR="{colour}">{caption}'
-                "</FONT></TD></TR></TABLE>>"
-            )
-        else:
-            label_html = caption
         diagram.dot.edge(
             tail_node._id,
             head_node._id,
@@ -711,7 +776,7 @@ def _draw_group_links(tfdata: Dict[str, Any], diagram) -> None:
             dir="both",
             color=colour,
             penwidth="4",
-            xlabel=label_html,
+            xlabel=_group_link_label(link, colour),
             fontsize="24",
             fontcolor=colour,
             _grouplink="1",
@@ -720,26 +785,50 @@ def _draw_group_links(tfdata: Dict[str, Any], diagram) -> None:
             f"{helpers.pretty_name(owner)} <-> {helpers.pretty_name(remote)}"
         )
 
-    # A link that is not drawn as an icon must not vanish without a word
-    link_types = {link["resource_type"] for link in GROUP_LINKS}
-    for node in sorted(set(tfdata["graphdict"]).union(*tfdata["graphdict"].values())):
-        node_type = helpers.get_no_module_name(node).split(".")[0]
-        if node in linked or node_type not in link_types:
-            continue
-        if _is_group_link(node, tfdata) or node_type in tfdata["hidden"]:
-            click.echo(
-                click.style(
-                    f"   WARNING: {node} is not drawn: could not tell which two "
-                    "networks it connects",
-                    fg="yellow",
-                )
-            )
+    _warn_undrawn_group_links(tfdata, linked)
 
 
 # Set per provider from <PROVIDER>_BOX_LINK_MINIMUM / _BOX_LINK_SKIP when a
 # diagram is drawn; these are the defaults
 BOX_LINK_MINIMUM = 3
 BOX_LINK_SKIP = ["shared_services"]
+
+
+def _box_of_each_member(tfdata: Dict[str, Any]) -> Dict[str, str]:
+    """The logical box (not network) each resource is a member of."""
+    member_box = {}
+    for box, members in tfdata["graphdict"].items():
+        box_type = helpers.get_no_module_name(box).split(".")[0]
+        if box_type not in LOGICAL_GROUP_NODES or box.split(".")[-1] in BOX_LINK_SKIP:
+            continue
+        for member in members:
+            if not helpers.is_group(member):
+                member_box[member] = box
+    return member_box
+
+
+def _arrows_between_icons(tfdata: Dict[str, Any]) -> List[Tuple[str, str]]:
+    """Every arrow from one drawn icon to another: no boxes, nothing hidden."""
+    not_icons = set(GROUP_NODES) | set(tfdata.get("hidden") or [])
+
+    def is_icon(node: str) -> bool:
+        return helpers.get_no_module_name(node).split(".")[0] not in not_icons
+
+    return [
+        (source, target)
+        for source, targets in tfdata["graphdict"].items()
+        if is_icon(source)
+        for target in targets
+        if is_icon(target)
+    ]
+
+
+def _has_label_or_step(tfdata: Dict[str, Any], source: str, target: str) -> bool:
+    """Whether the arrow source -> target carries a label or a flow step."""
+    if (source, target) in (tfdata.get("flow_edge_steps") or {}):
+        return True
+    labels = _origin_edge_labels(source, tfdata)
+    return bool(labels and _label_for_destination(labels, target))
 
 
 def _plan_box_links(tfdata: Dict[str, Any]) -> None:
@@ -752,34 +841,20 @@ def _plan_box_links(tfdata: Dict[str, Any]) -> None:
     one other end, another such box or a single resource, become one line
     clipped at the box border. Other arrows are drawn as before, and which
     member uses which stays in the interactive HTML details (issue #314).
+    An arrow with a label or a flow step keeps its own line, which has to
+    show it.
     """
-    shared = {g for g in tfdata["graphdict"] if g.split(".")[-1] in BOX_LINK_SKIP}
-    member_box = {}
-    for box, members in tfdata["graphdict"].items():
-        box_type = helpers.get_no_module_name(box).split(".")[0]
-        if box_type not in LOGICAL_GROUP_NODES or box in shared:
-            continue
-        for member in members:
-            if helpers.get_no_module_name(member).split(".")[0] not in GROUP_NODES:
-                member_box[member] = box
-
-    def kind(node: str) -> str:
-        return helpers.get_no_module_name(node).split(".")[0]
-
-    hidden = set(tfdata.get("hidden") or [])
+    member_box = _box_of_each_member(tfdata)
     pairs: Dict[Tuple[str, str], List[Tuple[str, str]]] = {}
-    for source, targets in tfdata["graphdict"].items():
-        if kind(source) in GROUP_NODES or kind(source) in hidden:
+    for source, target in _arrows_between_icons(tfdata):
+        tail = member_box.get(source, source)
+        head = member_box.get(target, target)
+        # Only a box at one end at least, and never within one box
+        if tail == head or (tail == source and head == target):
             continue
-        for target in targets:
-            if kind(target) in GROUP_NODES or kind(target) in hidden:
-                continue
-            tail = member_box.get(source, source)
-            head = member_box.get(target, target)
-            # Only a box at one end at least, and never within one box
-            if tail == head or (tail == source and head == target):
-                continue
-            pairs.setdefault((tail, head), []).append((source, target))
+        if _has_label_or_step(tfdata, source, target):
+            continue
+        pairs.setdefault((tail, head), []).append((source, target))
     tfdata["box_links"] = []
     tfdata["box_link_edges"] = set()
     for (tail, head), edges in sorted(pairs.items()):
@@ -794,34 +869,41 @@ def _in_box_link(tfdata: Dict[str, Any], source: str, target: str) -> bool:
     return (source, target) in edges or (target, source) in edges
 
 
+def _box_link_end(name: str, clusters: Dict[str, str], tfdata: Dict[str, Any]):
+    """The node an end of a box line is drawn to, and its cluster if a box."""
+    if name in clusters:
+        return _drawn_node_inside(name, tfdata), clusters[name]
+    return (tfdata.get("meta_data", {}).get(name) or {}).get("node"), None
+
+
+def _box_link_attrs(
+    two_way: bool, tail_cluster: Optional[str], head_cluster: Optional[str]
+) -> Dict[str, str]:
+    """Graphviz attributes of a box line, clipped at each end that is a box."""
+    attrs = {"dir": "both" if two_way else "forward", "penwidth": "3"}
+    if tail_cluster:
+        attrs["ltail"] = tail_cluster
+    if head_cluster:
+        attrs["lhead"] = head_cluster
+    return attrs
+
+
 def _draw_box_links(tfdata: Dict[str, Any], diagram) -> None:
     """Draw the lines planned by _plan_box_links, clipped at the box borders."""
-    clusters = {res: name for name, res in (tfdata.get("cluster_id_map") or {}).items()}
-    meta = tfdata.get("meta_data", {})
-
-    def end(name: str):
-        """The node an end is drawn to, and its cluster when it is a box."""
-        if name in clusters:
-            return _drawn_node_inside(name, tfdata), clusters[name]
-        return (meta.get(name) or {}).get("node"), None
-
+    clusters = _cluster_names(tfdata)
     links = tfdata.get("box_links") or []
+    planned = {(tail, head) for tail, head, _ in links}
     drawn = set()
     for tail, head, count in links:
         pair = frozenset((tail, head))
         if pair in drawn:
             continue
-        tail_node, tail_cluster = end(tail)
-        head_node, head_cluster = end(head)
+        tail_node, tail_cluster = _box_link_end(tail, clusters, tfdata)
+        head_node, head_cluster = _box_link_end(head, clusters, tfdata)
         if tail_node is None or head_node is None:
             continue
         drawn.add(pair)
-        two_way = any(t == head and h == tail for t, h, _ in links)
-        attrs = {"dir": "both" if two_way else "forward", "penwidth": "3"}
-        if tail_cluster:
-            attrs["ltail"] = tail_cluster
-        if head_cluster:
-            attrs["lhead"] = head_cluster
+        attrs = _box_link_attrs((head, tail) in planned, tail_cluster, head_cluster)
         diagram.dot.edge(tail_node._id, head_node._id, _boxlink=str(count), **attrs)
 
 
@@ -968,6 +1050,8 @@ def _load_provider_constants(tfdata: Dict[str, Any]) -> Dict[str, Any]:
         "EDGE_NODES": getattr(config, f"{provider_upper}_EDGE_NODES", []),
         "SHARED_SERVICES": getattr(config, f"{provider_upper}_SHARED_SERVICES", []),
         "ALWAYS_DRAW_LINE": getattr(config, f"{provider_upper}_ALWAYS_DRAW_LINE", []),
+        "OUTERMOST_BOXES": getattr(config, f"{provider_upper}_OUTERMOST_BOXES", []),
+        "EDGE_LABEL_COLORS": getattr(config, f"{provider_upper}_EDGE_LABEL_COLORS", []),
         "NEVER_DRAW_LINE": getattr(config, f"{provider_upper}_NEVER_DRAW_LINE", []),
         "GROUP_LINKS": getattr(config, f"{provider_upper}_GROUP_LINKS", []),
         "PERMISSION_SOURCES": getattr(
@@ -1060,6 +1144,187 @@ def _label_for_destination(edge_labels_list: List, dest_resource: str) -> str:
     return ""
 
 
+def _node_extra_attrs(
+    resource: str, resource_type: str, tfdata: Dict[str, Any]
+) -> Dict[str, Any]:
+    """Attributes that tell shiftLabel.gvpr about an edge node or a badge."""
+    extra_attrs = {}
+    if any(resource_type.startswith(e) for e in EDGE_NODES):
+        extra_attrs["_edgenode"] = "1"
+    # A badged resource carries its badge as an xlabel on its own icon,
+    # mirroring how these are drawn by hand (a small shield on the NIC)
+    node_badge, node_badge_w = _badge_html(resource, tfdata)
+    if node_badge:
+        extra_attrs["xlabel"] = node_badge
+        extra_attrs["_badgewidth"] = f"{node_badge_w:.1f}"
+        # graphviz drops xlabels wherever they fit; _badgenode tells
+        # shiftLabel.gvpr to pin this one to the node card's top-right
+        extra_attrs["_badgenode"] = "1"
+    return extra_attrs
+
+
+def _draw_new_node(
+    resource: str,
+    inGroup: Cluster,
+    diagramCanvas: Canvas,
+    tfdata: Dict[str, Any],
+    drawn_resources: List[str],
+) -> Node:
+    """Create a resource's icon in its group and record that it is drawn."""
+    resource_type = helpers.get_no_module_name(resource).split(".")[0]
+    is_outer = resource_type in OUTER_NODES
+    node_label = helpers.node_label(resource, tfdata)
+    setcluster(diagramCanvas if is_outer else inGroup)
+    nodeClass = _node_class_for(resource_type, tfdata)
+    extra_attrs = _node_extra_attrs(resource, resource_type, tfdata)
+    # Only pass outer_node for GCP nodes (they use it for border styling)
+    if get_primary_provider_or_default(tfdata) == "gcp":
+        extra_attrs["outer_node"] = is_outer
+    newNode = nodeClass(label=node_label, tf_resource_name=resource, **extra_attrs)
+    drawn_resources.append(resource)
+    tfdata["meta_data"].setdefault(resource, {})["node"] = newNode
+    tfdata.setdefault("node_id_map", {})[newNode._id] = resource
+    return newNode
+
+
+def _is_drawn(resource: str, tfdata: Dict[str, Any]) -> bool:
+    """Whether a node has been created for the resource."""
+    return "node" in tfdata["meta_data"].get(resource, {})
+
+
+def _draw_circular_node(
+    resource: str,
+    node_connection: str,
+    tfdata: Dict[str, Any],
+    drawn_resources: List[str],
+) -> None:
+    """Draw a connected node that also points back at ``resource``.
+
+    It is created here rather than through handle_nodes(), so it has to
+    repeat the hidden check - otherwise anything reachable via a circular
+    reference ignores the hide list entirely.
+    """
+    node_type = helpers.get_no_module_name(node_connection).split(".")[0]
+    if node_type in tfdata["hidden"] or _is_group_link(node_connection, tfdata):
+        return
+    nodeClass = _node_class_for(node_type, tfdata)
+    connectedNode = nodeClass(
+        label=helpers.node_label(node_connection, tfdata),
+        tf_resource_name=node_connection,
+    )
+    drawn_resources.append(node_connection)
+    tfdata.setdefault("node_id_map", {})[connectedNode._id] = node_connection
+    tfdata["meta_data"].update({node_connection: {"node": connectedNode}})
+    # Defer the circular node's own connections so they
+    # get processed after all nodes are drawn
+    for dest in tfdata["graphdict"].get(node_connection, []):
+        if dest != resource:
+            tfdata["deferred_connections"].append((node_connection, dest))
+
+
+def _draw_connected_node(
+    resource: str,
+    node_connection: str,
+    cloudGroup: Cluster,
+    diagramCanvas: Canvas,
+    tfdata: Dict[str, Any],
+    drawn_resources: List[str],
+) -> None:
+    """Draw the node an arrow from ``resource`` leads to, or defer the arrow."""
+    graphdict = tfdata["graphdict"]
+    # Auto-grouped resources wait so that they draw inside their group
+    if node_connection not in graphdict or node_connection in tfdata.get(
+        "auto_grouped_resources", set()
+    ):
+        tfdata["deferred_connections"].append((resource, node_connection))
+        return
+
+    if resource in graphdict.get(node_connection, []):
+        if node_connection not in drawn_resources:
+            _draw_circular_node(resource, node_connection, tfdata, drawn_resources)
+        return
+
+    node_type = helpers.get_no_module_name(node_connection).split(".")[0]
+    connectedNode, _ = handle_nodes(
+        node_connection,
+        diagramCanvas if node_type in OUTER_NODES else cloudGroup,
+        cloudGroup,
+        diagramCanvas,
+        tfdata,
+        drawn_resources,
+    )
+    if connectedNode is None:
+        # Defer connection if node couldn't be drawn yet
+        tfdata["deferred_connections"].append((resource, node_connection))
+
+
+def _track_connection(
+    origin: Node, destination: Node, connected_nodes: Dict[str, List[str]]
+) -> None:
+    """Record a drawn arrow so that it is not drawn twice."""
+    connected_nodes[origin._id] = helpers.append_dictlist(
+        connected_nodes.get(origin._id) or [], destination._id
+    )
+
+
+def _arrow_style(
+    origin_type: str, dest_type: str, permission: bool, tfdata: Dict[str, Any]
+) -> str:
+    """Line style of an arrow: dashed for a permission, else solid or hidden."""
+    if permission:
+        return "dashed"
+    return "solid" if always_draw_edge(origin_type, dest_type, tfdata) else "invis"
+
+
+def _draw_arrow(
+    origin_resource: str, dest_resource: str, tfdata: Dict[str, Any]
+) -> None:
+    """Draw the arrow between two drawn nodes, unless it must be left out.
+
+    Left out are arrows already drawn (this way, or the other way as a
+    two-way line), arrows to shared services, and those a box line replaces.
+    """
+    originNode = tfdata["meta_data"][origin_resource]["node"]
+    connectedNode = tfdata["meta_data"][dest_resource]["node"]
+    connected_nodes = tfdata["connected_nodes"]
+    if originNode == connectedNode or connectedNode._id in (
+        connected_nodes.get(originNode._id) or []
+    ):
+        return
+
+    origin_type = helpers.get_no_module_name(origin_resource).split(".")[0]
+    dest_type = helpers.get_no_module_name(dest_resource).split(".")[0]
+    permission = is_permission_edge(origin_resource, dest_resource, tfdata)
+    if (
+        not permission
+        and not ok_to_connect(origin_type, dest_type)
+        and not {origin_resource, dest_resource} & tfdata["floating"]
+    ):
+        return
+    if _in_box_link(tfdata, origin_resource, dest_resource):
+        return
+
+    is_bidir = frozenset((origin_resource, dest_resource)) in tfdata.get(
+        "bidirectional_edges", set()
+    )
+    originNode.connect(
+        connectedNode,
+        _make_edge_with_badge(
+            tfdata,
+            origin_resource,
+            dest_resource,
+            forward=True,
+            reverse=is_bidir,
+            label=get_edge_labels(originNode, connectedNode, tfdata),
+            style=_arrow_style(origin_type, dest_type, permission, tfdata),
+        ),
+    )
+    _track_connection(originNode, connectedNode, connected_nodes)
+    # For bidirectional edges, also track the reverse to prevent duplicate
+    if is_bidir:
+        _track_connection(connectedNode, originNode, connected_nodes)
+
+
 def handle_nodes(
     resource: str,
     inGroup: Cluster,
@@ -1079,7 +1344,7 @@ def handle_nodes(
         cloudGroup: Main cloud provider cluster
         diagramCanvas: Root canvas object for the diagram
         tfdata: Terraform data dictionary with graphdict and meta_data
-        drawn_resources: List of already drawn resource names
+        drawn_resources: List of already drawn resource names, added to in place
 
     Returns:
         Tuple of (created Node object, updated drawn_resources list)
@@ -1096,199 +1361,30 @@ def handle_nodes(
     if resource in drawn_resources:
         newNode = tfdata["meta_data"][resource]["node"]
     else:
-        # Create new node and add to appropriate group
-        is_outer = resource_type in OUTER_NODES
-        is_edge = any(resource_type.startswith(e) for e in EDGE_NODES)
-        targetGroup = diagramCanvas if is_outer else inGroup
-        node_label = helpers.node_label(resource, tfdata)
-        setcluster(targetGroup)
-        nodeClass = _node_class_for(resource_type, tfdata)
-        # Build extra node attrs
-        extra_attrs = {}
-        if is_edge:
-            extra_attrs["_edgenode"] = "1"
-        # A badged resource carries its badge as an xlabel on its own icon,
-        # mirroring how these are drawn by hand (a small shield on the NIC)
-        node_badge, node_badge_w = _badge_html(resource, tfdata)
-        if node_badge:
-            extra_attrs["xlabel"] = node_badge
-            extra_attrs["_badgewidth"] = f"{node_badge_w:.1f}"
-            # graphviz drops xlabels wherever they fit; _badgenode tells
-            # shiftLabel.gvpr to pin this one to the node card's top-right
-            extra_attrs["_badgenode"] = "1"
-        # Only pass outer_node for GCP nodes (they use it for border styling)
-        provider = get_primary_provider_or_default(tfdata)
-        if provider == "gcp":
-            newNode = nodeClass(
-                label=node_label,
-                tf_resource_name=resource,
-                outer_node=is_outer,
-                **extra_attrs,
+        newNode = _draw_new_node(
+            resource, inGroup, diagramCanvas, tfdata, drawn_resources
+        )
+
+    for node_connection in tfdata["graphdict"].get(resource) or []:
+        node_type = helpers.get_no_module_name(node_connection).split(".")[0]
+        if (
+            helpers.is_group(node_connection)
+            or node_type not in avl_classes
+            or node_connection == resource
+        ):
+            continue
+        if not _is_drawn(node_connection, tfdata):
+            _draw_connected_node(
+                resource,
+                node_connection,
+                cloudGroup,
+                diagramCanvas,
+                tfdata,
+                drawn_resources,
             )
-        else:
-            newNode = nodeClass(
-                label=node_label, tf_resource_name=resource, **extra_attrs
-            )
-        drawn_resources.append(resource)
-        tfdata["meta_data"].setdefault(resource, {})["node"] = newNode
-        tfdata.setdefault("node_id_map", {})[newNode._id] = resource
-
-    # Process connections to other nodes
-    if tfdata["graphdict"].get(resource):
-        for node_connection in tfdata["graphdict"][resource]:
-            connectedNode = None
-            c_resource = helpers.get_no_module_name(node_connection)
-            node_type = str(c_resource).split(".")[0]
-
-            # Determine target group based on node type
-            if node_type in OUTER_NODES:
-                connectedGroup = diagramCanvas
-            else:
-                connectedGroup = cloudGroup
-
-            # Process non-group nodes
-            if node_type not in GROUP_NODES:
-                if node_type in avl_classes and resource != node_connection:
-                    # Check if node already exists in metadata (was drawn earlier)
-                    if (
-                        node_connection in tfdata["meta_data"]
-                        and "node" in tfdata["meta_data"][node_connection]
-                    ):
-                        connectedNode = tfdata["meta_data"][node_connection]["node"]
-                    elif node_connection in tfdata["graphdict"].keys():
-                        # Defer auto-grouped resources so they draw inside their group
-                        if node_connection in tfdata.get(
-                            "auto_grouped_resources", set()
-                        ):
-                            tfdata["deferred_connections"].append(
-                                (resource, node_connection)
-                            )
-                            continue
-                        # Node exists in graphdict, try to draw it
-                        circular_reference = resource in tfdata["graphdict"].get(
-                            node_connection, []
-                        )
-                        if not circular_reference:
-                            connectedNode, drawn_resources = handle_nodes(
-                                node_connection,
-                                connectedGroup,
-                                cloudGroup,
-                                diagramCanvas,
-                                tfdata,
-                                drawn_resources,
-                            )
-                            if connectedNode is None:
-                                # Defer connection if node couldn't be drawn yet
-                                tfdata["deferred_connections"].append(
-                                    (resource, node_connection)
-                                )
-                                continue
-                        elif node_connection not in drawn_resources:
-                            # This branch draws a node itself rather than going
-                            # through handle_nodes(), so it has to repeat the
-                            # hidden check - otherwise anything reachable via a
-                            # circular reference ignores the hide list entirely.
-                            if node_type in tfdata["hidden"] or _is_group_link(
-                                node_connection, tfdata
-                            ):
-                                continue
-                            nodeClass = _node_class_for(node_type, tfdata)
-                            connectedNode = nodeClass(
-                                label=helpers.node_label(node_connection, tfdata),
-                                tf_resource_name=node_connection,
-                            )
-                            drawn_resources.append(node_connection)
-                            tfdata.setdefault("node_id_map", {})[
-                                connectedNode._id
-                            ] = node_connection
-                            tfdata["meta_data"].update(
-                                {node_connection: {"node": connectedNode}}
-                            )
-                            # Defer the circular node's own connections so they
-                            # get processed after all nodes are drawn
-                            for dest in tfdata["graphdict"].get(node_connection, []):
-                                if dest != resource:
-                                    tfdata["deferred_connections"].append(
-                                        (node_connection, dest)
-                                    )
-                    else:
-                        # Node not in graphdict yet, defer
-                        tfdata["deferred_connections"].append(
-                            (resource, node_connection)
-                        )
-                        continue
-
-                # Create edge connection if node was drawn
-                if connectedNode:
-                    label = get_edge_labels(newNode, connectedNode, tfdata)
-
-                    # Determine origin node for connection
-                    if (
-                        not tfdata["connected_nodes"].get(newNode._id)
-                        and tfdata["meta_data"][resource]["node"]
-                    ):
-                        originNode = tfdata["meta_data"][resource]["node"]
-                    else:
-                        originNode = newNode
-
-                    # Create connection if not already exists and connection is allowed
-                    if not tfdata["connected_nodes"].get(
-                        originNode._id
-                    ) or connectedNode._id not in tfdata["connected_nodes"].get(
-                        originNode._id
-                    ):
-                        permission = is_permission_edge(
-                            resource, node_connection, tfdata
-                        )
-                        if (
-                            originNode != connectedNode
-                            and (permission or ok_to_connect(resource_type, node_type))
-                            and not _in_box_link(tfdata, resource, node_connection)
-                        ):
-                            # Determine edge visibility
-                            if permission:
-                                line_style = "dashed"
-                            elif always_draw_edge(resource_type, node_type, tfdata):
-                                line_style = "solid"
-                            else:
-                                line_style = "invis"
-                            # Check if this is a bidirectional link
-                            is_bidir = frozenset(
-                                (resource, node_connection)
-                            ) in tfdata.get("bidirectional_edges", set())
-                            originNode.connect(
-                                connectedNode,
-                                _make_edge_with_badge(
-                                    tfdata,
-                                    resource,
-                                    node_connection,
-                                    forward=True,
-                                    reverse=is_bidir,
-                                    label=label,
-                                    style=line_style,
-                                ),
-                            )
-                            # Track connection to prevent duplicates
-                            if not tfdata["connected_nodes"].get(originNode._id):
-                                tfdata["connected_nodes"][originNode._id] = list()
-                            tfdata["connected_nodes"][originNode._id] = (
-                                helpers.append_dictlist(
-                                    tfdata["connected_nodes"][originNode._id],
-                                    connectedNode._id,
-                                )
-                            )
-                            # For bidirectional edges, also track the reverse to prevent duplicate
-                            if is_bidir:
-                                if not tfdata["connected_nodes"].get(connectedNode._id):
-                                    tfdata["connected_nodes"][
-                                        connectedNode._id
-                                    ] = list()
-                                tfdata["connected_nodes"][connectedNode._id] = (
-                                    helpers.append_dictlist(
-                                        tfdata["connected_nodes"][connectedNode._id],
-                                        originNode._id,
-                                    )
-                                )
+        # Not every node is drawn by now: some arrows were deferred above
+        if tfdata["meta_data"].get(node_connection, {}).get("node"):
+            _draw_arrow(resource, node_connection, tfdata)
 
     return newNode, drawn_resources
 
@@ -1362,14 +1458,53 @@ def ok_to_connect(origin: str, destination: str) -> bool:
     Returns:
         True if connection is allowed, False otherwise
     """
-    if (
-        origin in SHARED_SERVICES
-        or destination in SHARED_SERVICES
-        and origin not in ALWAYS_DRAW_LINE
-        and destination not in ALWAYS_DRAW_LINE
-    ):
-        return False
-    return True
+    ends = (origin, destination)
+    return not any(end in SHARED_SERVICES for end in ends) or any(
+        end in ALWAYS_DRAW_LINE for end in ends
+    )
+
+
+def _type_of(node: str) -> str:
+    """A node's resource type, without its module."""
+    return helpers.get_no_module_name(node).split(".")[0]
+
+
+def _drawn_ends(node: str, links: List[str], tfdata: Dict[str, Any]) -> Set[str]:
+    """The icons that an icon's arrows join, leaving out shared services."""
+    joined = set()
+    for link in links:
+        drawn = _type_of(link) not in (*GROUP_NODES, *tfdata["hidden"])
+        if drawn and (
+            ok_to_connect(_type_of(node), _type_of(link))
+            or is_permission_edge(node, link, tfdata)
+        ):
+            joined.update((node, link))
+    return joined
+
+
+def _floating_icons(tfdata: Dict[str, Any]) -> Set[str]:
+    """Icons that would have neither a box nor an arrow without shared links.
+
+    Arrows to shared services are left out because their box stands for them.
+    A shared service outside that box needs its arrows, and so does an icon
+    that has no others.
+    """
+    graph = tfdata["graphdict"]
+    boxed, linked = set(), set()
+    for node, links in graph.items():
+        kind = _type_of(node)
+        if kind in tfdata["hidden"] or kind in OUTERMOST_BOXES:
+            continue
+        if kind in GROUP_NODES:
+            boxed.update(links)
+        else:
+            linked |= _drawn_ends(node, links, tfdata)
+    return {
+        node
+        for node in graph
+        if node not in boxed
+        and (_type_of(node) in SHARED_SERVICES or node not in linked)
+    }
 
 
 def create_cluster_label_node(cluster_obj: Cluster) -> None:
@@ -1464,6 +1599,144 @@ def create_cluster_label_node(cluster_obj: Cluster) -> None:
     )
 
 
+def _new_group_box(resource: str, resource_type: str, tfdata: Dict[str, Any]):
+    """Create the box for a group: its name, address range and any badge."""
+    node_label = helpers.node_label(resource, tfdata, is_group=True)
+    cidr = helpers.get_cidr_label(resource, tfdata)
+    if cidr:
+        node_label = f"{node_label} ({helpers.dot_text(cidr)})"
+    group_class = getattr(sys.modules[__name__], resource_type)
+    # A badged group carries its badge in the corner of the box rather than
+    # as a separate icon inside it
+    badge, _badge_w = _badge_html(resource, tfdata)
+    if not badge:
+        return group_class(label=node_label)
+    newGroup = group_class(label=node_label, badge_label=badge)
+    newGroup.dot.graph_attr["labelloc"] = "t"
+    newGroup.dot.graph_attr["labeljust"] = "r"
+    return newGroup
+
+
+def _members_of_nested_groups(resource: str, tfdata: Dict[str, Any]) -> Set[str]:
+    """Everything inside the groups that ``resource`` contains, at any depth.
+
+    Nodes that also live inside one of this group's nested groups must not
+    be rank-wrapped at this level: a node can only be in one rankset, so
+    ranking it here rips it out of its own cluster ("already in a rankset,
+    deleted from cluster") and trips dot's mincross assertion. Azure zones
+    hit this - the VMSS instances a zone contains are also direct graphdict
+    children of the subnet and resource group.
+    """
+    nested_members: Set[str] = set()
+    pending = [c for c in tfdata["graphdict"].get(resource, []) if helpers.is_group(c)]
+    while pending:
+        members = set(tfdata["graphdict"].get(pending.pop(), [])) - nested_members
+        nested_members |= members
+        pending.extend(member for member in members if helpers.is_group(member))
+    return nested_members
+
+
+def _draw_subgroup(
+    newGroup: Cluster,
+    cloudGroup: Cluster,
+    diagramCanvas: Canvas,
+    group: str,
+    tfdata: Dict[str, Any],
+    drawn_resources: List[str],
+) -> List[str]:
+    """Draw a group inside another, and return the id of one node in it.
+
+    Clusters cannot be ranked directly, but ranking a member node drags its
+    cluster with it, which is how the grid in handle_group() wraps subnets
+    onto rows instead of one endless line. Empty when there is no such node.
+    """
+    subGroup, _ = handle_group(
+        newGroup, cloudGroup, diagramCanvas, group, tfdata, drawn_resources
+    )
+    if subGroup is None:
+        return []
+    newGroup.subgraph(subGroup.dot)
+    anchor = _drawn_node_inside(group, tfdata)
+    return [] if anchor is None else [anchor._id]
+
+
+def _draw_group_member(
+    newGroup: Cluster,
+    cloudGroup: Cluster,
+    diagramCanvas: Canvas,
+    resource: str,
+    tfdata: Dict[str, Any],
+    drawn_resources: List[str],
+) -> Optional[Node]:
+    """Draw a plain resource inside its group, and return its node."""
+    node_type = helpers.get_no_module_name(resource).split(".")[0]
+    newNode, _ = handle_nodes(
+        resource,
+        diagramCanvas if node_type in OUTER_NODES else cloudGroup,
+        cloudGroup,
+        diagramCanvas,
+        tfdata,
+        drawn_resources,
+    )
+    if newNode is None:
+        return tfdata["meta_data"].get(resource, {}).get("node")
+    # Don't overwrite HTML labels (GCP nodes have custom HTML tables)
+    node_label = newNode._attrs.get("label", helpers.node_label(resource, tfdata))
+    newGroup.add_node(newNode._id, label=node_label)
+    return newNode
+
+
+def _draw_group_contents(
+    newGroup: Cluster,
+    cloudGroup: Cluster,
+    diagramCanvas: Canvas,
+    resource: str,
+    tfdata: Dict[str, Any],
+    drawn_resources: List[str],
+) -> Tuple[List[str], List[str]]:
+    """Draw everything inside a group.
+
+    Returns the ids to arrange in rows: of the group's own nodes, and of one
+    node from each group nested in it.
+    """
+    child_node_ids: List[str] = []
+    child_group_ids: List[str] = []
+    nested_members = _members_of_nested_groups(resource, tfdata)
+    # Logical groups that belong inside this box (see _adopting_container)
+    # are drawn first, so their members land in them rather than loose here.
+    adopted = [
+        group
+        for group in tfdata["graphdict"]
+        if group not in drawn_resources
+        and _adopting_container(group, tfdata) == resource
+    ]
+    for group in adopted:
+        nested_members.update(tfdata["graphdict"].get(group, []))
+        child_group_ids += _draw_subgroup(
+            newGroup, cloudGroup, diagramCanvas, group, tfdata, drawn_resources
+        )
+
+    for child in tfdata["graphdict"].get(resource) or []:
+        node_type = helpers.get_no_module_name(child).split(".")[0]
+        if node_type in tfdata["hidden"]:
+            continue
+        if helpers.is_group(child):
+            # handle_group() leaves out a type with no Cluster class
+            child_group_ids += _draw_subgroup(
+                newGroup, cloudGroup, diagramCanvas, child, tfdata, drawn_resources
+            )
+        # A plain resource type with no icon class still belongs here:
+        # handle_nodes() draws it with the generic icon, and requiring a
+        # class sent it outside its box.
+        elif child != resource and not _is_group_link(child, tfdata):
+            node = _draw_group_member(
+                newGroup, cloudGroup, diagramCanvas, child, tfdata, drawn_resources
+            )
+            if node is not None and child not in nested_members:
+                child_node_ids.append(node._id)
+    return child_node_ids, child_group_ids
+
+
 def handle_group(
     inGroup: Cluster,
     cloudGroup: Cluster,
@@ -1483,7 +1756,7 @@ def handle_group(
         diagramCanvas: Root canvas object for the diagram
         resource: Terraform resource name for the group
         tfdata: Terraform data dictionary with graphdict and meta_data
-        drawn_resources: List of already drawn resource names
+        drawn_resources: List of already drawn resource names, added to in place
 
     Returns:
         Tuple of (created Cluster object, updated drawn_resources list)
@@ -1501,20 +1774,7 @@ def handle_group(
         return None, drawn_resources
 
     # Create new group/cluster
-    node_label = helpers.node_label(resource, tfdata, is_group=True)
-    cidr = helpers.get_cidr_label(resource, tfdata)
-    if cidr:
-        node_label = f"{node_label} ({helpers.dot_text(cidr)})"
-    group_class = getattr(sys.modules[__name__], resource_type)
-    # A badged group carries its badge in the corner of the box rather than
-    # as a separate icon inside it
-    badge, _badge_w = _badge_html(resource, tfdata)
-    if badge:
-        newGroup = group_class(label=node_label, badge_label=badge)
-        newGroup.dot.graph_attr["labelloc"] = "t"
-        newGroup.dot.graph_attr["labeljust"] = "r"
-    else:
-        newGroup = group_class(label=node_label)
+    newGroup = _new_group_box(resource, resource_type, tfdata)
     targetGroup = diagramCanvas if resource_type in OUTER_NODES else inGroup
     # A box styled for one background (a GCP VPC's white label on the blue
     # cloud frame) restyles itself when it is placed inside another box
@@ -1524,116 +1784,14 @@ def handle_group(
     drawn_resources.append(resource)
 
     # Track cluster ID to terraform resource mapping for HTML renderer
-    if "cluster_id_map" not in tfdata:
-        tfdata["cluster_id_map"] = {}
-    tfdata["cluster_id_map"][newGroup.name] = resource
+    tfdata.setdefault("cluster_id_map", {})[newGroup.name] = resource
 
     # Create separate label node for clusters that have label metadata
     create_cluster_label_node(newGroup)
 
-    # Add child nodes and subgroups
-    child_node_ids = []
-    child_group_ids = []
-    # Nodes that also live inside one of this group's nested groups must not
-    # be rank-wrapped at this level: a node can only be in one rankset, so
-    # ranking it here rips it out of its own cluster ("already in a rankset,
-    # deleted from cluster") and trips dot's mincross assertion. Azure zones
-    # hit this - the VMSS instances a zone contains are also direct graphdict
-    # children of the subnet and resource group.
-    nested_members = set()
-    pending = [
-        conn
-        for conn in tfdata["graphdict"].get(resource, [])
-        if str(helpers.get_no_module_name(conn).split(".")[0]) in GROUP_NODES
-    ]
-    while pending:
-        grp = pending.pop()
-        for member in tfdata["graphdict"].get(grp, []):
-            if member not in nested_members:
-                nested_members.add(member)
-                if str(helpers.get_no_module_name(member).split(".")[0]) in GROUP_NODES:
-                    pending.append(member)
-    # Logical groups that belong inside this box (see _adopting_container)
-    # are drawn first, so their members land in them rather than loose here.
-    adopted = [
-        group
-        for group in tfdata["graphdict"]
-        if group not in drawn_resources
-        and _adopting_container(group, tfdata) == resource
-    ]
-    for group in adopted:
-        nested_members.update(tfdata["graphdict"].get(group, []))
-        subGroup, drawn_resources = handle_group(
-            newGroup, cloudGroup, diagramCanvas, group, tfdata, drawn_resources
-        )
-        if subGroup is not None:
-            newGroup.subgraph(subGroup.dot)
-            anchor = _drawn_node_inside(group, tfdata)
-            if anchor is not None:
-                child_group_ids.append(anchor._id)
-    if tfdata["graphdict"].get(resource):
-        for node_connection in tfdata["graphdict"][resource]:
-            node_type = str(helpers.get_no_module_name(node_connection).split(".")[0])
-
-            # Handle nested subgroups
-            if (
-                node_type in GROUP_NODES
-                and node_type in avl_classes
-                and node_type not in tfdata["hidden"]
-            ):
-                subGroup, drawn_resources = handle_group(
-                    newGroup,
-                    cloudGroup,
-                    diagramCanvas,
-                    node_connection,
-                    tfdata,
-                    drawn_resources,
-                )
-                if subGroup is not None:
-                    newGroup.subgraph(subGroup.dot)
-                    drawn_resources.append(node_connection)
-                    # Remember one node from inside the subgroup. Clusters
-                    # cannot be ranked directly, but ranking a member node
-                    # drags its cluster with it, which is how the grid below
-                    # wraps subnets onto rows instead of one endless line.
-                    anchor = _drawn_node_inside(node_connection, tfdata)
-                    if anchor is not None:
-                        child_group_ids.append(anchor._id)
-
-            # Handle regular nodes within the group. A type with no icon class
-            # still belongs here: handle_nodes() draws it with the generic
-            # icon, and requiring a class sent it outside its box.
-            elif (
-                node_type not in GROUP_NODES
-                and node_type not in tfdata["hidden"]
-                and not _is_group_link(node_connection, tfdata)
-                and node_connection != resource
-            ):
-                targetGroup = diagramCanvas if node_type in OUTER_NODES else cloudGroup
-                newNode, drawn_resources = handle_nodes(
-                    node_connection,
-                    targetGroup,
-                    cloudGroup,
-                    diagramCanvas,
-                    tfdata,
-                    drawn_resources,
-                )
-                if newNode is not None:
-                    # Don't overwrite HTML labels (GCP nodes have custom HTML tables)
-                    node_label = newNode._attrs.get(
-                        "label", helpers.node_label(node_connection, tfdata)
-                    )
-                    newGroup.add_node(newNode._id, label=node_label)
-                    if node_connection not in nested_members:
-                        child_node_ids.append(newNode._id)
-                elif (
-                    node_connection in tfdata["meta_data"]
-                    and "node" in tfdata["meta_data"][node_connection]
-                    and node_connection not in nested_members
-                ):
-                    child_node_ids.append(
-                        tfdata["meta_data"][node_connection]["node"]._id
-                    )
+    child_node_ids, child_group_ids = _draw_group_contents(
+        newGroup, cloudGroup, diagramCanvas, resource, tfdata, drawn_resources
+    )
 
     # Wrap many children into a grid so a group cannot grow into one long row.
     # Applies to plain nodes and to nested groups alike - a VNET with several
@@ -1692,7 +1850,7 @@ def _is_drawable_group(resource: str, tfdata: Dict[str, Any]) -> bool:
     """True when handle_group() would draw resource as a box."""
     resource_type = helpers.get_no_module_name(resource).split(".")[0]
     return (
-        resource_type in GROUP_NODES
+        helpers.is_group(resource)
         and resource_type in avl_classes
         and resource_type not in tfdata.get("hidden", [])
         and bool(tfdata["graphdict"].get(resource))
@@ -1771,6 +1929,36 @@ def _waits_for_parent_group(
     return any(parent not in descendants for parent in parents)
 
 
+def _draw_top_level(
+    resource: str,
+    cloudGroup: Cluster,
+    diagramCanvas: Canvas,
+    tfdata: Dict[str, Any],
+    drawn_resources: List[str],
+) -> None:
+    """Draw one resource that is in no box: a group, or a standalone node."""
+    resource_type = helpers.get_no_module_name(resource).split(".")[0]
+    targetGroup = diagramCanvas if resource_type in OUTER_NODES else cloudGroup
+
+    if not helpers.is_group(resource):
+        handle_nodes(
+            resource, targetGroup, cloudGroup, diagramCanvas, tfdata, drawn_resources
+        )
+        return
+
+    # Groups need a real Cluster class, but a plain node with no icon
+    # class still gets drawn via the generic fallback in handle_nodes()
+    if resource_type not in avl_classes or _waits_for_parent_group(
+        resource, tfdata, drawn_resources
+    ):
+        return
+    node_groups, _ = handle_group(
+        targetGroup, cloudGroup, diagramCanvas, resource, tfdata, drawn_resources
+    )
+    if node_groups is not None:
+        targetGroup.subgraph(node_groups.dot)
+
+
 def draw_objects(
     node_type_list: List[Any],
     all_drawn_resources_list: List[str],
@@ -1785,7 +1973,8 @@ def draw_objects(
 
     Args:
         node_type_list: List of node types to process in this iteration
-        all_drawn_resources_list: List of already drawn resource names
+        all_drawn_resources_list: List of already drawn resource names, added
+            to in place
         tfdata: Terraform data dictionary with graphdict
         diagramCanvas: Root canvas object for the diagram
         cloudGroup: Main cloud provider cluster
@@ -1805,48 +1994,197 @@ def draw_objects(
         # Process each resource in the graph
         for resource in tfdata["graphdict"]:
             resource_type = helpers.get_no_module_name(resource).split(".")[0]
-            targetGroup = diagramCanvas if resource_type in OUTER_NODES else cloudGroup
-
-            # Groups need a real Cluster class, but a plain node with no icon
-            # class still gets drawn via the generic fallback in handle_nodes()
-            is_group_type = resource_type in GROUP_NODES
-            if resource_type in avl_classes or not is_group_type:
-                # Draw group/cluster resources
-                if (
-                    resource_type.startswith(node_check)
-                    and is_group_type
-                    and resource not in all_drawn_resources_list
-                    and not _waits_for_parent_group(
-                        resource, tfdata, all_drawn_resources_list
-                    )
-                ):
-                    node_groups, all_drawn_resources_list = handle_group(
-                        targetGroup,
-                        cloudGroup,
-                        diagramCanvas,
-                        resource,
-                        tfdata,
-                        all_drawn_resources_list,
-                    )
-                    if node_groups is not None:
-                        targetGroup.subgraph(node_groups.dot)
-
-                # Draw standalone node resources
-                elif (
-                    resource_type.startswith(node_check)
-                    and not is_group_type
-                    and resource not in all_drawn_resources_list
-                ):
-                    _, all_drawn_resources_list = handle_nodes(
-                        resource,
-                        targetGroup,
-                        cloudGroup,
-                        diagramCanvas,
-                        tfdata,
-                        all_drawn_resources_list,
-                    )
+            if (
+                resource_type.startswith(node_check)
+                and resource not in all_drawn_resources_list
+            ):
+                _draw_top_level(
+                    resource,
+                    cloudGroup,
+                    diagramCanvas,
+                    tfdata,
+                    all_drawn_resources_list,
+                )
 
     return all_drawn_resources_list
+
+
+def _use_provider_constants(tfdata: Dict[str, Any]) -> None:
+    """Set this module's drawing constants to the detected provider's."""
+    global CONSOLIDATED_NODES, GROUP_NODES, DRAW_ORDER, NODE_VARIANTS
+    global LOGICAL_GROUP_NODES
+    global OUTER_NODES, AUTO_ANNOTATIONS, EDGE_NODES, SHARED_SERVICES
+    global ALWAYS_DRAW_LINE, NEVER_DRAW_LINE, GROUP_LINKS, PERMISSION_SOURCES
+    global BOX_LINK_MINIMUM, BOX_LINK_SKIP, OUTERMOST_BOXES, EDGE_LABEL_COLORS
+
+    constants = _load_provider_constants(tfdata)
+    CONSOLIDATED_NODES = constants["CONSOLIDATED_NODES"]
+    GROUP_NODES = constants["GROUP_NODES"]
+    LOGICAL_GROUP_NODES = constants["LOGICAL_GROUP_NODES"]
+    DRAW_ORDER = constants["DRAW_ORDER"]
+    NODE_VARIANTS = constants["NODE_VARIANTS"]
+    OUTER_NODES = constants["OUTER_NODES"]
+    AUTO_ANNOTATIONS = constants["AUTO_ANNOTATIONS"]
+    EDGE_NODES = constants["EDGE_NODES"]
+    SHARED_SERVICES = constants["SHARED_SERVICES"]
+    ALWAYS_DRAW_LINE = constants["ALWAYS_DRAW_LINE"]
+    OUTERMOST_BOXES = constants["OUTERMOST_BOXES"]
+    EDGE_LABEL_COLORS = constants["EDGE_LABEL_COLORS"]
+    NEVER_DRAW_LINE = constants["NEVER_DRAW_LINE"]
+    GROUP_LINKS = constants["GROUP_LINKS"]
+    PERMISSION_SOURCES = constants["PERMISSION_SOURCES"]
+    BOX_LINK_MINIMUM = constants["BOX_LINK_MINIMUM"]
+    BOX_LINK_SKIP = constants["BOX_LINK_SKIP"]
+
+
+def _hide_other_clouds(tfdata: Dict[str, Any], provider: str) -> None:
+    """Hide the resources of every cloud but the one being drawn.
+
+    Only one provider's icon set is loaded, and clusters/grouping rules are
+    all that provider's, so resources from another cloud cannot be placed
+    meaningfully. Skip them rather than scatter them loose, but say so - a
+    missing resource should never be a silent surprise.
+    """
+    foreign = set()
+    for resource in tfdata["graphdict"]:
+        other = get_provider_for_resource(resource)
+        if other in SUPPORTED_PROVIDERS and other != provider:
+            foreign.add(helpers.get_no_module_name(resource).split(".")[0])
+    if not foreign:
+        return
+    tfdata["hidden"] = sorted(set(tfdata["hidden"]) | foreign)
+    click.echo(
+        click.style(
+            f"\nSkipping {len(foreign)} resource type(s) from other clouds "
+            f"({', '.join(sorted(foreign))}) - diagrams render one provider "
+            "at a time.",
+            fg="yellow",
+        )
+    )
+
+
+def _plan_flow_badges(tfdata: Dict[str, Any]) -> None:
+    """Work out the flow badges and legend (US5) before drawing starts."""
+    from modules.annotations import compute_flow_step_numbers, resolve_annotation_names
+
+    # Variant renames and count numbering happen after annotations are
+    # applied, so flow steps written against Terraform addresses are
+    # translated to the names actually drawn before badges are placed.
+    if tfdata.get("annotations"):
+        tfdata["annotations"] = resolve_annotation_names(tfdata["annotations"], tfdata)
+    flows = (tfdata.get("annotations") or {}).get("flows") or {}
+    node_badges, edge_badges, legend_entries = compute_flow_step_numbers(flows)
+    # A flow's colour paints its steps on the diagram as well as the legend
+    step_colors = {
+        e["step_number"]: e.get("color", _DEFAULT_BADGE_COLOR) for e in legend_entries
+    }
+    tfdata["flow_step_colors"] = step_colors
+    tfdata["flow_badges"] = {
+        res: generate_badge_xlabel(sorted(nums), colors=step_colors)
+        for res, nums in node_badges.items()
+    }
+    # The step numbers too: the draw.io export draws its own badges from them.
+    tfdata["flow_badge_steps"] = {
+        res: sorted(nums) for res, nums in node_badges.items()
+    }
+    # A badge marks the connection, not the arrowhead: a step written against
+    # the arrow ("result returned to the client") still badges that line,
+    # and steps in both directions share one badge.
+    edge_steps: Dict[tuple, set] = {}
+    for (src, tgt), nums in edge_badges.items():
+        for key in ((src, tgt), (tgt, src)):
+            edge_steps.setdefault(key, set()).update(nums)
+    tfdata["flow_edge_badges"] = {
+        key: generate_badge_xlabel(sorted(nums), colors=step_colors)
+        for key, nums in edge_steps.items()
+    }
+    tfdata["flow_edge_steps"] = {key: sorted(nums) for key, nums in edge_steps.items()}
+    tfdata["flow_legend_entries"] = legend_entries
+
+
+def _new_cloud_group(provider: str) -> Cluster:
+    """The box around the whole cloud, such as AWSGroup; exits if there is none."""
+    provider_group_name = provider.upper() + "Group"
+    cloud_group_class = globals().get(provider_group_name)
+    if cloud_group_class is None:
+        click.echo(
+            click.style(
+                f"\nERROR: No group class '{provider_group_name}' found for provider '{provider}'. Exiting.",
+                fg="red",
+                bold=True,
+            )
+        )
+        sys.exit(1)
+    return cloud_group_class()
+
+
+def _add_title_node(title: str, diagram: Canvas) -> None:
+    """Add the title as a node at the top (positioned by gvpr)."""
+    setcluster(diagram)
+    title_style = {
+        "_titlenode": "1",
+        "shape": "plaintext",
+        "fontsize": "56",
+        "fontname": "Sans-Serif",
+        "fontcolor": "#2D3436",
+        # Annotation text: escaped, or a title like '<x> URL="..." y=<z>'
+        # would be written unquoted and add a link to the diagram
+        "label": helpers.dot_text(title),
+        **_SIZE_TO_LABEL,
+    }
+    getattr(sys.modules[__name__], "Node")(**title_style)
+
+
+def _add_footer_node(source: str, diagram: Canvas) -> None:
+    """Add the footer: version, time and source (positioned by gvpr).
+
+    An HTML table rather than a record, so it can carry the TerraVision logo;
+    it sizes to its text. If it grows much wider than 18in, the ±750pt row
+    offsets in shiftLabel.gvpr (footer and legend sharing one row) need to
+    move with it. _footertext holds the same text in record syntax for the
+    draw.io subtitle.
+    """
+    # Set context to main diagram so footer is outside all clusters
+    setcluster(diagram)
+    generated = f"Machine generated using TerraVision v{_TERRAVISION_VERSION}"
+    timestamp = _footer_timestamp()
+    # Graphviz expands \G, \N and the like even in HTML labels, and no escape
+    # stops it, so C:\dev\GitLab printed as C:\dev%1itLab (issue #219).
+    # Windows reads forward slashes as well.
+    source = str(source).replace("\\", "/")
+    footer_style = {
+        "_footernode": "1",
+        "_footertext": f"{generated} | {{ Timestamp: | Source: }} | {{ {timestamp} | {_record_escape(source)} }}",
+        "shape": "plaintext",
+        "fontsize": "20",
+        "margin": "0",
+        "label": _footer_html(generated, timestamp, source),
+        **_SIZE_TO_LABEL,
+    }
+    getattr(sys.modules[__name__], "Node")(**footer_style)
+
+
+def _draw_resources(
+    tfdata: Dict[str, Any], diagram: Canvas, cloudGroup: Cluster
+) -> None:
+    """Draw every node, group and arrow of the graph."""
+    # Track already drawn resources to prevent duplicates
+    all_drawn_resources_list: List[str] = []
+    tfdata["connected_nodes"] = dict()
+    tfdata["deferred_connections"] = list()
+
+    # Draw resources in predefined order for optimal layout
+    for node_type_list in DRAW_ORDER:
+        # Outer nodes go directly on canvas, others in cloud group
+        setcluster(diagram if node_type_list == OUTER_NODES else cloudGroup)
+        all_drawn_resources_list = draw_objects(
+            node_type_list, all_drawn_resources_list, tfdata, diagram, cloudGroup
+        )
+
+    # Process deferred connections after all nodes are drawn
+    for origin_resource, dest_resource in tfdata["deferred_connections"]:
+        if _is_drawn(dest_resource, tfdata) and _is_drawn(origin_resource, tfdata):
+            _draw_arrow(origin_resource, dest_resource, tfdata)
 
 
 def _build_diagram(
@@ -1869,34 +2207,11 @@ def _build_diagram(
         set as the active diagram — callers must call setdiagram(None) when
         they are finished with it.
     """
-    # Load provider-specific configuration constants and set module globals
-    global CONSOLIDATED_NODES, GROUP_NODES, DRAW_ORDER, NODE_VARIANTS
-    global LOGICAL_GROUP_NODES
-    global OUTER_NODES, AUTO_ANNOTATIONS, EDGE_NODES, SHARED_SERVICES
-    global ALWAYS_DRAW_LINE, NEVER_DRAW_LINE, GROUP_LINKS, PERMISSION_SOURCES
-    global BOX_LINK_MINIMUM, BOX_LINK_SKIP
-
     provider = get_primary_provider_or_default(tfdata)
 
     # Dynamically load resource classes for the detected provider
     _load_provider_resources(provider)
-
-    constants = _load_provider_constants(tfdata)
-    CONSOLIDATED_NODES = constants["CONSOLIDATED_NODES"]
-    GROUP_NODES = constants["GROUP_NODES"]
-    LOGICAL_GROUP_NODES = constants["LOGICAL_GROUP_NODES"]
-    DRAW_ORDER = constants["DRAW_ORDER"]
-    NODE_VARIANTS = constants["NODE_VARIANTS"]
-    OUTER_NODES = constants["OUTER_NODES"]
-    AUTO_ANNOTATIONS = constants["AUTO_ANNOTATIONS"]
-    EDGE_NODES = constants["EDGE_NODES"]
-    SHARED_SERVICES = constants["SHARED_SERVICES"]
-    ALWAYS_DRAW_LINE = constants["ALWAYS_DRAW_LINE"]
-    NEVER_DRAW_LINE = constants["NEVER_DRAW_LINE"]
-    GROUP_LINKS = constants["GROUP_LINKS"]
-    PERMISSION_SOURCES = constants["PERMISSION_SOURCES"]
-    BOX_LINK_MINIMUM = constants["BOX_LINK_MINIMUM"]
-    BOX_LINK_SKIP = constants["BOX_LINK_SKIP"]
+    _use_provider_constants(tfdata)
 
     # Refresh the hide list from the provider config rather than trusting what
     # a replay file captured. A tfdata.json written before a hide rule existed
@@ -1907,27 +2222,8 @@ def _build_diagram(
     tfdata["hidden"] = sorted(set(tfdata.get("hidden") or []) | set(hide_nodes))
     _plan_group_links(tfdata)
     _plan_box_links(tfdata)
-
-    # Only one provider's icon set is loaded, and clusters/grouping rules are
-    # all that provider's, so resources from another cloud cannot be placed
-    # meaningfully. Skip them rather than scatter them loose, but say so - a
-    # missing resource should never be a silent surprise.
-    foreign = set()
-    for resource in tfdata["graphdict"]:
-        resource_type = helpers.get_no_module_name(resource).split(".")[0]
-        other = get_provider_for_resource(resource)
-        if other in SUPPORTED_PROVIDERS and other != provider:
-            foreign.add(resource_type)
-    if foreign:
-        tfdata["hidden"] = sorted(set(tfdata["hidden"]) | foreign)
-        click.echo(
-            click.style(
-                f"\nSkipping {len(foreign)} resource type(s) from other clouds "
-                f"({', '.join(sorted(foreign))}) - diagrams render one provider "
-                "at a time.",
-                fg="yellow",
-            )
-        )
+    _hide_other_clouds(tfdata, provider)
+    tfdata["floating"] = _floating_icons(tfdata)
 
     _apply_size_overrides(tfdata)
 
@@ -1936,54 +2232,10 @@ def _build_diagram(
     import copy as _copy
 
     tfdata["pre_draw_metadata"] = _copy.deepcopy(tfdata.get("meta_data", {}))
-
-    # Track already drawn resources to prevent duplicates
-    all_drawn_resources_list = list()
-    tfdata["deferred_connections"] = list()
-
-    # Pre-compute flow badges (US5) before drawing starts
-    from modules.annotations import compute_flow_step_numbers, resolve_annotation_names
-
-    # Variant renames and count numbering happen after annotations are
-    # applied, so flow steps written against Terraform addresses are
-    # translated to the names actually drawn before badges are placed.
-    if tfdata.get("annotations"):
-        tfdata["annotations"] = resolve_annotation_names(tfdata["annotations"], tfdata)
-    _flows = (tfdata.get("annotations") or {}).get("flows") or {}
-    _node_badges, _edge_badges, _legend_entries = compute_flow_step_numbers(_flows)
-    # A flow's colour paints its steps on the diagram as well as the legend
-    _step_colors = {
-        e["step_number"]: e.get("color", _DEFAULT_BADGE_COLOR) for e in _legend_entries
-    }
-    tfdata["flow_step_colors"] = _step_colors
-    tfdata["flow_badges"] = {
-        res: generate_badge_xlabel(sorted(nums), colors=_step_colors)
-        for res, nums in _node_badges.items()
-    }
-    # The step numbers too: the draw.io export draws its own badges from them.
-    tfdata["flow_badge_steps"] = {
-        res: sorted(nums) for res, nums in _node_badges.items()
-    }
-    # A badge marks the connection, not the arrowhead: a step written against
-    # the arrow ("result returned to the client") still badges that line,
-    # and steps in both directions share one badge.
-    _edge_steps: Dict[tuple, set] = {}
-    for (_src, _tgt), nums in _edge_badges.items():
-        for key in ((_src, _tgt), (_tgt, _src)):
-            _edge_steps.setdefault(key, set()).update(nums)
-    tfdata["flow_edge_badges"] = {
-        key: generate_badge_xlabel(sorted(nums), colors=_step_colors)
-        for key, nums in _edge_steps.items()
-    }
-    tfdata["flow_edge_steps"] = {key: sorted(nums) for key, nums in _edge_steps.items()}
-    tfdata["flow_legend_entries"] = _legend_entries
+    _plan_flow_badges(tfdata)
 
     # Initialize diagram canvas
-    title = (
-        "Cloud Architecture Diagram"
-        if not tfdata["annotations"].get("title")
-        else tfdata["annotations"]["title"]
-    )
+    title = tfdata["annotations"].get("title") or "Cloud Architecture Diagram"
     # Use 'neato' engine for all providers with neato_no_op=2
     # GCP diagrams use black connectors per Google reference architecture style
     edge_attr = {"color": "#000000"} if provider == "gcp" else {}
@@ -1997,159 +2249,22 @@ def _build_diagram(
         edge_attr=edge_attr,
     )
     setdiagram(myDiagram)
+    _add_title_node(title, myDiagram)
 
     # Create main cloud provider boundary
-    provider_group_name = provider.upper() + "Group"
-    cloud_group_class = globals().get(provider_group_name)
-    if cloud_group_class is None:
-        click.echo(
-            click.style(
-                f"\nERROR: No group class '{provider_group_name}' found for provider '{provider}'. Exiting.",
-                fg="red",
-                bold=True,
-            )
-        )
-        sys.exit(1)
-
-    # Add title as a node at the top (positioned by gvpr for all providers)
-    setcluster(myDiagram)
-    title_style = {
-        "_titlenode": "1",
-        "shape": "plaintext",
-        "fontsize": "56",
-        "fontname": "Sans-Serif",
-        "fontcolor": "#2D3436",
-        # Annotation text: escaped, or a title like '<x> URL="..." y=<z>'
-        # would be written unquoted and add a link to the diagram
-        "label": helpers.dot_text(title),
-        **_SIZE_TO_LABEL,
-    }
-    getattr(sys.modules[__name__], "Node")(**title_style)
-
-    cloudGroup = cloud_group_class()
+    cloudGroup = _new_cloud_group(provider)
     setcluster(cloudGroup)
-    tfdata["connected_nodes"] = dict()
-
-    # Draw resources in predefined order for optimal layout
-    for node_type_list in DRAW_ORDER:
-        # Outer nodes go directly on canvas, others in cloud group
-        targetGroup = cloudGroup
-        if node_type_list == OUTER_NODES:
-            targetGroup = myDiagram
-        setcluster(targetGroup)
-        all_drawn_resources_list = draw_objects(
-            node_type_list, all_drawn_resources_list, tfdata, myDiagram, cloudGroup
-        )
-
-    # Process deferred connections after all nodes are drawn
-    if tfdata.get("deferred_connections"):
-        for origin_resource, dest_resource in tfdata["deferred_connections"]:
-            if (
-                dest_resource in tfdata["meta_data"]
-                and "node" in tfdata["meta_data"][dest_resource]
-            ):
-                if (
-                    origin_resource in tfdata["meta_data"]
-                    and "node" in tfdata["meta_data"][origin_resource]
-                ):
-                    originNode = tfdata["meta_data"][origin_resource]["node"]
-                    connectedNode = tfdata["meta_data"][dest_resource]["node"]
-                    origin_type = helpers.get_no_module_name(origin_resource).split(
-                        "."
-                    )[0]
-                    dest_type = helpers.get_no_module_name(dest_resource).split(".")[0]
-
-                    permission = is_permission_edge(
-                        origin_resource, dest_resource, tfdata
-                    )
-                    # Already drawn, or drawn the other way as a two-way line
-                    already = connectedNode._id in tfdata["connected_nodes"].get(
-                        originNode._id, []
-                    )
-                    if (
-                        not already
-                        and originNode != connectedNode
-                        and (permission or ok_to_connect(origin_type, dest_type))
-                        and not _in_box_link(tfdata, origin_resource, dest_resource)
-                    ):
-                        label = get_edge_labels(originNode, connectedNode, tfdata)
-                        if permission:
-                            line_style = "dashed"
-                        elif always_draw_edge(origin_type, dest_type, tfdata):
-                            line_style = "solid"
-                        else:
-                            line_style = "invis"
-                        # Check if this is a bidirectional link
-                        is_bidir = frozenset(
-                            (origin_resource, dest_resource)
-                        ) in tfdata.get("bidirectional_edges", set())
-                        originNode.connect(
-                            connectedNode,
-                            _make_edge_with_badge(
-                                tfdata,
-                                origin_resource,
-                                dest_resource,
-                                forward=True,
-                                reverse=is_bidir,
-                                label=label,
-                                style=line_style,
-                            ),
-                        )
-                        if not tfdata["connected_nodes"].get(originNode._id):
-                            tfdata["connected_nodes"][originNode._id] = list()
-                        tfdata["connected_nodes"][originNode._id] = (
-                            helpers.append_dictlist(
-                                tfdata["connected_nodes"][originNode._id],
-                                connectedNode._id,
-                            )
-                        )
-                        # For bidirectional edges, also track the reverse
-                        if is_bidir:
-                            if not tfdata["connected_nodes"].get(connectedNode._id):
-                                tfdata["connected_nodes"][connectedNode._id] = list()
-                            tfdata["connected_nodes"][connectedNode._id] = (
-                                helpers.append_dictlist(
-                                    tfdata["connected_nodes"][connectedNode._id],
-                                    originNode._id,
-                                )
-                            )
+    _draw_resources(tfdata, myDiagram, cloudGroup)
 
     # Apply flow badge xlabels to drawn nodes (US5 T034)
     _apply_flow_badges(tfdata, myDiagram, cloudGroup)
-
-    # Add footer with metadata
-    if source == ".":
-        source = os.getcwd()
 
     # Group-to-group links need every cluster to exist first
     _draw_group_links(tfdata, myDiagram)
     _draw_box_links(tfdata, myDiagram)
 
-    # Set context to main diagram so footer is outside all clusters
-    setcluster(myDiagram)
-
-    # Add footer node (positioned by gvpr for all providers). An HTML table
-    # rather than a record, so it can carry the TerraVision logo; it sizes to
-    # its text. If it grows much wider than 18in, the ±750pt row offsets in
-    # shiftLabel.gvpr (footer and legend sharing one row) need to move with
-    # it. _footertext holds the same text in record syntax for the draw.io
-    # subtitle.
-    generated = f"Machine generated using TerraVision v{_TERRAVISION_VERSION}"
-    timestamp = _footer_timestamp()
-    # Graphviz expands \G, \N and the like even in HTML labels, and no escape
-    # stops it, so C:\dev\GitLab printed as C:\dev%1itLab (issue #219).
-    # Windows reads forward slashes as well.
-    source = str(source).replace("\\", "/")
-    footer_style = {
-        "_footernode": "1",
-        "_footertext": f"{generated} | {{ Timestamp: | Source: }} | {{ {timestamp} | {_record_escape(source)} }}",
-        "shape": "plaintext",
-        "fontsize": "20",
-        "margin": "0",
-        "label": _footer_html(generated, timestamp, source),
-        **_SIZE_TO_LABEL,
-    }
-    getattr(sys.modules[__name__], "Node")(**footer_style)
+    # Add footer with metadata
+    _add_footer_node(os.getcwd() if source == "." else source, myDiagram)
 
     # Add flow legend node if any flows were defined (US5 T036)
     _add_legend_node(tfdata, myDiagram)
@@ -2171,6 +2286,8 @@ def _build_diagram(
 
     # Apply label positioning script
     path_to_postdot = _run_gvpr_label_shift(path_to_predot, outfile)
+    if EDGE_LABEL_COLORS:
+        arrow_labels.color_by_background(path_to_postdot, EDGE_LABEL_COLORS)
 
     return myDiagram, path_to_predot, path_to_postdot
 

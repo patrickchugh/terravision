@@ -157,16 +157,24 @@ HIDDEN_TYPES = {
     "terraform_data", "time_sleep",
 }  # fmt: skip
 SHARED_GROUP = {
-    "aws": "aws_group.shared_services",
-    "azure": "azurerm_group.shared_services",
+    "aws": "tv_aws_group.shared_services",
+    "azure": "tv_azurerm_group.shared_services",
 }
 # Invented types renamed with tv_ (modules/config/renamed_types.py, issue
 # #255). Old names still draw; rules below are keyed by the short name.
 RENAMED_TYPES = {
+    "aws_account": "tv_aws_account",
+    "aws_az": "tv_aws_az",
     "aws_ec2ecs": "tv_aws_ec2ecs",
+    "aws_ecs_ec2": "tv_aws_ecs_ec2",
+    "aws_ecs_fargate": "tv_aws_ecs_fargate",
     "aws_eks_cluster_auto": "tv_aws_eks_cluster_auto",
+    "aws_eks_service": "tv_aws_eks_service",
     "aws_fargate": "tv_aws_fargate",
+    "aws_group": "tv_aws_group",
     "aws_gwlb": "tv_aws_gwlb",
+    "aws_lb_alb": "tv_aws_lb_alb",
+    "aws_lb_nlb": "tv_aws_lb_nlb",
     "aws_nlb": "tv_aws_nlb",
     "aws_rds_aurora": "tv_aws_rds_aurora",
     "aws_rds_aurora_mysql": "tv_aws_rds_aurora_mysql",
@@ -176,6 +184,7 @@ RENAMED_TYPES = {
     "aws_rds_oracle": "tv_aws_rds_oracle",
     "aws_rds_postgres": "tv_aws_rds_postgres",
     "aws_rds_sqlserver": "tv_aws_rds_sqlserver",
+    "azurerm_group": "tv_azurerm_group",
     "azurerm_sql_database_basic": "tv_azurerm_sql_database_basic",
     "azurerm_sql_database_standard": "tv_azurerm_sql_database_standard",
     "azurerm_virtual_machine_appliance": "tv_azurerm_virtual_machine_appliance",
@@ -340,7 +349,8 @@ def warnings(graph):
             hidden.setdefault(dst, []).append(src)
     for shared, others in sorted(hidden.items()):
         group = SHARED_GROUP.get(provider_of(shared))
-        if group and shared in graph.get(group, []):
+        grouped = [*graph.get(group, []), *graph.get(str(group)[len("tv_") :], [])]
+        if shared in grouped:
             continue  # grouped on purpose, so hidden arrows are expected
         hint = (
             f" List it in {group} to draw it in the Shared Services box."

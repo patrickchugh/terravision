@@ -1,0 +1,2495 @@
+{
+    "codepath": "/tmp/firehose",
+    "workdir": "/tmp/firehose",
+    "terraform_init_dir": "/tmp/plan",
+    "plandata": {
+        "format_version": "1.2",
+        "terraform_version": "1.15.1",
+        "planned_values": {
+            "root_module": {
+                "resources": [
+                    {
+                        "address": "aws_cloudwatch_log_group.app",
+                        "mode": "managed",
+                        "type": "aws_cloudwatch_log_group",
+                        "name": "app",
+                        "provider_name": "registry.terraform.io/hashicorp/aws",
+                        "schema_version": 0,
+                        "values": {
+                            "kms_key_id": null,
+                            "name": "/app/web",
+                            "region": "us-east-1",
+                            "retention_in_days": 0,
+                            "skip_destroy": false,
+                            "tags": null
+                        },
+                        "sensitive_values": {
+                            "tags_all": {}
+                        },
+                        "identity_schema_version": 0,
+                        "identity": {
+                            "account_id": null,
+                            "name": null,
+                            "region": null
+                        }
+                    },
+                    {
+                        "address": "aws_cloudwatch_log_group.delivery",
+                        "mode": "managed",
+                        "type": "aws_cloudwatch_log_group",
+                        "name": "delivery",
+                        "provider_name": "registry.terraform.io/hashicorp/aws",
+                        "schema_version": 0,
+                        "values": {
+                            "kms_key_id": null,
+                            "name": "/firehose/errors",
+                            "region": "us-east-1",
+                            "retention_in_days": 0,
+                            "skip_destroy": false,
+                            "tags": null
+                        },
+                        "sensitive_values": {
+                            "tags_all": {}
+                        },
+                        "identity_schema_version": 0,
+                        "identity": {
+                            "account_id": null,
+                            "name": null,
+                            "region": null
+                        }
+                    },
+                    {
+                        "address": "aws_cloudwatch_log_subscription_filter.ship",
+                        "mode": "managed",
+                        "type": "aws_cloudwatch_log_subscription_filter",
+                        "name": "ship",
+                        "provider_name": "registry.terraform.io/hashicorp/aws",
+                        "schema_version": 0,
+                        "values": {
+                            "distribution": "ByLogStream",
+                            "emit_system_fields": null,
+                            "filter_pattern": "",
+                            "log_group_name": "/app/web",
+                            "name": "ship",
+                            "region": "us-east-1"
+                        },
+                        "sensitive_values": {},
+                        "identity_schema_version": 0,
+                        "identity": {
+                            "account_id": null,
+                            "log_group_name": null,
+                            "name": null,
+                            "region": null
+                        }
+                    },
+                    {
+                        "address": "aws_iam_role.r",
+                        "mode": "managed",
+                        "type": "aws_iam_role",
+                        "name": "r",
+                        "provider_name": "registry.terraform.io/hashicorp/aws",
+                        "schema_version": 0,
+                        "values": {
+                            "assume_role_policy": "",
+                            "description": null,
+                            "force_detach_policies": false,
+                            "max_session_duration": 3600,
+                            "name": "r",
+                            "path": "/",
+                            "permissions_boundary": null,
+                            "tags": null
+                        },
+                        "sensitive_values": {
+                            "inline_policy": [],
+                            "managed_policy_arns": [],
+                            "tags_all": {}
+                        },
+                        "identity_schema_version": 0,
+                        "identity": {
+                            "account_id": null,
+                            "name": null
+                        }
+                    },
+                    {
+                        "address": "aws_kinesis_firehose_delivery_stream.clicks",
+                        "mode": "managed",
+                        "type": "aws_kinesis_firehose_delivery_stream",
+                        "name": "clicks",
+                        "provider_name": "registry.terraform.io/hashicorp/aws",
+                        "schema_version": 1,
+                        "values": {
+                            "destination": "extended_s3",
+                            "elasticsearch_configuration": [],
+                            "extended_s3_configuration": [
+                                {
+                                    "buffering_interval": 300,
+                                    "buffering_size": 5,
+                                    "cloudwatch_logging_options": [
+                                        {
+                                            "enabled": true,
+                                            "log_group_name": "/firehose/errors",
+                                            "log_stream_name": "s3"
+                                        }
+                                    ],
+                                    "compression_format": "UNCOMPRESSED",
+                                    "custom_time_zone": "UTC",
+                                    "data_format_conversion_configuration": [],
+                                    "dynamic_partitioning_configuration": [],
+                                    "error_output_prefix": null,
+                                    "file_extension": null,
+                                    "kms_key_arn": null,
+                                    "prefix": null,
+                                    "processing_configuration": [],
+                                    "s3_backup_configuration": [],
+                                    "s3_backup_mode": "Disabled"
+                                }
+                            ],
+                            "http_endpoint_configuration": [],
+                            "iceberg_configuration": [],
+                            "kinesis_source_configuration": [
+                                {}
+                            ],
+                            "msk_source_configuration": [],
+                            "name": "clicks",
+                            "opensearch_configuration": [],
+                            "opensearchserverless_configuration": [],
+                            "redshift_configuration": [],
+                            "region": "us-east-1",
+                            "server_side_encryption": [],
+                            "snowflake_configuration": [],
+                            "splunk_configuration": [],
+                            "tags": null,
+                            "timeouts": null
+                        },
+                        "sensitive_values": {
+                            "elasticsearch_configuration": [],
+                            "extended_s3_configuration": [
+                                {
+                                    "cloudwatch_logging_options": [
+                                        {}
+                                    ],
+                                    "data_format_conversion_configuration": [],
+                                    "dynamic_partitioning_configuration": [],
+                                    "processing_configuration": [],
+                                    "s3_backup_configuration": []
+                                }
+                            ],
+                            "http_endpoint_configuration": [],
+                            "iceberg_configuration": [],
+                            "kinesis_source_configuration": [
+                                {}
+                            ],
+                            "msk_source_configuration": [],
+                            "opensearch_configuration": [],
+                            "opensearchserverless_configuration": [],
+                            "redshift_configuration": [],
+                            "server_side_encryption": [],
+                            "snowflake_configuration": [],
+                            "splunk_configuration": [],
+                            "tags_all": {}
+                        },
+                        "identity_schema_version": 0,
+                        "identity": {
+                            "arn": null
+                        }
+                    },
+                    {
+                        "address": "aws_kinesis_firehose_delivery_stream.shipper",
+                        "mode": "managed",
+                        "type": "aws_kinesis_firehose_delivery_stream",
+                        "name": "shipper",
+                        "provider_name": "registry.terraform.io/hashicorp/aws",
+                        "schema_version": 1,
+                        "values": {
+                            "destination": "extended_s3",
+                            "elasticsearch_configuration": [],
+                            "extended_s3_configuration": [
+                                {
+                                    "buffering_interval": 300,
+                                    "buffering_size": 5,
+                                    "compression_format": "UNCOMPRESSED",
+                                    "custom_time_zone": "UTC",
+                                    "data_format_conversion_configuration": [],
+                                    "dynamic_partitioning_configuration": [],
+                                    "error_output_prefix": null,
+                                    "file_extension": null,
+                                    "kms_key_arn": null,
+                                    "prefix": null,
+                                    "processing_configuration": [],
+                                    "s3_backup_configuration": [],
+                                    "s3_backup_mode": "Disabled"
+                                }
+                            ],
+                            "http_endpoint_configuration": [],
+                            "iceberg_configuration": [],
+                            "kinesis_source_configuration": [],
+                            "msk_source_configuration": [],
+                            "name": "shipper",
+                            "opensearch_configuration": [],
+                            "opensearchserverless_configuration": [],
+                            "redshift_configuration": [],
+                            "region": "us-east-1",
+                            "server_side_encryption": [],
+                            "snowflake_configuration": [],
+                            "splunk_configuration": [],
+                            "tags": null,
+                            "timeouts": null
+                        },
+                        "sensitive_values": {
+                            "elasticsearch_configuration": [],
+                            "extended_s3_configuration": [
+                                {
+                                    "cloudwatch_logging_options": [],
+                                    "data_format_conversion_configuration": [],
+                                    "dynamic_partitioning_configuration": [],
+                                    "processing_configuration": [],
+                                    "s3_backup_configuration": []
+                                }
+                            ],
+                            "http_endpoint_configuration": [],
+                            "iceberg_configuration": [],
+                            "kinesis_source_configuration": [],
+                            "msk_source_configuration": [],
+                            "opensearch_configuration": [],
+                            "opensearchserverless_configuration": [],
+                            "redshift_configuration": [],
+                            "server_side_encryption": [],
+                            "snowflake_configuration": [],
+                            "splunk_configuration": [],
+                            "tags_all": {}
+                        },
+                        "identity_schema_version": 0,
+                        "identity": {
+                            "arn": null
+                        }
+                    },
+                    {
+                        "address": "aws_kinesis_stream.clicks",
+                        "mode": "managed",
+                        "type": "aws_kinesis_stream",
+                        "name": "clicks",
+                        "provider_name": "registry.terraform.io/hashicorp/aws",
+                        "schema_version": 1,
+                        "values": {
+                            "encryption_type": "NONE",
+                            "enforce_consumer_deletion": false,
+                            "kms_key_id": null,
+                            "name": "clicks",
+                            "region": "us-east-1",
+                            "retention_period": 24,
+                            "shard_count": 1,
+                            "shard_level_metrics": null,
+                            "tags": null,
+                            "timeouts": null,
+                            "warm_throughput_mib_ps": null
+                        },
+                        "sensitive_values": {
+                            "stream_mode_details": [],
+                            "tags_all": {}
+                        },
+                        "identity_schema_version": 0,
+                        "identity": {
+                            "account_id": null,
+                            "name": null,
+                            "region": null
+                        }
+                    },
+                    {
+                        "address": "aws_s3_bucket.lake",
+                        "mode": "managed",
+                        "type": "aws_s3_bucket",
+                        "name": "lake",
+                        "provider_name": "registry.terraform.io/hashicorp/aws",
+                        "schema_version": 0,
+                        "values": {
+                            "bucket": "lake-example",
+                            "force_destroy": false,
+                            "region": "us-east-1",
+                            "tags": null,
+                            "timeouts": null
+                        },
+                        "sensitive_values": {
+                            "cors_rule": [],
+                            "grant": [],
+                            "lifecycle_rule": [],
+                            "logging": [],
+                            "object_lock_configuration": [],
+                            "replication_configuration": [],
+                            "server_side_encryption_configuration": [],
+                            "tags_all": {},
+                            "versioning": [],
+                            "website": []
+                        },
+                        "identity_schema_version": 0,
+                        "identity": {
+                            "account_id": null,
+                            "bucket": null,
+                            "region": null
+                        }
+                    }
+                ]
+            }
+        },
+        "resource_changes": [
+            {
+                "address": "aws_cloudwatch_log_group.app",
+                "mode": "managed",
+                "type": "aws_cloudwatch_log_group",
+                "name": "app",
+                "provider_name": "registry.terraform.io/hashicorp/aws",
+                "change": {
+                    "actions": [
+                        "create"
+                    ],
+                    "before": null,
+                    "after": {
+                        "kms_key_id": null,
+                        "name": "/app/web",
+                        "region": "us-east-1",
+                        "retention_in_days": 0,
+                        "skip_destroy": false,
+                        "tags": null,
+                        "arn": true,
+                        "deletion_protection_enabled": true,
+                        "id": true,
+                        "log_group_class": true,
+                        "name_prefix": true,
+                        "tags_all": true,
+                        "module": "main"
+                    },
+                    "after_unknown": {
+                        "arn": true,
+                        "deletion_protection_enabled": true,
+                        "id": true,
+                        "log_group_class": true,
+                        "name_prefix": true,
+                        "tags_all": true
+                    },
+                    "before_sensitive": false,
+                    "after_sensitive": {
+                        "tags_all": {}
+                    },
+                    "after_identity": {
+                        "account_id": null,
+                        "name": null,
+                        "region": null
+                    }
+                }
+            },
+            {
+                "address": "aws_cloudwatch_log_group.delivery",
+                "mode": "managed",
+                "type": "aws_cloudwatch_log_group",
+                "name": "delivery",
+                "provider_name": "registry.terraform.io/hashicorp/aws",
+                "change": {
+                    "actions": [
+                        "create"
+                    ],
+                    "before": null,
+                    "after": {
+                        "kms_key_id": null,
+                        "name": "/firehose/errors",
+                        "region": "us-east-1",
+                        "retention_in_days": 0,
+                        "skip_destroy": false,
+                        "tags": null,
+                        "arn": true,
+                        "deletion_protection_enabled": true,
+                        "id": true,
+                        "log_group_class": true,
+                        "name_prefix": true,
+                        "tags_all": true,
+                        "module": "main"
+                    },
+                    "after_unknown": {
+                        "arn": true,
+                        "deletion_protection_enabled": true,
+                        "id": true,
+                        "log_group_class": true,
+                        "name_prefix": true,
+                        "tags_all": true
+                    },
+                    "before_sensitive": false,
+                    "after_sensitive": {
+                        "tags_all": {}
+                    },
+                    "after_identity": {
+                        "account_id": null,
+                        "name": null,
+                        "region": null
+                    }
+                }
+            },
+            {
+                "address": "aws_cloudwatch_log_subscription_filter.ship",
+                "mode": "managed",
+                "type": "aws_cloudwatch_log_subscription_filter",
+                "name": "ship",
+                "provider_name": "registry.terraform.io/hashicorp/aws",
+                "change": {
+                    "actions": [
+                        "create"
+                    ],
+                    "before": null,
+                    "after": {
+                        "distribution": "ByLogStream",
+                        "emit_system_fields": null,
+                        "filter_pattern": "",
+                        "log_group_name": "/app/web",
+                        "name": "ship",
+                        "region": "us-east-1",
+                        "apply_on_transformed_logs": true,
+                        "destination_arn": true,
+                        "id": true,
+                        "role_arn": true,
+                        "module": "main"
+                    },
+                    "after_unknown": {
+                        "apply_on_transformed_logs": true,
+                        "destination_arn": true,
+                        "id": true,
+                        "role_arn": true
+                    },
+                    "before_sensitive": false,
+                    "after_sensitive": {},
+                    "after_identity": {
+                        "account_id": null,
+                        "log_group_name": null,
+                        "name": null,
+                        "region": null
+                    }
+                }
+            },
+            {
+                "address": "aws_iam_role.r",
+                "mode": "managed",
+                "type": "aws_iam_role",
+                "name": "r",
+                "provider_name": "registry.terraform.io/hashicorp/aws",
+                "change": {
+                    "actions": [
+                        "create"
+                    ],
+                    "before": null,
+                    "after": {
+                        "assume_role_policy": "",
+                        "description": null,
+                        "force_detach_policies": false,
+                        "max_session_duration": 3600,
+                        "name": "r",
+                        "path": "/",
+                        "permissions_boundary": null,
+                        "tags": null,
+                        "arn": true,
+                        "create_date": true,
+                        "id": true,
+                        "inline_policy": true,
+                        "managed_policy_arns": true,
+                        "name_prefix": true,
+                        "tags_all": true,
+                        "unique_id": true,
+                        "module": "main"
+                    },
+                    "after_unknown": {
+                        "arn": true,
+                        "create_date": true,
+                        "id": true,
+                        "inline_policy": true,
+                        "managed_policy_arns": true,
+                        "name_prefix": true,
+                        "tags_all": true,
+                        "unique_id": true
+                    },
+                    "before_sensitive": false,
+                    "after_sensitive": {
+                        "inline_policy": [],
+                        "managed_policy_arns": [],
+                        "tags_all": {}
+                    },
+                    "after_identity": {
+                        "account_id": null,
+                        "name": null
+                    }
+                }
+            },
+            {
+                "address": "aws_kinesis_firehose_delivery_stream.clicks",
+                "mode": "managed",
+                "type": "aws_kinesis_firehose_delivery_stream",
+                "name": "clicks",
+                "provider_name": "registry.terraform.io/hashicorp/aws",
+                "change": {
+                    "actions": [
+                        "create"
+                    ],
+                    "before": null,
+                    "after": {
+                        "destination": "extended_s3",
+                        "elasticsearch_configuration": [],
+                        "extended_s3_configuration": [
+                            {
+                                "buffering_interval": 300,
+                                "buffering_size": 5,
+                                "cloudwatch_logging_options": [
+                                    {
+                                        "enabled": true,
+                                        "log_group_name": "/firehose/errors",
+                                        "log_stream_name": "s3"
+                                    }
+                                ],
+                                "compression_format": "UNCOMPRESSED",
+                                "custom_time_zone": "UTC",
+                                "data_format_conversion_configuration": [],
+                                "dynamic_partitioning_configuration": [],
+                                "error_output_prefix": null,
+                                "file_extension": null,
+                                "kms_key_arn": null,
+                                "prefix": null,
+                                "processing_configuration": [],
+                                "s3_backup_configuration": [],
+                                "s3_backup_mode": "Disabled"
+                            }
+                        ],
+                        "http_endpoint_configuration": [],
+                        "iceberg_configuration": [],
+                        "kinesis_source_configuration": [
+                            {}
+                        ],
+                        "msk_source_configuration": [],
+                        "name": "clicks",
+                        "opensearch_configuration": [],
+                        "opensearchserverless_configuration": [],
+                        "redshift_configuration": [],
+                        "region": "us-east-1",
+                        "server_side_encryption": [],
+                        "snowflake_configuration": [],
+                        "splunk_configuration": [],
+                        "tags": null,
+                        "timeouts": null,
+                        "arn": true,
+                        "destination_id": true,
+                        "id": true,
+                        "tags_all": true,
+                        "version_id": true,
+                        "module": "main"
+                    },
+                    "after_unknown": {
+                        "arn": true,
+                        "destination_id": true,
+                        "elasticsearch_configuration": [],
+                        "extended_s3_configuration": [
+                            {
+                                "bucket_arn": true,
+                                "cloudwatch_logging_options": [
+                                    {}
+                                ],
+                                "data_format_conversion_configuration": [],
+                                "dynamic_partitioning_configuration": [],
+                                "processing_configuration": [],
+                                "role_arn": true,
+                                "s3_backup_configuration": []
+                            }
+                        ],
+                        "http_endpoint_configuration": [],
+                        "iceberg_configuration": [],
+                        "id": true,
+                        "kinesis_source_configuration": [
+                            {
+                                "kinesis_stream_arn": true,
+                                "role_arn": true
+                            }
+                        ],
+                        "msk_source_configuration": [],
+                        "opensearch_configuration": [],
+                        "opensearchserverless_configuration": [],
+                        "redshift_configuration": [],
+                        "server_side_encryption": [],
+                        "snowflake_configuration": [],
+                        "splunk_configuration": [],
+                        "tags_all": true,
+                        "version_id": true
+                    },
+                    "before_sensitive": false,
+                    "after_sensitive": {
+                        "elasticsearch_configuration": [],
+                        "extended_s3_configuration": [
+                            {
+                                "cloudwatch_logging_options": [
+                                    {}
+                                ],
+                                "data_format_conversion_configuration": [],
+                                "dynamic_partitioning_configuration": [],
+                                "processing_configuration": [],
+                                "s3_backup_configuration": []
+                            }
+                        ],
+                        "http_endpoint_configuration": [],
+                        "iceberg_configuration": [],
+                        "kinesis_source_configuration": [
+                            {}
+                        ],
+                        "msk_source_configuration": [],
+                        "opensearch_configuration": [],
+                        "opensearchserverless_configuration": [],
+                        "redshift_configuration": [],
+                        "server_side_encryption": [],
+                        "snowflake_configuration": [],
+                        "splunk_configuration": [],
+                        "tags_all": {}
+                    },
+                    "after_identity": {
+                        "arn": null
+                    }
+                }
+            },
+            {
+                "address": "aws_kinesis_firehose_delivery_stream.shipper",
+                "mode": "managed",
+                "type": "aws_kinesis_firehose_delivery_stream",
+                "name": "shipper",
+                "provider_name": "registry.terraform.io/hashicorp/aws",
+                "change": {
+                    "actions": [
+                        "create"
+                    ],
+                    "before": null,
+                    "after": {
+                        "destination": "extended_s3",
+                        "elasticsearch_configuration": [],
+                        "extended_s3_configuration": [
+                            {
+                                "buffering_interval": 300,
+                                "buffering_size": 5,
+                                "compression_format": "UNCOMPRESSED",
+                                "custom_time_zone": "UTC",
+                                "data_format_conversion_configuration": [],
+                                "dynamic_partitioning_configuration": [],
+                                "error_output_prefix": null,
+                                "file_extension": null,
+                                "kms_key_arn": null,
+                                "prefix": null,
+                                "processing_configuration": [],
+                                "s3_backup_configuration": [],
+                                "s3_backup_mode": "Disabled"
+                            }
+                        ],
+                        "http_endpoint_configuration": [],
+                        "iceberg_configuration": [],
+                        "kinesis_source_configuration": [],
+                        "msk_source_configuration": [],
+                        "name": "shipper",
+                        "opensearch_configuration": [],
+                        "opensearchserverless_configuration": [],
+                        "redshift_configuration": [],
+                        "region": "us-east-1",
+                        "server_side_encryption": [],
+                        "snowflake_configuration": [],
+                        "splunk_configuration": [],
+                        "tags": null,
+                        "timeouts": null,
+                        "arn": true,
+                        "destination_id": true,
+                        "id": true,
+                        "tags_all": true,
+                        "version_id": true,
+                        "module": "main"
+                    },
+                    "after_unknown": {
+                        "arn": true,
+                        "destination_id": true,
+                        "elasticsearch_configuration": [],
+                        "extended_s3_configuration": [
+                            {
+                                "bucket_arn": true,
+                                "cloudwatch_logging_options": true,
+                                "data_format_conversion_configuration": [],
+                                "dynamic_partitioning_configuration": [],
+                                "processing_configuration": [],
+                                "role_arn": true,
+                                "s3_backup_configuration": []
+                            }
+                        ],
+                        "http_endpoint_configuration": [],
+                        "iceberg_configuration": [],
+                        "id": true,
+                        "kinesis_source_configuration": [],
+                        "msk_source_configuration": [],
+                        "opensearch_configuration": [],
+                        "opensearchserverless_configuration": [],
+                        "redshift_configuration": [],
+                        "server_side_encryption": [],
+                        "snowflake_configuration": [],
+                        "splunk_configuration": [],
+                        "tags_all": true,
+                        "version_id": true
+                    },
+                    "before_sensitive": false,
+                    "after_sensitive": {
+                        "elasticsearch_configuration": [],
+                        "extended_s3_configuration": [
+                            {
+                                "cloudwatch_logging_options": [],
+                                "data_format_conversion_configuration": [],
+                                "dynamic_partitioning_configuration": [],
+                                "processing_configuration": [],
+                                "s3_backup_configuration": []
+                            }
+                        ],
+                        "http_endpoint_configuration": [],
+                        "iceberg_configuration": [],
+                        "kinesis_source_configuration": [],
+                        "msk_source_configuration": [],
+                        "opensearch_configuration": [],
+                        "opensearchserverless_configuration": [],
+                        "redshift_configuration": [],
+                        "server_side_encryption": [],
+                        "snowflake_configuration": [],
+                        "splunk_configuration": [],
+                        "tags_all": {}
+                    },
+                    "after_identity": {
+                        "arn": null
+                    }
+                }
+            },
+            {
+                "address": "aws_kinesis_stream.clicks",
+                "mode": "managed",
+                "type": "aws_kinesis_stream",
+                "name": "clicks",
+                "provider_name": "registry.terraform.io/hashicorp/aws",
+                "change": {
+                    "actions": [
+                        "create"
+                    ],
+                    "before": null,
+                    "after": {
+                        "encryption_type": "NONE",
+                        "enforce_consumer_deletion": false,
+                        "kms_key_id": null,
+                        "name": "clicks",
+                        "region": "us-east-1",
+                        "retention_period": 24,
+                        "shard_count": 1,
+                        "shard_level_metrics": null,
+                        "tags": null,
+                        "timeouts": null,
+                        "warm_throughput_mib_ps": null,
+                        "arn": true,
+                        "id": true,
+                        "max_record_size_in_kib": true,
+                        "stream_mode_details": true,
+                        "tags_all": true,
+                        "module": "main"
+                    },
+                    "after_unknown": {
+                        "arn": true,
+                        "id": true,
+                        "max_record_size_in_kib": true,
+                        "stream_mode_details": true,
+                        "tags_all": true
+                    },
+                    "before_sensitive": false,
+                    "after_sensitive": {
+                        "stream_mode_details": [],
+                        "tags_all": {}
+                    },
+                    "after_identity": {
+                        "account_id": null,
+                        "name": null,
+                        "region": null
+                    }
+                }
+            },
+            {
+                "address": "aws_s3_bucket.lake",
+                "mode": "managed",
+                "type": "aws_s3_bucket",
+                "name": "lake",
+                "provider_name": "registry.terraform.io/hashicorp/aws",
+                "change": {
+                    "actions": [
+                        "create"
+                    ],
+                    "before": null,
+                    "after": {
+                        "bucket": "lake-example",
+                        "force_destroy": false,
+                        "region": "us-east-1",
+                        "tags": null,
+                        "timeouts": null,
+                        "acceleration_status": true,
+                        "acl": true,
+                        "arn": true,
+                        "bucket_domain_name": true,
+                        "bucket_namespace": true,
+                        "bucket_prefix": true,
+                        "bucket_region": true,
+                        "bucket_regional_domain_name": true,
+                        "cors_rule": true,
+                        "grant": true,
+                        "hosted_zone_id": true,
+                        "id": true,
+                        "lifecycle_rule": true,
+                        "logging": true,
+                        "object_lock_configuration": true,
+                        "object_lock_enabled": true,
+                        "policy": true,
+                        "replication_configuration": true,
+                        "request_payer": true,
+                        "server_side_encryption_configuration": true,
+                        "tags_all": true,
+                        "versioning": true,
+                        "website": true,
+                        "website_domain": true,
+                        "website_endpoint": true,
+                        "module": "main"
+                    },
+                    "after_unknown": {
+                        "acceleration_status": true,
+                        "acl": true,
+                        "arn": true,
+                        "bucket_domain_name": true,
+                        "bucket_namespace": true,
+                        "bucket_prefix": true,
+                        "bucket_region": true,
+                        "bucket_regional_domain_name": true,
+                        "cors_rule": true,
+                        "grant": true,
+                        "hosted_zone_id": true,
+                        "id": true,
+                        "lifecycle_rule": true,
+                        "logging": true,
+                        "object_lock_configuration": true,
+                        "object_lock_enabled": true,
+                        "policy": true,
+                        "replication_configuration": true,
+                        "request_payer": true,
+                        "server_side_encryption_configuration": true,
+                        "tags_all": true,
+                        "versioning": true,
+                        "website": true,
+                        "website_domain": true,
+                        "website_endpoint": true
+                    },
+                    "before_sensitive": false,
+                    "after_sensitive": {
+                        "cors_rule": [],
+                        "grant": [],
+                        "lifecycle_rule": [],
+                        "logging": [],
+                        "object_lock_configuration": [],
+                        "replication_configuration": [],
+                        "server_side_encryption_configuration": [],
+                        "tags_all": {},
+                        "versioning": [],
+                        "website": []
+                    },
+                    "after_identity": {
+                        "account_id": null,
+                        "bucket": null,
+                        "region": null
+                    }
+                }
+            }
+        ],
+        "configuration": {
+            "provider_config": {
+                "aws": {
+                    "name": "aws",
+                    "full_name": "registry.terraform.io/hashicorp/aws",
+                    "expressions": {
+                        "access_key": {
+                            "constant_value": "mock"
+                        },
+                        "assume_role": [
+                            {
+                                "role_arn": {
+                                    "constant_value": null
+                                }
+                            }
+                        ],
+                        "assume_role_with_web_identity": [
+                            {
+                                "role_arn": {
+                                    "constant_value": null
+                                }
+                            }
+                        ],
+                        "profile": {
+                            "constant_value": null
+                        },
+                        "region": {
+                            "constant_value": "us-east-1"
+                        },
+                        "secret_key": {
+                            "constant_value": "mock"
+                        },
+                        "shared_config_files": {
+                            "constant_value": []
+                        },
+                        "shared_credentials_files": {
+                            "constant_value": []
+                        },
+                        "skip_credentials_validation": {
+                            "constant_value": true
+                        },
+                        "skip_metadata_api_check": {
+                            "constant_value": true
+                        },
+                        "skip_region_validation": {
+                            "constant_value": true
+                        },
+                        "skip_requesting_account_id": {
+                            "constant_value": true
+                        }
+                    }
+                }
+            },
+            "root_module": {
+                "resources": [
+                    {
+                        "address": "aws_cloudwatch_log_group.app",
+                        "mode": "managed",
+                        "type": "aws_cloudwatch_log_group",
+                        "name": "app",
+                        "provider_config_key": "aws",
+                        "expressions": {
+                            "name": {
+                                "constant_value": "/app/web"
+                            }
+                        },
+                        "schema_version": 0
+                    },
+                    {
+                        "address": "aws_cloudwatch_log_group.delivery",
+                        "mode": "managed",
+                        "type": "aws_cloudwatch_log_group",
+                        "name": "delivery",
+                        "provider_config_key": "aws",
+                        "expressions": {
+                            "name": {
+                                "constant_value": "/firehose/errors"
+                            }
+                        },
+                        "schema_version": 0
+                    },
+                    {
+                        "address": "aws_cloudwatch_log_subscription_filter.ship",
+                        "mode": "managed",
+                        "type": "aws_cloudwatch_log_subscription_filter",
+                        "name": "ship",
+                        "provider_config_key": "aws",
+                        "expressions": {
+                            "destination_arn": {
+                                "references": [
+                                    "aws_kinesis_firehose_delivery_stream.shipper.arn",
+                                    "aws_kinesis_firehose_delivery_stream.shipper"
+                                ]
+                            },
+                            "filter_pattern": {
+                                "constant_value": ""
+                            },
+                            "log_group_name": {
+                                "references": [
+                                    "aws_cloudwatch_log_group.app.name",
+                                    "aws_cloudwatch_log_group.app"
+                                ]
+                            },
+                            "name": {
+                                "constant_value": "ship"
+                            },
+                            "role_arn": {
+                                "references": [
+                                    "aws_iam_role.r.arn",
+                                    "aws_iam_role.r"
+                                ]
+                            }
+                        },
+                        "schema_version": 0
+                    },
+                    {
+                        "address": "aws_iam_role.r",
+                        "mode": "managed",
+                        "type": "aws_iam_role",
+                        "name": "r",
+                        "provider_config_key": "aws",
+                        "expressions": {
+                            "assume_role_policy": {
+                                "constant_value": "{}"
+                            },
+                            "name": {
+                                "constant_value": "r"
+                            }
+                        },
+                        "schema_version": 0
+                    },
+                    {
+                        "address": "aws_kinesis_firehose_delivery_stream.clicks",
+                        "mode": "managed",
+                        "type": "aws_kinesis_firehose_delivery_stream",
+                        "name": "clicks",
+                        "provider_config_key": "aws",
+                        "expressions": {
+                            "destination": {
+                                "constant_value": "extended_s3"
+                            },
+                            "extended_s3_configuration": [
+                                {
+                                    "bucket_arn": {
+                                        "references": [
+                                            "aws_s3_bucket.lake.arn",
+                                            "aws_s3_bucket.lake"
+                                        ]
+                                    },
+                                    "cloudwatch_logging_options": [
+                                        {
+                                            "enabled": {
+                                                "constant_value": true
+                                            },
+                                            "log_group_name": {
+                                                "references": [
+                                                    "aws_cloudwatch_log_group.delivery.name",
+                                                    "aws_cloudwatch_log_group.delivery"
+                                                ]
+                                            },
+                                            "log_stream_name": {
+                                                "constant_value": "s3"
+                                            }
+                                        }
+                                    ],
+                                    "role_arn": {
+                                        "references": [
+                                            "aws_iam_role.r.arn",
+                                            "aws_iam_role.r"
+                                        ]
+                                    }
+                                }
+                            ],
+                            "kinesis_source_configuration": [
+                                {
+                                    "kinesis_stream_arn": {
+                                        "references": [
+                                            "aws_kinesis_stream.clicks.arn",
+                                            "aws_kinesis_stream.clicks"
+                                        ]
+                                    },
+                                    "role_arn": {
+                                        "references": [
+                                            "aws_iam_role.r.arn",
+                                            "aws_iam_role.r"
+                                        ]
+                                    }
+                                }
+                            ],
+                            "name": {
+                                "constant_value": "clicks"
+                            }
+                        },
+                        "schema_version": 1
+                    },
+                    {
+                        "address": "aws_kinesis_firehose_delivery_stream.shipper",
+                        "mode": "managed",
+                        "type": "aws_kinesis_firehose_delivery_stream",
+                        "name": "shipper",
+                        "provider_config_key": "aws",
+                        "expressions": {
+                            "destination": {
+                                "constant_value": "extended_s3"
+                            },
+                            "extended_s3_configuration": [
+                                {
+                                    "bucket_arn": {
+                                        "references": [
+                                            "aws_s3_bucket.lake.arn",
+                                            "aws_s3_bucket.lake"
+                                        ]
+                                    },
+                                    "role_arn": {
+                                        "references": [
+                                            "aws_iam_role.r.arn",
+                                            "aws_iam_role.r"
+                                        ]
+                                    }
+                                }
+                            ],
+                            "name": {
+                                "constant_value": "shipper"
+                            }
+                        },
+                        "schema_version": 1
+                    },
+                    {
+                        "address": "aws_kinesis_stream.clicks",
+                        "mode": "managed",
+                        "type": "aws_kinesis_stream",
+                        "name": "clicks",
+                        "provider_config_key": "aws",
+                        "expressions": {
+                            "name": {
+                                "constant_value": "clicks"
+                            },
+                            "shard_count": {
+                                "constant_value": 1
+                            }
+                        },
+                        "schema_version": 1
+                    },
+                    {
+                        "address": "aws_s3_bucket.lake",
+                        "mode": "managed",
+                        "type": "aws_s3_bucket",
+                        "name": "lake",
+                        "provider_config_key": "aws",
+                        "expressions": {
+                            "bucket": {
+                                "constant_value": "lake-example"
+                            }
+                        },
+                        "schema_version": 0
+                    }
+                ]
+            }
+        },
+        "relevant_attributes": [
+            {
+                "resource": "aws_cloudwatch_log_group.app",
+                "attribute": [
+                    "name"
+                ]
+            },
+            {
+                "resource": "aws_kinesis_firehose_delivery_stream.shipper",
+                "attribute": [
+                    "arn"
+                ]
+            },
+            {
+                "resource": "aws_cloudwatch_log_group.delivery",
+                "attribute": [
+                    "name"
+                ]
+            },
+            {
+                "resource": "aws_kinesis_stream.clicks",
+                "attribute": [
+                    "arn"
+                ]
+            },
+            {
+                "resource": "aws_iam_role.r",
+                "attribute": [
+                    "arn"
+                ]
+            },
+            {
+                "resource": "aws_s3_bucket.lake",
+                "attribute": [
+                    "arn"
+                ]
+            }
+        ],
+        "timestamp": "2027-01-02T13:45:58Z",
+        "applyable": true,
+        "complete": true,
+        "errored": false
+    },
+    "mockcreds": true,
+    "tf_resources_created": [
+        {
+            "address": "aws_cloudwatch_log_group.app",
+            "mode": "managed",
+            "type": "aws_cloudwatch_log_group",
+            "name": "app",
+            "provider_name": "registry.terraform.io/hashicorp/aws",
+            "change": {
+                "actions": [
+                    "create"
+                ],
+                "before": null,
+                "after": {
+                    "kms_key_id": null,
+                    "name": "/app/web",
+                    "region": "us-east-1",
+                    "retention_in_days": 0,
+                    "skip_destroy": false,
+                    "tags": null,
+                    "arn": true,
+                    "deletion_protection_enabled": true,
+                    "id": true,
+                    "log_group_class": true,
+                    "name_prefix": true,
+                    "tags_all": true,
+                    "module": "main"
+                },
+                "after_unknown": {
+                    "arn": true,
+                    "deletion_protection_enabled": true,
+                    "id": true,
+                    "log_group_class": true,
+                    "name_prefix": true,
+                    "tags_all": true
+                },
+                "before_sensitive": false,
+                "after_sensitive": {
+                    "tags_all": {}
+                },
+                "after_identity": {
+                    "account_id": null,
+                    "name": null,
+                    "region": null
+                }
+            }
+        },
+        {
+            "address": "aws_cloudwatch_log_group.delivery",
+            "mode": "managed",
+            "type": "aws_cloudwatch_log_group",
+            "name": "delivery",
+            "provider_name": "registry.terraform.io/hashicorp/aws",
+            "change": {
+                "actions": [
+                    "create"
+                ],
+                "before": null,
+                "after": {
+                    "kms_key_id": null,
+                    "name": "/firehose/errors",
+                    "region": "us-east-1",
+                    "retention_in_days": 0,
+                    "skip_destroy": false,
+                    "tags": null,
+                    "arn": true,
+                    "deletion_protection_enabled": true,
+                    "id": true,
+                    "log_group_class": true,
+                    "name_prefix": true,
+                    "tags_all": true,
+                    "module": "main"
+                },
+                "after_unknown": {
+                    "arn": true,
+                    "deletion_protection_enabled": true,
+                    "id": true,
+                    "log_group_class": true,
+                    "name_prefix": true,
+                    "tags_all": true
+                },
+                "before_sensitive": false,
+                "after_sensitive": {
+                    "tags_all": {}
+                },
+                "after_identity": {
+                    "account_id": null,
+                    "name": null,
+                    "region": null
+                }
+            }
+        },
+        {
+            "address": "aws_cloudwatch_log_subscription_filter.ship",
+            "mode": "managed",
+            "type": "aws_cloudwatch_log_subscription_filter",
+            "name": "ship",
+            "provider_name": "registry.terraform.io/hashicorp/aws",
+            "change": {
+                "actions": [
+                    "create"
+                ],
+                "before": null,
+                "after": {
+                    "distribution": "ByLogStream",
+                    "emit_system_fields": null,
+                    "filter_pattern": "",
+                    "log_group_name": "/app/web",
+                    "name": "ship",
+                    "region": "us-east-1",
+                    "apply_on_transformed_logs": true,
+                    "destination_arn": true,
+                    "id": true,
+                    "role_arn": true,
+                    "module": "main"
+                },
+                "after_unknown": {
+                    "apply_on_transformed_logs": true,
+                    "destination_arn": true,
+                    "id": true,
+                    "role_arn": true
+                },
+                "before_sensitive": false,
+                "after_sensitive": {},
+                "after_identity": {
+                    "account_id": null,
+                    "log_group_name": null,
+                    "name": null,
+                    "region": null
+                }
+            }
+        },
+        {
+            "address": "aws_iam_role.r",
+            "mode": "managed",
+            "type": "aws_iam_role",
+            "name": "r",
+            "provider_name": "registry.terraform.io/hashicorp/aws",
+            "change": {
+                "actions": [
+                    "create"
+                ],
+                "before": null,
+                "after": {
+                    "assume_role_policy": "",
+                    "description": null,
+                    "force_detach_policies": false,
+                    "max_session_duration": 3600,
+                    "name": "r",
+                    "path": "/",
+                    "permissions_boundary": null,
+                    "tags": null,
+                    "arn": true,
+                    "create_date": true,
+                    "id": true,
+                    "inline_policy": true,
+                    "managed_policy_arns": true,
+                    "name_prefix": true,
+                    "tags_all": true,
+                    "unique_id": true,
+                    "module": "main"
+                },
+                "after_unknown": {
+                    "arn": true,
+                    "create_date": true,
+                    "id": true,
+                    "inline_policy": true,
+                    "managed_policy_arns": true,
+                    "name_prefix": true,
+                    "tags_all": true,
+                    "unique_id": true
+                },
+                "before_sensitive": false,
+                "after_sensitive": {
+                    "inline_policy": [],
+                    "managed_policy_arns": [],
+                    "tags_all": {}
+                },
+                "after_identity": {
+                    "account_id": null,
+                    "name": null
+                }
+            }
+        },
+        {
+            "address": "aws_kinesis_firehose_delivery_stream.clicks",
+            "mode": "managed",
+            "type": "aws_kinesis_firehose_delivery_stream",
+            "name": "clicks",
+            "provider_name": "registry.terraform.io/hashicorp/aws",
+            "change": {
+                "actions": [
+                    "create"
+                ],
+                "before": null,
+                "after": {
+                    "destination": "extended_s3",
+                    "elasticsearch_configuration": [],
+                    "extended_s3_configuration": [
+                        {
+                            "buffering_interval": 300,
+                            "buffering_size": 5,
+                            "cloudwatch_logging_options": [
+                                {
+                                    "enabled": true,
+                                    "log_group_name": "/firehose/errors",
+                                    "log_stream_name": "s3"
+                                }
+                            ],
+                            "compression_format": "UNCOMPRESSED",
+                            "custom_time_zone": "UTC",
+                            "data_format_conversion_configuration": [],
+                            "dynamic_partitioning_configuration": [],
+                            "error_output_prefix": null,
+                            "file_extension": null,
+                            "kms_key_arn": null,
+                            "prefix": null,
+                            "processing_configuration": [],
+                            "s3_backup_configuration": [],
+                            "s3_backup_mode": "Disabled"
+                        }
+                    ],
+                    "http_endpoint_configuration": [],
+                    "iceberg_configuration": [],
+                    "kinesis_source_configuration": [
+                        {}
+                    ],
+                    "msk_source_configuration": [],
+                    "name": "clicks",
+                    "opensearch_configuration": [],
+                    "opensearchserverless_configuration": [],
+                    "redshift_configuration": [],
+                    "region": "us-east-1",
+                    "server_side_encryption": [],
+                    "snowflake_configuration": [],
+                    "splunk_configuration": [],
+                    "tags": null,
+                    "timeouts": null,
+                    "arn": true,
+                    "destination_id": true,
+                    "id": true,
+                    "tags_all": true,
+                    "version_id": true,
+                    "module": "main"
+                },
+                "after_unknown": {
+                    "arn": true,
+                    "destination_id": true,
+                    "elasticsearch_configuration": [],
+                    "extended_s3_configuration": [
+                        {
+                            "bucket_arn": true,
+                            "cloudwatch_logging_options": [
+                                {}
+                            ],
+                            "data_format_conversion_configuration": [],
+                            "dynamic_partitioning_configuration": [],
+                            "processing_configuration": [],
+                            "role_arn": true,
+                            "s3_backup_configuration": []
+                        }
+                    ],
+                    "http_endpoint_configuration": [],
+                    "iceberg_configuration": [],
+                    "id": true,
+                    "kinesis_source_configuration": [
+                        {
+                            "kinesis_stream_arn": true,
+                            "role_arn": true
+                        }
+                    ],
+                    "msk_source_configuration": [],
+                    "opensearch_configuration": [],
+                    "opensearchserverless_configuration": [],
+                    "redshift_configuration": [],
+                    "server_side_encryption": [],
+                    "snowflake_configuration": [],
+                    "splunk_configuration": [],
+                    "tags_all": true,
+                    "version_id": true
+                },
+                "before_sensitive": false,
+                "after_sensitive": {
+                    "elasticsearch_configuration": [],
+                    "extended_s3_configuration": [
+                        {
+                            "cloudwatch_logging_options": [
+                                {}
+                            ],
+                            "data_format_conversion_configuration": [],
+                            "dynamic_partitioning_configuration": [],
+                            "processing_configuration": [],
+                            "s3_backup_configuration": []
+                        }
+                    ],
+                    "http_endpoint_configuration": [],
+                    "iceberg_configuration": [],
+                    "kinesis_source_configuration": [
+                        {}
+                    ],
+                    "msk_source_configuration": [],
+                    "opensearch_configuration": [],
+                    "opensearchserverless_configuration": [],
+                    "redshift_configuration": [],
+                    "server_side_encryption": [],
+                    "snowflake_configuration": [],
+                    "splunk_configuration": [],
+                    "tags_all": {}
+                },
+                "after_identity": {
+                    "arn": null
+                }
+            }
+        },
+        {
+            "address": "aws_kinesis_firehose_delivery_stream.shipper",
+            "mode": "managed",
+            "type": "aws_kinesis_firehose_delivery_stream",
+            "name": "shipper",
+            "provider_name": "registry.terraform.io/hashicorp/aws",
+            "change": {
+                "actions": [
+                    "create"
+                ],
+                "before": null,
+                "after": {
+                    "destination": "extended_s3",
+                    "elasticsearch_configuration": [],
+                    "extended_s3_configuration": [
+                        {
+                            "buffering_interval": 300,
+                            "buffering_size": 5,
+                            "compression_format": "UNCOMPRESSED",
+                            "custom_time_zone": "UTC",
+                            "data_format_conversion_configuration": [],
+                            "dynamic_partitioning_configuration": [],
+                            "error_output_prefix": null,
+                            "file_extension": null,
+                            "kms_key_arn": null,
+                            "prefix": null,
+                            "processing_configuration": [],
+                            "s3_backup_configuration": [],
+                            "s3_backup_mode": "Disabled"
+                        }
+                    ],
+                    "http_endpoint_configuration": [],
+                    "iceberg_configuration": [],
+                    "kinesis_source_configuration": [],
+                    "msk_source_configuration": [],
+                    "name": "shipper",
+                    "opensearch_configuration": [],
+                    "opensearchserverless_configuration": [],
+                    "redshift_configuration": [],
+                    "region": "us-east-1",
+                    "server_side_encryption": [],
+                    "snowflake_configuration": [],
+                    "splunk_configuration": [],
+                    "tags": null,
+                    "timeouts": null,
+                    "arn": true,
+                    "destination_id": true,
+                    "id": true,
+                    "tags_all": true,
+                    "version_id": true,
+                    "module": "main"
+                },
+                "after_unknown": {
+                    "arn": true,
+                    "destination_id": true,
+                    "elasticsearch_configuration": [],
+                    "extended_s3_configuration": [
+                        {
+                            "bucket_arn": true,
+                            "cloudwatch_logging_options": true,
+                            "data_format_conversion_configuration": [],
+                            "dynamic_partitioning_configuration": [],
+                            "processing_configuration": [],
+                            "role_arn": true,
+                            "s3_backup_configuration": []
+                        }
+                    ],
+                    "http_endpoint_configuration": [],
+                    "iceberg_configuration": [],
+                    "id": true,
+                    "kinesis_source_configuration": [],
+                    "msk_source_configuration": [],
+                    "opensearch_configuration": [],
+                    "opensearchserverless_configuration": [],
+                    "redshift_configuration": [],
+                    "server_side_encryption": [],
+                    "snowflake_configuration": [],
+                    "splunk_configuration": [],
+                    "tags_all": true,
+                    "version_id": true
+                },
+                "before_sensitive": false,
+                "after_sensitive": {
+                    "elasticsearch_configuration": [],
+                    "extended_s3_configuration": [
+                        {
+                            "cloudwatch_logging_options": [],
+                            "data_format_conversion_configuration": [],
+                            "dynamic_partitioning_configuration": [],
+                            "processing_configuration": [],
+                            "s3_backup_configuration": []
+                        }
+                    ],
+                    "http_endpoint_configuration": [],
+                    "iceberg_configuration": [],
+                    "kinesis_source_configuration": [],
+                    "msk_source_configuration": [],
+                    "opensearch_configuration": [],
+                    "opensearchserverless_configuration": [],
+                    "redshift_configuration": [],
+                    "server_side_encryption": [],
+                    "snowflake_configuration": [],
+                    "splunk_configuration": [],
+                    "tags_all": {}
+                },
+                "after_identity": {
+                    "arn": null
+                }
+            }
+        },
+        {
+            "address": "aws_kinesis_stream.clicks",
+            "mode": "managed",
+            "type": "aws_kinesis_stream",
+            "name": "clicks",
+            "provider_name": "registry.terraform.io/hashicorp/aws",
+            "change": {
+                "actions": [
+                    "create"
+                ],
+                "before": null,
+                "after": {
+                    "encryption_type": "NONE",
+                    "enforce_consumer_deletion": false,
+                    "kms_key_id": null,
+                    "name": "clicks",
+                    "region": "us-east-1",
+                    "retention_period": 24,
+                    "shard_count": 1,
+                    "shard_level_metrics": null,
+                    "tags": null,
+                    "timeouts": null,
+                    "warm_throughput_mib_ps": null,
+                    "arn": true,
+                    "id": true,
+                    "max_record_size_in_kib": true,
+                    "stream_mode_details": true,
+                    "tags_all": true,
+                    "module": "main"
+                },
+                "after_unknown": {
+                    "arn": true,
+                    "id": true,
+                    "max_record_size_in_kib": true,
+                    "stream_mode_details": true,
+                    "tags_all": true
+                },
+                "before_sensitive": false,
+                "after_sensitive": {
+                    "stream_mode_details": [],
+                    "tags_all": {}
+                },
+                "after_identity": {
+                    "account_id": null,
+                    "name": null,
+                    "region": null
+                }
+            }
+        },
+        {
+            "address": "aws_s3_bucket.lake",
+            "mode": "managed",
+            "type": "aws_s3_bucket",
+            "name": "lake",
+            "provider_name": "registry.terraform.io/hashicorp/aws",
+            "change": {
+                "actions": [
+                    "create"
+                ],
+                "before": null,
+                "after": {
+                    "bucket": "lake-example",
+                    "force_destroy": false,
+                    "region": "us-east-1",
+                    "tags": null,
+                    "timeouts": null,
+                    "acceleration_status": true,
+                    "acl": true,
+                    "arn": true,
+                    "bucket_domain_name": true,
+                    "bucket_namespace": true,
+                    "bucket_prefix": true,
+                    "bucket_region": true,
+                    "bucket_regional_domain_name": true,
+                    "cors_rule": true,
+                    "grant": true,
+                    "hosted_zone_id": true,
+                    "id": true,
+                    "lifecycle_rule": true,
+                    "logging": true,
+                    "object_lock_configuration": true,
+                    "object_lock_enabled": true,
+                    "policy": true,
+                    "replication_configuration": true,
+                    "request_payer": true,
+                    "server_side_encryption_configuration": true,
+                    "tags_all": true,
+                    "versioning": true,
+                    "website": true,
+                    "website_domain": true,
+                    "website_endpoint": true,
+                    "module": "main"
+                },
+                "after_unknown": {
+                    "acceleration_status": true,
+                    "acl": true,
+                    "arn": true,
+                    "bucket_domain_name": true,
+                    "bucket_namespace": true,
+                    "bucket_prefix": true,
+                    "bucket_region": true,
+                    "bucket_regional_domain_name": true,
+                    "cors_rule": true,
+                    "grant": true,
+                    "hosted_zone_id": true,
+                    "id": true,
+                    "lifecycle_rule": true,
+                    "logging": true,
+                    "object_lock_configuration": true,
+                    "object_lock_enabled": true,
+                    "policy": true,
+                    "replication_configuration": true,
+                    "request_payer": true,
+                    "server_side_encryption_configuration": true,
+                    "tags_all": true,
+                    "versioning": true,
+                    "website": true,
+                    "website_domain": true,
+                    "website_endpoint": true
+                },
+                "before_sensitive": false,
+                "after_sensitive": {
+                    "cors_rule": [],
+                    "grant": [],
+                    "lifecycle_rule": [],
+                    "logging": [],
+                    "object_lock_configuration": [],
+                    "replication_configuration": [],
+                    "server_side_encryption_configuration": [],
+                    "tags_all": {},
+                    "versioning": [],
+                    "website": []
+                },
+                "after_identity": {
+                    "account_id": null,
+                    "bucket": null,
+                    "region": null
+                }
+            }
+        }
+    ],
+    "tfgraph": {
+        "name": "G",
+        "directed": true,
+        "strict": false,
+        "rankdir": "RL",
+        "_subgraph_cnt": 0,
+        "objects": [
+            {
+                "_gvid": 0,
+                "name": "aws_cloudwatch_log_group.app",
+                "fontname": "sans-serif",
+                "label": "aws_cloudwatch_log_group.app",
+                "shape": "rect"
+            },
+            {
+                "_gvid": 1,
+                "name": "aws_cloudwatch_log_group.delivery",
+                "fontname": "sans-serif",
+                "label": "aws_cloudwatch_log_group.delivery",
+                "shape": "rect"
+            },
+            {
+                "_gvid": 2,
+                "name": "aws_cloudwatch_log_subscription_filter.ship",
+                "fontname": "sans-serif",
+                "label": "aws_cloudwatch_log_subscription_filter.ship",
+                "shape": "rect"
+            },
+            {
+                "_gvid": 3,
+                "name": "aws_iam_role.r",
+                "fontname": "sans-serif",
+                "label": "aws_iam_role.r",
+                "shape": "rect"
+            },
+            {
+                "_gvid": 4,
+                "name": "aws_kinesis_firehose_delivery_stream.clicks",
+                "fontname": "sans-serif",
+                "label": "aws_kinesis_firehose_delivery_stream.clicks",
+                "shape": "rect"
+            },
+            {
+                "_gvid": 5,
+                "name": "aws_kinesis_firehose_delivery_stream.shipper",
+                "fontname": "sans-serif",
+                "label": "aws_kinesis_firehose_delivery_stream.shipper",
+                "shape": "rect"
+            },
+            {
+                "_gvid": 6,
+                "name": "aws_kinesis_stream.clicks",
+                "fontname": "sans-serif",
+                "label": "aws_kinesis_stream.clicks",
+                "shape": "rect"
+            },
+            {
+                "_gvid": 7,
+                "name": "aws_s3_bucket.lake",
+                "fontname": "sans-serif",
+                "label": "aws_s3_bucket.lake",
+                "shape": "rect"
+            }
+        ],
+        "edges": [
+            {
+                "_gvid": 0,
+                "tail": 2,
+                "head": 0
+            },
+            {
+                "_gvid": 1,
+                "tail": 2,
+                "head": 5
+            },
+            {
+                "_gvid": 2,
+                "tail": 4,
+                "head": 1
+            },
+            {
+                "_gvid": 3,
+                "tail": 4,
+                "head": 3
+            },
+            {
+                "_gvid": 4,
+                "tail": 4,
+                "head": 6
+            },
+            {
+                "_gvid": 5,
+                "tail": 4,
+                "head": 7
+            },
+            {
+                "_gvid": 6,
+                "tail": 5,
+                "head": 3
+            },
+            {
+                "_gvid": 7,
+                "tail": 5,
+                "head": 7
+            }
+        ]
+    },
+    "graphdict": {
+        "aws_cloudwatch_log_group.app": [
+            "aws_cloudwatch_log_subscription_filter.ship"
+        ],
+        "aws_cloudwatch_log_group.delivery": [
+            "aws_kinesis_firehose_delivery_stream.clicks"
+        ],
+        "aws_cloudwatch_log_subscription_filter.ship": [],
+        "aws_iam_role.r": [
+            "aws_kinesis_firehose_delivery_stream.clicks",
+            "aws_kinesis_firehose_delivery_stream.shipper"
+        ],
+        "aws_kinesis_firehose_delivery_stream.clicks": [],
+        "aws_kinesis_firehose_delivery_stream.shipper": [
+            "aws_cloudwatch_log_subscription_filter.ship"
+        ],
+        "aws_kinesis_stream.clicks": [
+            "aws_kinesis_firehose_delivery_stream.clicks"
+        ],
+        "aws_s3_bucket.lake": [
+            "aws_kinesis_firehose_delivery_stream.clicks",
+            "aws_kinesis_firehose_delivery_stream.shipper"
+        ]
+    },
+    "meta_data": {
+        "aws_cloudwatch_log_group.app": {
+            "kms_key_id": null,
+            "name": "/app/web",
+            "region": "us-east-1",
+            "retention_in_days": 0,
+            "skip_destroy": false,
+            "tags": null,
+            "arn": true,
+            "deletion_protection_enabled": true,
+            "id": true,
+            "log_group_class": true,
+            "name_prefix": true,
+            "tags_all": true,
+            "module": "main"
+        },
+        "aws_cloudwatch_log_group.delivery": {
+            "kms_key_id": null,
+            "name": "/firehose/errors",
+            "region": "us-east-1",
+            "retention_in_days": 0,
+            "skip_destroy": false,
+            "tags": null,
+            "arn": true,
+            "deletion_protection_enabled": true,
+            "id": true,
+            "log_group_class": true,
+            "name_prefix": true,
+            "tags_all": true,
+            "module": "main"
+        },
+        "aws_cloudwatch_log_subscription_filter.ship": {
+            "distribution": "ByLogStream",
+            "emit_system_fields": null,
+            "filter_pattern": "",
+            "log_group_name": "/app/web",
+            "name": "ship",
+            "region": "us-east-1",
+            "apply_on_transformed_logs": true,
+            "destination_arn": true,
+            "id": true,
+            "role_arn": true,
+            "module": "main"
+        },
+        "aws_iam_role.r": {
+            "assume_role_policy": "",
+            "description": null,
+            "force_detach_policies": false,
+            "max_session_duration": 3600,
+            "name": "r",
+            "path": "/",
+            "permissions_boundary": null,
+            "tags": null,
+            "arn": true,
+            "create_date": true,
+            "id": true,
+            "inline_policy": true,
+            "managed_policy_arns": true,
+            "name_prefix": true,
+            "tags_all": true,
+            "unique_id": true,
+            "module": "main"
+        },
+        "aws_kinesis_firehose_delivery_stream.clicks": {
+            "destination": "extended_s3",
+            "elasticsearch_configuration": [],
+            "extended_s3_configuration": [
+                {
+                    "buffering_interval": 300,
+                    "buffering_size": 5,
+                    "cloudwatch_logging_options": [
+                        {
+                            "enabled": true,
+                            "log_group_name": "/firehose/errors",
+                            "log_stream_name": "s3"
+                        }
+                    ],
+                    "compression_format": "UNCOMPRESSED",
+                    "custom_time_zone": "UTC",
+                    "data_format_conversion_configuration": [],
+                    "dynamic_partitioning_configuration": [],
+                    "error_output_prefix": null,
+                    "file_extension": null,
+                    "kms_key_arn": null,
+                    "prefix": null,
+                    "processing_configuration": [],
+                    "s3_backup_configuration": [],
+                    "s3_backup_mode": "Disabled"
+                }
+            ],
+            "http_endpoint_configuration": [],
+            "iceberg_configuration": [],
+            "kinesis_source_configuration": [
+                {}
+            ],
+            "msk_source_configuration": [],
+            "name": "clicks",
+            "opensearch_configuration": [],
+            "opensearchserverless_configuration": [],
+            "redshift_configuration": [],
+            "region": "us-east-1",
+            "server_side_encryption": [],
+            "snowflake_configuration": [],
+            "splunk_configuration": [],
+            "tags": null,
+            "timeouts": null,
+            "arn": true,
+            "destination_id": true,
+            "id": true,
+            "tags_all": true,
+            "version_id": true,
+            "module": "main"
+        },
+        "aws_kinesis_firehose_delivery_stream.shipper": {
+            "destination": "extended_s3",
+            "elasticsearch_configuration": [],
+            "extended_s3_configuration": [
+                {
+                    "buffering_interval": 300,
+                    "buffering_size": 5,
+                    "compression_format": "UNCOMPRESSED",
+                    "custom_time_zone": "UTC",
+                    "data_format_conversion_configuration": [],
+                    "dynamic_partitioning_configuration": [],
+                    "error_output_prefix": null,
+                    "file_extension": null,
+                    "kms_key_arn": null,
+                    "prefix": null,
+                    "processing_configuration": [],
+                    "s3_backup_configuration": [],
+                    "s3_backup_mode": "Disabled"
+                }
+            ],
+            "http_endpoint_configuration": [],
+            "iceberg_configuration": [],
+            "kinesis_source_configuration": [],
+            "msk_source_configuration": [],
+            "name": "shipper",
+            "opensearch_configuration": [],
+            "opensearchserverless_configuration": [],
+            "redshift_configuration": [],
+            "region": "us-east-1",
+            "server_side_encryption": [],
+            "snowflake_configuration": [],
+            "splunk_configuration": [],
+            "tags": null,
+            "timeouts": null,
+            "arn": true,
+            "destination_id": true,
+            "id": true,
+            "tags_all": true,
+            "version_id": true,
+            "module": "main"
+        },
+        "aws_kinesis_stream.clicks": {
+            "encryption_type": "NONE",
+            "enforce_consumer_deletion": false,
+            "kms_key_id": null,
+            "name": "clicks",
+            "region": "us-east-1",
+            "retention_period": 24,
+            "shard_count": 1,
+            "shard_level_metrics": null,
+            "tags": null,
+            "timeouts": null,
+            "warm_throughput_mib_ps": null,
+            "arn": true,
+            "id": true,
+            "max_record_size_in_kib": true,
+            "stream_mode_details": true,
+            "tags_all": true,
+            "module": "main"
+        },
+        "aws_s3_bucket.lake": {
+            "bucket": "lake-example",
+            "force_destroy": false,
+            "region": "us-east-1",
+            "tags": null,
+            "timeouts": null,
+            "acceleration_status": true,
+            "acl": true,
+            "arn": true,
+            "bucket_domain_name": true,
+            "bucket_namespace": true,
+            "bucket_prefix": true,
+            "bucket_region": true,
+            "bucket_regional_domain_name": true,
+            "cors_rule": true,
+            "grant": true,
+            "hosted_zone_id": true,
+            "id": true,
+            "lifecycle_rule": true,
+            "logging": true,
+            "object_lock_configuration": true,
+            "object_lock_enabled": true,
+            "policy": true,
+            "replication_configuration": true,
+            "request_payer": true,
+            "server_side_encryption_configuration": true,
+            "tags_all": true,
+            "versioning": true,
+            "website": true,
+            "website_domain": true,
+            "website_endpoint": true,
+            "module": "main"
+        }
+    },
+    "all_output": {},
+    "node_list": [
+        "aws_cloudwatch_log_group.app",
+        "aws_cloudwatch_log_group.delivery",
+        "aws_cloudwatch_log_subscription_filter.ship",
+        "aws_iam_role.r",
+        "aws_kinesis_firehose_delivery_stream.clicks",
+        "aws_kinesis_firehose_delivery_stream.shipper",
+        "aws_kinesis_stream.clicks",
+        "aws_s3_bucket.lake"
+    ],
+    "hidden": [
+        "aws_security_group_rule",
+        "aws_route",
+        "aws_route_table",
+        "aws_ec2_transit_gateway_route",
+        "aws_ec2_transit_gateway_route_table",
+        "aws_ec2_transit_gateway_route_table_association",
+        "aws_ec2_transit_gateway_route_table_propagation",
+        "aws_networkfirewall_firewall_policy",
+        "aws_networkfirewall_rule_group",
+        "aws_vpc_dhcp_options",
+        "aws_vpc_dhcp_options_association",
+        "aws_iam_instance_profile",
+        "aws_default_route_table",
+        "aws_default_network_acl",
+        "aws_default_security_group",
+        "aws_s3_bucket_lifecycle_configuration",
+        "aws_s3_bucket_logging",
+        "aws_s3_bucket_policy",
+        "aws_s3_bucket_server_side_encryption_configuration",
+        "aws_s3_bucket_versioning",
+        "aws_vpc_security_group_egress_rule",
+        "aws_vpc_security_group_ingress_rule",
+        "aws_appautoscaling_policy",
+        "aws_ecr_lifecycle_policy",
+        "random_password",
+        "aws_s3_bucket_public_access_block",
+        "aws_s3_bucket_website_configuration",
+        "aws_s3_bucket_acl",
+        "aws_s3_bucket_notification",
+        "aws_s3_bucket_replication_configuration",
+        "aws_lambda_permission",
+        "aws_sqs_queue_policy",
+        "aws_iam_group_policy_attachment",
+        "aws_db_subnet_group",
+        "aws_elasticache_subnet_group",
+        "aws_iam_account_password_policy",
+        "aws_iam_account_alias",
+        "aws_iam_access_key",
+        "aws_iam_user_login_profile"
+    ],
+    "annotations": {},
+    "original_graphdict": {
+        "aws_cloudwatch_log_group.app": [
+            "aws_cloudwatch_log_subscription_filter.ship"
+        ],
+        "aws_cloudwatch_log_group.delivery": [
+            "aws_kinesis_firehose_delivery_stream.clicks"
+        ],
+        "aws_cloudwatch_log_subscription_filter.ship": [],
+        "aws_iam_role.r": [
+            "aws_kinesis_firehose_delivery_stream.clicks",
+            "aws_kinesis_firehose_delivery_stream.shipper"
+        ],
+        "aws_kinesis_firehose_delivery_stream.clicks": [],
+        "aws_kinesis_firehose_delivery_stream.shipper": [
+            "aws_cloudwatch_log_subscription_filter.ship"
+        ],
+        "aws_kinesis_stream.clicks": [
+            "aws_kinesis_firehose_delivery_stream.clicks"
+        ],
+        "aws_s3_bucket.lake": [
+            "aws_kinesis_firehose_delivery_stream.clicks",
+            "aws_kinesis_firehose_delivery_stream.shipper"
+        ]
+    },
+    "original_metadata": {
+        "aws_cloudwatch_log_group.app": {
+            "kms_key_id": null,
+            "name": "/app/web",
+            "region": "us-east-1",
+            "retention_in_days": 0,
+            "skip_destroy": false,
+            "tags": null,
+            "arn": true,
+            "deletion_protection_enabled": true,
+            "id": true,
+            "log_group_class": true,
+            "name_prefix": true,
+            "tags_all": true,
+            "module": "main"
+        },
+        "aws_cloudwatch_log_group.delivery": {
+            "kms_key_id": null,
+            "name": "/firehose/errors",
+            "region": "us-east-1",
+            "retention_in_days": 0,
+            "skip_destroy": false,
+            "tags": null,
+            "arn": true,
+            "deletion_protection_enabled": true,
+            "id": true,
+            "log_group_class": true,
+            "name_prefix": true,
+            "tags_all": true,
+            "module": "main"
+        },
+        "aws_cloudwatch_log_subscription_filter.ship": {
+            "distribution": "ByLogStream",
+            "emit_system_fields": null,
+            "filter_pattern": "",
+            "log_group_name": "/app/web",
+            "name": "ship",
+            "region": "us-east-1",
+            "apply_on_transformed_logs": true,
+            "destination_arn": true,
+            "id": true,
+            "role_arn": true,
+            "module": "main"
+        },
+        "aws_iam_role.r": {
+            "assume_role_policy": "",
+            "description": null,
+            "force_detach_policies": false,
+            "max_session_duration": 3600,
+            "name": "r",
+            "path": "/",
+            "permissions_boundary": null,
+            "tags": null,
+            "arn": true,
+            "create_date": true,
+            "id": true,
+            "inline_policy": true,
+            "managed_policy_arns": true,
+            "name_prefix": true,
+            "tags_all": true,
+            "unique_id": true,
+            "module": "main"
+        },
+        "aws_kinesis_firehose_delivery_stream.clicks": {
+            "destination": "extended_s3",
+            "elasticsearch_configuration": [],
+            "extended_s3_configuration": [
+                {
+                    "buffering_interval": 300,
+                    "buffering_size": 5,
+                    "cloudwatch_logging_options": [
+                        {
+                            "enabled": true,
+                            "log_group_name": "/firehose/errors",
+                            "log_stream_name": "s3"
+                        }
+                    ],
+                    "compression_format": "UNCOMPRESSED",
+                    "custom_time_zone": "UTC",
+                    "data_format_conversion_configuration": [],
+                    "dynamic_partitioning_configuration": [],
+                    "error_output_prefix": null,
+                    "file_extension": null,
+                    "kms_key_arn": null,
+                    "prefix": null,
+                    "processing_configuration": [],
+                    "s3_backup_configuration": [],
+                    "s3_backup_mode": "Disabled"
+                }
+            ],
+            "http_endpoint_configuration": [],
+            "iceberg_configuration": [],
+            "kinesis_source_configuration": [
+                {}
+            ],
+            "msk_source_configuration": [],
+            "name": "clicks",
+            "opensearch_configuration": [],
+            "opensearchserverless_configuration": [],
+            "redshift_configuration": [],
+            "region": "us-east-1",
+            "server_side_encryption": [],
+            "snowflake_configuration": [],
+            "splunk_configuration": [],
+            "tags": null,
+            "timeouts": null,
+            "arn": true,
+            "destination_id": true,
+            "id": true,
+            "tags_all": true,
+            "version_id": true,
+            "module": "main"
+        },
+        "aws_kinesis_firehose_delivery_stream.shipper": {
+            "destination": "extended_s3",
+            "elasticsearch_configuration": [],
+            "extended_s3_configuration": [
+                {
+                    "buffering_interval": 300,
+                    "buffering_size": 5,
+                    "compression_format": "UNCOMPRESSED",
+                    "custom_time_zone": "UTC",
+                    "data_format_conversion_configuration": [],
+                    "dynamic_partitioning_configuration": [],
+                    "error_output_prefix": null,
+                    "file_extension": null,
+                    "kms_key_arn": null,
+                    "prefix": null,
+                    "processing_configuration": [],
+                    "s3_backup_configuration": [],
+                    "s3_backup_mode": "Disabled"
+                }
+            ],
+            "http_endpoint_configuration": [],
+            "iceberg_configuration": [],
+            "kinesis_source_configuration": [],
+            "msk_source_configuration": [],
+            "name": "shipper",
+            "opensearch_configuration": [],
+            "opensearchserverless_configuration": [],
+            "redshift_configuration": [],
+            "region": "us-east-1",
+            "server_side_encryption": [],
+            "snowflake_configuration": [],
+            "splunk_configuration": [],
+            "tags": null,
+            "timeouts": null,
+            "arn": true,
+            "destination_id": true,
+            "id": true,
+            "tags_all": true,
+            "version_id": true,
+            "module": "main"
+        },
+        "aws_kinesis_stream.clicks": {
+            "encryption_type": "NONE",
+            "enforce_consumer_deletion": false,
+            "kms_key_id": null,
+            "name": "clicks",
+            "region": "us-east-1",
+            "retention_period": 24,
+            "shard_count": 1,
+            "shard_level_metrics": null,
+            "tags": null,
+            "timeouts": null,
+            "warm_throughput_mib_ps": null,
+            "arn": true,
+            "id": true,
+            "max_record_size_in_kib": true,
+            "stream_mode_details": true,
+            "tags_all": true,
+            "module": "main"
+        },
+        "aws_s3_bucket.lake": {
+            "bucket": "lake-example",
+            "force_destroy": false,
+            "region": "us-east-1",
+            "tags": null,
+            "timeouts": null,
+            "acceleration_status": true,
+            "acl": true,
+            "arn": true,
+            "bucket_domain_name": true,
+            "bucket_namespace": true,
+            "bucket_prefix": true,
+            "bucket_region": true,
+            "bucket_regional_domain_name": true,
+            "cors_rule": true,
+            "grant": true,
+            "hosted_zone_id": true,
+            "id": true,
+            "lifecycle_rule": true,
+            "logging": true,
+            "object_lock_configuration": true,
+            "object_lock_enabled": true,
+            "policy": true,
+            "replication_configuration": true,
+            "request_payer": true,
+            "server_side_encryption_configuration": true,
+            "tags_all": true,
+            "versioning": true,
+            "website": true,
+            "website_domain": true,
+            "website_endpoint": true,
+            "module": "main"
+        }
+    },
+    "module_source_dict": {},
+    "all_resource": {
+        "/tmp/firehose/main.tf": [
+            {
+                "aws_iam_role": {
+                    "r": {
+                        "name": "r",
+                        "assume_role_policy": "{}"
+                    }
+                }
+            },
+            {
+                "aws_cloudwatch_log_group": {
+                    "app": {
+                        "name": "/app/web"
+                    }
+                }
+            },
+            {
+                "aws_cloudwatch_log_group": {
+                    "delivery": {
+                        "name": "/firehose/errors"
+                    }
+                }
+            },
+            {
+                "aws_s3_bucket": {
+                    "lake": {
+                        "bucket": "lake-example"
+                    }
+                }
+            },
+            {
+                "aws_kinesis_stream": {
+                    "clicks": {
+                        "name": "clicks",
+                        "shard_count": 1
+                    }
+                }
+            },
+            {
+                "aws_kinesis_firehose_delivery_stream": {
+                    "shipper": {
+                        "name": "shipper",
+                        "destination": "extended_s3",
+                        "extended_s3_configuration": [
+                            {
+                                "role_arn": "${aws_iam_role.r.arn}",
+                                "bucket_arn": "${aws_s3_bucket.lake.arn}"
+                            }
+                        ]
+                    }
+                }
+            },
+            {
+                "aws_kinesis_firehose_delivery_stream": {
+                    "clicks": {
+                        "name": "clicks",
+                        "destination": "extended_s3",
+                        "kinesis_source_configuration": [
+                            {
+                                "kinesis_stream_arn": "${aws_kinesis_stream.clicks.arn}",
+                                "role_arn": "${aws_iam_role.r.arn}"
+                            }
+                        ],
+                        "extended_s3_configuration": [
+                            {
+                                "role_arn": "${aws_iam_role.r.arn}",
+                                "bucket_arn": "${aws_s3_bucket.lake.arn}",
+                                "cloudwatch_logging_options": [
+                                    {
+                                        "enabled": true,
+                                        "log_group_name": "${aws_cloudwatch_log_group.delivery.name}",
+                                        "log_stream_name": "s3"
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                }
+            },
+            {
+                "aws_cloudwatch_log_subscription_filter": {
+                    "ship": {
+                        "name": "ship",
+                        "role_arn": "${aws_iam_role.r.arn}",
+                        "log_group_name": "${aws_cloudwatch_log_group.app.name}",
+                        "filter_pattern": "",
+                        "destination_arn": "${aws_kinesis_firehose_delivery_stream.shipper.arn}"
+                    }
+                }
+            }
+        ]
+    },
+    "all_provider": {
+        "/tmp/firehose/main.tf": [
+            {
+                "aws": {
+                    "region": "us-east-1"
+                }
+            }
+        ]
+    },
+    "varfile_list": [],
+    "varfile_values": {},
+    "tempdir": "<TemporaryDirectory '/tmp/plan'>",
+    "ai_annotations": {},
+    "tf_comments": {},
+    "tf_unattached_comments": []
+}

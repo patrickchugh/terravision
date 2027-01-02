@@ -146,6 +146,9 @@
   "aws_nat_gateway.egress~2": [
     "aws_internet_gateway.igw"
   ],
+  "aws_internet_gateway.igw": [
+    "tv_aws_internet.internet"
+  ],
   "aws_subnet.staging": [
     "aws_instance.mgn_replication"
   ],
@@ -162,7 +165,7 @@
   "aws_vpc_endpoint.ssm~2": [
     "aws_ssm_maintenance_window.patching"
   ],
-  "aws_group.operations": [
+  "tv_aws_group.operations": [
     "aws_ssm_maintenance_window.patching",
     "aws_ssm_patch_baseline.windows",
     "aws_backup_plan.erp"
@@ -174,7 +177,7 @@
     "tv_aws_rds_sqlserver.erp~1",
     "aws_fsx_windows_file_system.shares~1"
   ],
-  "aws_group.shared_services": [
+  "tv_aws_group.shared_services": [
     "aws_kms_key.erp",
     "aws_cloudwatch_log_group.erp"
   ]

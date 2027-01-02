@@ -82,7 +82,7 @@
     "aws_s3_bucket.training_data",
     "aws_s3_bucket.model_artifacts"
   ],
-  "aws_group.ml_pipeline": [
+  "tv_aws_group.ml_pipeline": [
     "aws_scheduler_schedule.weekly_retrain",
     "aws_sfn_state_machine.retrain",
     "aws_sagemaker_pipeline.churn_training",
@@ -104,7 +104,7 @@
     "aws_sagemaker_model_package_group.churn_models",
     "aws_s3_bucket.model_artifacts"
   ],
-  "aws_group.shared_services": [
+  "tv_aws_group.shared_services": [
     "aws_ecr_repository.training_images",
     "aws_kms_key.ml",
     "aws_cloudwatch_log_group.ml"

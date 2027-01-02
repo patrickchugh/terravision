@@ -14,11 +14,12 @@ from pathlib import Path
 from typing import Dict, Any, Callable
 from modules.resource_handlers_azure import (
     handle_special_cases,
-    azure_handle_vnet,
     azure_handle_nsg,
     match_resources,
     generate_azure_zone_node_name,
 )
+from modules import resource_transformers
+from modules.config.resource_handler_configs_azure import RESOURCE_HANDLER_CONFIGS
 from modules.provider_detector import detect_providers, get_provider_for_resource
 
 # ============================================================================
@@ -262,7 +263,10 @@ class TestAzureResourceGrouping:
             },
         }
 
-        result = azure_handle_vnet(tfdata)
+        result = resource_transformers.apply_transformation_pipeline(
+            tfdata,
+            RESOURCE_HANDLER_CONFIGS["azurerm_virtual_network"]["transformations"],
+        )
 
         # Both subnets should be under VNet
         assert (
@@ -276,11 +280,6 @@ class TestAzureResourceGrouping:
 
     def test_nsg_subnet_association(self):
         """The association becomes subnet -> NSG and an NSG badge."""
-        from modules import resource_transformers
-        from modules.config.resource_handler_configs_azure import (
-            RESOURCE_HANDLER_CONFIGS,
-        )
-
         assoc = "azurerm_subnet_network_security_group_association.assoc"
         tfdata = {
             # add_relations links both the subnet and the NSG to the
@@ -356,9 +355,9 @@ class TestAzureSubnetHandling:
 
         # The subnet already holds the NIC (add_relations does that); place
         # VMs into subnets (happens after numbering in the real pipeline)
-        from modules.resource_handlers_azure import place_vms_in_subnets
-
-        result = place_vms_in_subnets(tfdata)
+        result = resource_transformers.apply_transformation_pipeline(
+            tfdata, RESOURCE_HANDLER_CONFIGS["azurerm_"]["numbered_transformations"]
+        )
 
         # VM should be linked to subnet (through NIC relationship)
         assert "azurerm_virtual_machine.vm" in result["graphdict"]["azurerm_subnet.web"]

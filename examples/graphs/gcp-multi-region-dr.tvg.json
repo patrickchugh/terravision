@@ -88,5 +88,10 @@
   ],
   "google_secret_manager_secret.db_password": [],
   "google_kms_key_ring.shop": [],
-  "google_logging_project_sink.shop": []
+  "google_logging_project_sink.shop": [],
+  "tv_gcp_logical_group.shared_services": [
+    "google_secret_manager_secret.db_password",
+    "google_kms_key_ring.shop",
+    "google_logging_project_sink.shop"
+  ]
 }

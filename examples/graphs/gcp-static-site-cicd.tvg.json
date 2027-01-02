@@ -77,5 +77,10 @@
   ],
   "google_secret_manager_secret.sendgrid_key": [],
   "google_logging_project_sink.site": [],
-  "google_kms_key_ring.site": []
+  "google_kms_key_ring.site": [],
+  "tv_gcp_logical_group.shared_services": [
+    "google_secret_manager_secret.sendgrid_key",
+    "google_logging_project_sink.site",
+    "google_kms_key_ring.site"
+  ]
 }

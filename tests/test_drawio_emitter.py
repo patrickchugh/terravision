@@ -401,3 +401,12 @@ def test_specific_aws_icons_in_drawio(resource_type, shape):
     node = XdotNode(id="n", pos=(0, 0), width=1.0, height=1.0, label="x")
     style, _, _ = _build_node_style(resource_type, node, DRAWIO_SHAPE_MAP_AWS)
     assert f"mxgraph.aws4.{shape};" in style
+
+
+def test_a_class_named_like_a_tv_shape_finds_it():
+    """Issue #390: only the start of the name is removed, tv_ before aws_."""
+    from modules.drawio_emitter import _type_from_class
+
+    shapes = {"tv_aws_some_new_thing": {}, "aws_other_thing": {}}
+    assert _type_from_class("aws.x.SomeNewThing.1", shapes) == "tv_aws_some_new_thing"
+    assert _type_from_class("aws.x.OtherThing.1", shapes) == "aws_other_thing"

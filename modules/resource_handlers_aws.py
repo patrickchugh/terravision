@@ -4,7 +4,7 @@ Handles special cases for AWS resources including security groups, load balancer
 EFS, CloudFront, autoscaling, subnets, and other AWS-specific relationships.
 """
 
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, Iterable, List
 import modules.config.cloud_config_aws as cloud_config
 import modules.helpers as helpers
 import modules.resource_transformers as transformers
@@ -21,21 +21,6 @@ SPECIAL_RESOURCES = cloud_config.AWS_SPECIAL_RESOURCES
 SHARED_SERVICES = cloud_config.AWS_SHARED_SERVICES
 EDGE_NODES = cloud_config.AWS_EDGE_NODES
 DISCONNECT_SERVICES = cloud_config.AWS_DISCONNECT_LIST
-
-
-def _subnet_id_matches(tfdata: Dict[str, Any], subnet: str, id_refs: List[Any]) -> bool:
-    """Check whether a subnet's resolved id appears in any of the id references.
-
-    Subnet ids are usually unresolved at plan time: empty strings, or bool
-    True "known after apply" markers (which would crash the substring test).
-    An unresolvable id is deliberately treated as a wildcard that matches any
-    reference — expansion into subnets must still happen when ids are only
-    known at apply time.
-    """
-    subnet_id = tfdata["meta_data"].get(subnet, {}).get("id", "")
-    if not isinstance(subnet_id, str):
-        subnet_id = ""
-    return any(subnet_id in str(sid) for sid in id_refs)
 
 
 def handle_special_cases(tfdata: Dict[str, Any]) -> Dict[str, Any]:
@@ -59,6 +44,86 @@ def handle_special_cases(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     return tfdata
 
 
+def _type_of(node: str) -> str:
+    """A node's resource type, without its module path."""
+    return helpers.get_no_module_name(node).split(".")[0]
+
+
+def _nodes_of_type(nodes: Iterable[str], *types: str) -> List[str]:
+    return [n for n in nodes if _type_of(n) in types]
+
+
+def _all_metadata_nodes(tfdata: Dict[str, Any]) -> List[str]:
+    """Every node with metadata in either view, drawn or not."""
+    views = (tfdata.get("meta_data", {}), tfdata.get("original_metadata", {}))
+    return list(dict.fromkeys(node for view in views for node in view))
+
+
+def _both_views(tfdata: Dict[str, Any], node: str) -> Dict[str, Any]:
+    """A node's plan attributes, overlaid with what its source says."""
+    return {
+        **tfdata.get("original_metadata", {}).get(node, {}),
+        **tfdata.get("meta_data", {}).get(node, {}),
+    }
+
+
+def _plan_value(tfdata: Dict[str, Any], node: str, key: str) -> Any:
+    """An attribute from the plan, or from the source when the plan has none.
+
+    Variable resolution sometimes nulls attributes (a ``local`` that cannot
+    be evaluated); the plan keeps the real value, such as a subnet's id.
+    """
+    value = (tfdata.get("original_metadata", {}).get(node) or {}).get(key)
+    if value in (None, "", []):
+        value = (tfdata.get("meta_data", {}).get(node) or {}).get(key)
+    return value
+
+
+def _known_value(tfdata: Dict[str, Any], node: str, key: str) -> Any:
+    """An attribute whose value is known before apply, or None.
+
+    A numbered copy without metadata of its own has its original's.
+    """
+    for view in ("original_metadata", "meta_data"):
+        source = tfdata.get(view, {})
+        value = (source.get(node) or source.get(node.split("~")[0]) or {}).get(key)
+        # True is a value only known after apply
+        if value not in (None, "", [], True):
+            return value
+    return None
+
+
+def _move_links(
+    graph: Dict[str, List[str]], node: str, to: List[str], skip: Iterable[str] = ()
+) -> None:
+    """Link whatever pointed at ``node`` to each of ``to`` instead."""
+    for parent, links in graph.items():
+        if node in links and parent not in skip:
+            links.remove(node)
+            links.extend(n for n in to if n not in links)
+
+
+def _split_over_subnets(tfdata: Dict[str, Any], node: str, subnets: List[str]) -> None:
+    """Replace a node with a numbered copy in each subnet it spans."""
+    graph = tfdata["graphdict"]
+    copies = transformers.number_node(tfdata, node, len(subnets))
+    for subnet, copied in zip(subnets, copies):
+        helpers.safe_remove_connection(tfdata, subnet, node)
+        if copied not in graph[subnet]:
+            graph[subnet].append(copied)
+    _move_links(graph, node, copies)
+    helpers.delete_node(tfdata, node, remove_from_connections=False)
+
+
+def _copy_count(tfdata: Dict[str, Any], source: str, target: str) -> None:
+    """Give one node another's count, when it has one."""
+    count = tfdata["meta_data"].get(source, {}).get("count")
+    if count is None:
+        return
+    count = int(count) if isinstance(count, (int, str)) else count
+    tfdata["meta_data"].setdefault(target, {})["count"] = count
+
+
 def aws_handle_autoscaling(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Number an autoscaling target and its service per subnet.
 
@@ -76,66 +141,28 @@ def aws_handle_autoscaling(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     Returns:
         Updated tfdata with autoscaling configured
     """
-    # Get all autoscaling resources
-    asg_resources = [
+    graph = tfdata["graphdict"]
+    targets = [
         r
-        for r in tfdata["graphdict"]
+        for r in graph
         if helpers.get_no_module_name(r).startswith("aws_appautoscaling_target")
     ]
-
-    if not asg_resources:
+    if not targets:
         return tfdata
-
-    # Get services connected to ASG (children)
-    try:
-        scaler_links = next(
-            v
-            for k, v in tfdata["graphdict"].items()
-            if "aws_appautoscaling_target" in k
-        )
-    except StopIteration:
-        return tfdata
-
-    # Find all subnets
-    possible_subnets = [
-        k
-        for k in tfdata["graphdict"]
-        if helpers.get_no_module_name(k).startswith("aws_subnet")
+    services = next(v for k, v in graph.items() if "aws_appautoscaling_target" in k)
+    subnets = [
+        k for k in graph if helpers.get_no_module_name(k).startswith("aws_subnet")
     ]
-
-    # Part 1: Count propagation
-    for asg in asg_resources:
-        # Skip if ASG already has count
-        if tfdata["meta_data"].get(asg, {}).get("count"):
+    for target in targets:
+        if tfdata["meta_data"].get(target, {}).get("count"):
             continue
-
-        # Find subnets that have services as children (shared with ASG)
-        for service in scaler_links:
-            for subnet in possible_subnets:
-                if service in tfdata["graphdict"].get(subnet, []):
-                    # Copy subnet count to ASG and service
-                    count_value = tfdata["meta_data"].get(subnet, {}).get("count")
-                    if count_value is not None:
-                        # Copy to ASG
-                        if asg not in tfdata["meta_data"]:
-                            tfdata["meta_data"][asg] = {}
-                        tfdata["meta_data"][asg]["count"] = (
-                            int(count_value)
-                            if isinstance(count_value, (int, str))
-                            else count_value
-                        )
-
-                        # Copy to services (not policies)
-                        if "policy" not in service.lower():
-                            if service not in tfdata["meta_data"]:
-                                tfdata["meta_data"][service] = {}
-                            tfdata["meta_data"][service]["count"] = (
-                                int(count_value)
-                                if isinstance(count_value, (int, str))
-                                else count_value
-                            )
-                    break  # Found subnet for this service, move to next service
-
+        for service in services:
+            subnet = next((s for s in subnets if service in graph[s]), None)
+            if subnet is None:
+                continue
+            _copy_count(tfdata, subnet, target)
+            if "policy" not in service.lower():
+                _copy_count(tfdata, subnet, service)
     return tfdata
 
 
@@ -216,6 +243,18 @@ def _subnet_copy_number(subnet_name: str) -> int:
     return 0
 
 
+def _make_file_systems_destinations(
+    tfdata: Dict[str, Any], mount_target_type: str = "aws_efs_mount_target"
+) -> None:
+    """Turn a file system's own links around, except those to mount targets."""
+    graph = tfdata["graphdict"]
+    for fs in helpers.list_of_dictkeys_containing(graph, "aws_efs_file_system"):
+        for linked in sorted(graph[fs]):
+            helpers.safe_remove_connection(tfdata, fs, linked)
+            if not helpers.get_no_module_name(linked).startswith(mount_target_type):
+                graph.setdefault(linked, []).append(fs)
+
+
 def aws_handle_efs(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Draw the path to an EFS file system through its mount targets.
 
@@ -238,17 +277,9 @@ def aws_handle_efs(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """
     graph = tfdata["graphdict"]
     mount_targets = helpers.list_of_dictkeys_containing(graph, "aws_efs_mount_target")
-    for fs in helpers.list_of_dictkeys_containing(graph, "aws_efs_file_system"):
-        if not mount_targets:
-            break
-        for linked in sorted(graph[fs]):
-            helpers.safe_remove_connection(tfdata, fs, linked)
-            if not helpers.get_no_module_name(linked).startswith(
-                "aws_efs_mount_target"
-            ):
-                graph.setdefault(linked, []).append(fs)
     if not mount_targets:
         return tfdata
+    _make_file_systems_destinations(tfdata)
     mount_target = helpers.remove_brackets_and_numbers(mount_targets[0].split("~")[0])
     for node in sorted(graph):
         if not helpers.consolidated_node_check(node, tfdata):
@@ -293,6 +324,87 @@ def handle_indirect_sg_rules(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     return tfdata
 
 
+def _give_node_its_own_group(tfdata: Dict[str, Any], node: str, group: str) -> None:
+    """Draw a node in its own copy of a security group that holds others too."""
+    graph, metadata = tfdata["graphdict"], tfdata["meta_data"]
+    if "~" in node:
+        graph[f"{group}~{node.split('~')[1]}"] = [node]
+        return
+    own = f"{group}_{node.split('.')[-1]}"
+    graph[own] = [node]
+    if group in metadata:
+        metadata[own] = copy.deepcopy(metadata[group])
+    # The copy now owns this relationship
+    helpers.safe_remove_connection(tfdata, group, node)
+
+
+def _bind_to_security_groups(tfdata: Dict[str, Any], node: str) -> List[str]:
+    """Turn node -> security group into the group holding the node.
+
+    Returns the groups that were copied for this node.
+    """
+    graph = tfdata["graphdict"]
+    copied = []
+    for group in sorted(graph[node]):
+        if _type_of(group) != "aws_security_group" or group not in graph:
+            continue
+        if not graph[group]:
+            helpers.safe_remove_connection(tfdata, node, group)
+            graph[group].append(node)
+            continue
+        _give_node_its_own_group(tfdata, node, group)
+        if "~" not in node:
+            copied.append(group)
+        links = list(graph[node])
+        if group in links:
+            links.remove(group)
+        graph[node] = links
+    return copied
+
+
+def _detach_group_rule(tfdata: Dict[str, Any], rule: str) -> None:
+    """Unlink what a security group rule names from everything else.
+
+    Only nodes protected by a security group are drawn inside its boundary.
+    """
+    graph = tfdata["graphdict"]
+    for named in sorted(graph[rule]):
+        if named in graph and not graph[named]:
+            helpers.delete_node(tfdata, named, remove_from_connections=False)
+        for node in list(graph):
+            helpers.safe_remove_connection(tfdata, node, named)
+
+
+def _put_groups_in_boxes(
+    tfdata: Dict[str, Any], node: str, skip_groups: List[str]
+) -> None:
+    """Where a box holds a node, have it hold the node's security groups.
+
+    list_of_parents also matches numbered copies, which is what finds the
+    group of a numbered copy (``aws_instance.web~1``).
+    """
+    graph = tfdata["graphdict"]
+    references = [
+        r for r in sorted(helpers.list_of_parents(graph, node)) if r not in skip_groups
+    ]
+
+    def is_security_group(name: str) -> bool:
+        return helpers.get_no_module_name(name).startswith("aws_security_group")
+
+    boxes = [
+        r
+        for r in references
+        if helpers.is_group(r)
+        and not is_security_group(r)
+        and not helpers.get_no_module_name(r).startswith("aws_vpc")
+    ]
+    for group in [r for r in references if is_security_group(r)]:
+        for box in boxes:
+            if node in graph[box] and group not in graph[box]:
+                graph[box].remove(node)
+                graph[box].append(group)
+
+
 def handle_sg_relationships(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Process security group relationships and reverse connections.
 
@@ -302,107 +414,17 @@ def handle_sg_relationships(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     Returns:
         Updated tfdata with SG relationships configured
     """
-    # Find all resources that reference security groups
-    all_sg_parents = helpers.list_of_parents(
-        tfdata["graphdict"], "aws_security_group.*"
-    )
-    # Filter to non-SG resources and sort for deterministic order
+    # Every resource that names a security group, in a stable order
     bound_nodes = sorted(
-        [
-            s
-            for s in all_sg_parents
-            if not helpers.get_no_module_name(s).startswith("aws_security_group")
-        ]
+        node
+        for node in helpers.list_of_parents(tfdata["graphdict"], "aws_security_group.*")
+        if not helpers.get_no_module_name(node).startswith("aws_security_group")
     )
-    # Process each resource bound to a security group
-    for target in bound_nodes:
-        target_type = helpers.get_no_module_name(target).split(".")[0]
-        sg_to_purge = list()
-        # Reverse SG relationships for non-group nodes
-        if target_type not in GROUP_NODES and target_type != "aws_security_group_rule":
-            for connection in sorted(list(tfdata["graphdict"][target])):
-                if (
-                    helpers.get_no_module_name(connection).startswith(
-                        "aws_security_group."
-                    )
-                    and connection in tfdata["graphdict"].keys()
-                    and tfdata["graphdict"][connection]
-                ):
-                    newlist = list([target])
-                    # Create numbered security group if connection has -[1..3] suffix
-                    if "~" in target:
-                        suffix = target.split("~")[1]
-                        suffixed_name = connection + "~" + suffix
-                        tfdata["graphdict"][suffixed_name] = newlist
-                    else:
-                        if len(tfdata["graphdict"][connection]) > 0:
-                            unique_name = connection + "_" + target.split(".")[-1]
-                            tfdata["graphdict"][unique_name] = newlist
-                            if connection in tfdata["meta_data"]:
-                                tfdata["meta_data"][unique_name] = copy.deepcopy(
-                                    tfdata["meta_data"][connection]
-                                )
-                            sg_to_purge.append(connection)
-                            # Remove target from original SG connections since
-                            # the unique copy now owns this relationship
-                            helpers.safe_remove_connection(tfdata, connection, target)
-                        else:
-                            tfdata["graphdict"][connection] = newlist
-                    newlist = list(tfdata["graphdict"][target])
-                    if connection in newlist:
-                        newlist.remove(connection)
-                    tfdata["graphdict"][target] = newlist
-                elif (
-                    helpers.get_no_module_name(connection).startswith(
-                        "aws_security_group."
-                    )
-                    and connection in tfdata["graphdict"].keys()
-                    and len(tfdata["graphdict"][connection]) == 0
-                    and target not in tfdata["graphdict"][connection]
-                ):
-                    helpers.safe_remove_connection(tfdata, target, connection)
-                    tfdata["graphdict"][connection].append(target)
-        # Remove Security Group Rules from associations with the security group
-        # This will ensure only nodes that are protected with a security group are drawn with the red boundary
-        if target_type == "aws_security_group_rule":
-            for connection in sorted(list(tfdata["graphdict"][target])):
-                if (
-                    connection in tfdata["graphdict"].keys()
-                    and len(tfdata["graphdict"][connection]) == 0
-                ):
-                    helpers.delete_node(
-                        tfdata, connection, remove_from_connections=False
-                    )
-                plist = helpers.list_of_parents(tfdata["graphdict"], connection)
-                for p in plist:
-                    helpers.safe_remove_connection(tfdata, p, connection)
-        # Replace any references to nodes within the security group with the security group
-        references = sorted(list(helpers.list_of_parents(tfdata["graphdict"], target)))
-        if sg_to_purge:
-            for purge in sg_to_purge:
-                if purge in references:
-                    references.remove(purge)
-        replacement_sgs = sorted(
-            [
-                k
-                for k in references
-                if helpers.get_no_module_name(k).startswith("aws_security_group")
-            ]
-        )
-        if replacement_sgs:
-            for replaced_group in replacement_sgs:
-                for node in sorted(references):
-                    if (
-                        target in tfdata["graphdict"][node]
-                        and not helpers.get_no_module_name(node).startswith(
-                            "aws_security_group"
-                        )
-                        and helpers.is_group(node)
-                        and not helpers.get_no_module_name(node).startswith("aws_vpc")
-                        and replaced_group not in tfdata["graphdict"][node]
-                    ):
-                        tfdata["graphdict"][node].remove(target)
-                        tfdata["graphdict"][node].append(replaced_group)
+    for node in bound_nodes:
+        copied: List[str] = []
+        if not helpers.is_group(node):
+            copied = _bind_to_security_groups(tfdata, node)
+        _put_groups_in_boxes(tfdata, node, skip_groups=copied)
     return tfdata
 
 
@@ -424,6 +446,28 @@ def duplicate_sg_connections(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     return tfdata
 
 
+def _named_like(nodes: Iterable[str], prefix: str) -> List[str]:
+    """The nodes whose address, without its module, starts with a prefix."""
+    return [n for n in nodes if helpers.get_no_module_name(n).startswith(prefix)]
+
+
+def _move_groups_into_subnets(tfdata: Dict[str, Any], groups: List[str]) -> None:
+    """Draw a security group in the subnets of what it protects, not its VPC."""
+    graph = tfdata["graphdict"]
+    for group in groups:
+        for member in sorted(graph[group]):
+            holders = sorted(helpers.list_of_parents(graph, member))
+            if f"{group}~1" in holders:
+                continue
+            subnets = _named_like(holders, "aws_subnet")
+            for subnet in [s for s in subnets if group not in graph[s]]:
+                graph[subnet].append(group)
+                helpers.safe_remove_connection(tfdata, subnet, member)
+    for vpc in _named_like(graph, "aws_vpc"):
+        for group in groups:
+            helpers.safe_remove_connection(tfdata, vpc, group)
+
+
 def aws_handle_sg(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Main handler for AWS security group processing.
 
@@ -439,47 +483,60 @@ def aws_handle_sg(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     subnet level; this conditional per-node cloning has no transformer
     equivalent.
     """
+    graph = tfdata["graphdict"]
     # Handle indirect association to resources via SG rule
     tfdata = handle_indirect_sg_rules(tfdata)
     # Main handler for SG relationships
     tfdata = handle_sg_relationships(tfdata)
-    # Link subnets to security groups
-    list_of_sgs = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "aws_security_group."
-    )
-    for sg in list_of_sgs:
-        for sg_connection in sorted(list(tfdata["graphdict"][sg])):
-            parent_list = sorted(
-                helpers.list_of_parents(tfdata["graphdict"], sg_connection)
-            )
-            # Add SG to parent subnets
-            for parent in parent_list:
-                if (
-                    helpers.get_no_module_name(parent).startswith("aws_subnet")
-                    and sg not in tfdata["graphdict"][parent]
-                    and sg + "~1" not in parent_list
-                ):
-                    tfdata["graphdict"][parent].append(sg)
-                    helpers.safe_remove_connection(tfdata, parent, sg_connection)
-    # Remove SGs from VPC level (they belong in subnets)
-    for sg in list_of_sgs:
-        parent_list = sorted(helpers.list_of_parents(tfdata["graphdict"], sg))
-        for parent in parent_list:
-            if (
-                helpers.get_no_module_name(parent).startswith("aws_vpc")
-                and sg in tfdata["graphdict"][parent]
-            ):
-                helpers.safe_remove_connection(tfdata, parent, sg)
+    groups = helpers.list_of_dictkeys_containing(graph, "aws_security_group.")
+    _move_groups_into_subnets(tfdata, groups)
     # Remove orphan security groups with no connections or parents
-    for sg in sorted(list_of_sgs):
-        if sg in tfdata["graphdict"] and len(tfdata["graphdict"][sg]) == 0:
-            helpers.delete_node(tfdata, sg)
-        if (
-            helpers.list_of_parents(tfdata["graphdict"], sg, True) == []
-            and sg in tfdata["graphdict"]
-        ):
-            helpers.delete_node(tfdata, sg)
+    for group in sorted(groups):
+        if not graph[group] or not helpers.list_of_parents(graph, group, True):
+            helpers.delete_node(tfdata, group)
     return tfdata
+
+
+def _raise_count(tfdata: Dict[str, Any], lb: str, dependent: str) -> None:
+    """Give a load balancer the highest count of what it serves, when counted."""
+    metadata = tfdata["meta_data"]
+    count = (metadata.get(dependent) or {}).get("count")
+    current = (metadata.get(lb) or {}).get("count")
+    if not count or not current or int(count) <= int(current):
+        return
+    metadata[lb]["count"] = int(count)
+    for parent in helpers.list_of_parents(tfdata["graphdict"], lb):
+        if parent in metadata:
+            metadata[parent]["count"] = int(count)
+
+
+def _move_lb_parents(tfdata: Dict[str, Any], lb: str, variant: str) -> None:
+    """Draw the variant in the boxes that held the load balancer.
+
+    Backward links from compute resources (Fargate, EC2) are removed: traffic
+    flows LB -> ALB -> compute. Edge nodes (CloudFront, API Gateway) are in
+    front of the load balancer, so theirs are right and stay.
+    """
+    graph = tfdata["graphdict"]
+    for parent in sorted(helpers.list_of_parents(graph, lb)):
+        parent_type = parent.split(".")[0]
+        if parent_type in SHARED_SERVICES:
+            continue
+        if parent_type in GROUP_NODES:
+            if parent_type == "aws_vpc":
+                continue
+            graph[parent].append(variant)
+        elif parent_type in EDGE_NODES:
+            continue
+        # The SG handler may already have moved a multi-subnet load balancer
+        helpers.safe_remove_connection(tfdata, parent, lb)
+
+
+def _put_lb_in_subnets(tfdata: Dict[str, Any], lb: str, variant: str) -> None:
+    """Draw a load balancer in its subnets, also when it links to nothing."""
+    for subnet in _named_like(tfdata["graphdict"], "aws_subnet."):
+        if helpers.safe_remove_connection(tfdata, subnet, lb):
+            tfdata["graphdict"][subnet].append(variant)
 
 
 def aws_handle_lb(tfdata: Dict[str, Any]) -> Dict[str, Any]:
@@ -496,93 +553,32 @@ def aws_handle_lb(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     it, and the highest dependent count is propagated to it and its parents;
     variant selection with count propagation cannot be expressed declaratively.
     """
-    # Find all load balancers
-    found_lbs = sorted(
-        helpers.list_of_dictkeys_containing(tfdata["graphdict"], "aws_lb.")
-    )
-    for lb in found_lbs:
-        # Determine LB type (ALB, NLB, etc.)
-        if lb not in tfdata["meta_data"]:
+    graph, metadata = tfdata["graphdict"], tfdata["meta_data"]
+    for lb in sorted(helpers.list_of_dictkeys_containing(graph, "aws_lb.")):
+        if lb not in metadata:
             continue
-
         # Both views: the HCL may only say ${var.load_balancer_type}
         views = {
             "plan": tfdata.get("original_metadata", {}).get(lb),
-            "hcl": tfdata["meta_data"][lb],
+            "hcl": metadata[lb],
         }
         lb_type = helpers.check_variant(lb, views, tfdata) or "aws_lb"
-        renamed_node = str(lb_type) + "." + "elb"
-
-        # Initialize renamed node metadata
-        if not tfdata["meta_data"].get(renamed_node) and lb in tfdata["meta_data"]:
-            tfdata["meta_data"][renamed_node] = copy.deepcopy(tfdata["meta_data"][lb])
-
-        # CRITICAL: Create renamed node in graphdict BEFORE processing connections
-        # Otherwise, if lb has no connections, renamed_node is never created
-        if not tfdata["graphdict"].get(renamed_node):
-            tfdata["graphdict"][renamed_node] = list()
-
-        for connection in sorted(list(tfdata["graphdict"][lb])):
-            c_type = connection.split(".")[0]
-            if c_type not in SHARED_SERVICES:
-                tfdata["graphdict"][renamed_node].append(connection)
-                helpers.safe_remove_connection(tfdata, lb, connection)
-
-            if (
-                tfdata["meta_data"].get(connection)
-                and (
-                    tfdata["meta_data"][connection].get("count")
-                    or tfdata["meta_data"][connection].get("desired_count")
-                )
-            ) and connection.split(".")[0] not in SHARED_SERVICES:
-                # Sets LB count to the max of the count of any dependencies
-                conn_count = tfdata["meta_data"][connection].get("count")
-                if (
-                    conn_count
-                    and tfdata["meta_data"].get(renamed_node)
-                    and tfdata["meta_data"][renamed_node].get("count")
-                    and int(conn_count)
-                    > int(tfdata["meta_data"][renamed_node]["count"])
-                ):
-                    tfdata["meta_data"][renamed_node]["count"] = int(conn_count)
-                    plist = sorted(
-                        helpers.list_of_parents(tfdata["graphdict"], renamed_node)
-                    )
-                    for p in plist:
-                        if p in tfdata["meta_data"]:
-                            tfdata["meta_data"][p]["count"] = int(
-                                tfdata["meta_data"][connection]["count"]
-                            )
-            parents = sorted(helpers.list_of_parents(tfdata["graphdict"], lb))
-            # Replace any parent references to original LB instance to the renamed node with LB type
-            for p in parents:
-                p_type = p.split(".")[0]
-                if (
-                    p_type in GROUP_NODES
-                    and p_type not in SHARED_SERVICES
-                    and p_type != "aws_vpc"
-                ):
-                    tfdata["graphdict"][p].append(renamed_node)
-                    # Defensive check: only remove if lb is actually in parent
-                    # (SG handler may have already modified structure for multi-subnet LBs)
-                    helpers.safe_remove_connection(tfdata, p, lb)
-                elif (
-                    p_type not in GROUP_NODES
-                    and p_type not in SHARED_SERVICES
-                    and p_type not in EDGE_NODES
-                ):
-                    # Remove backward connections from compute resources
-                    # (Fargate, EC2, etc.) to LB. Traffic should flow
-                    # LB → ALB → Compute, not Compute → LB. EDGE nodes
-                    # (CloudFront, API Gateway) are IN FRONT of the LB
-                    # and their connection is correct (CF → ALB).
-                    helpers.safe_remove_connection(tfdata, p, lb)
+        variant = f"{lb_type}.elb"
+        if not metadata.get(variant):
+            metadata[variant] = copy.deepcopy(metadata[lb])
+        # Before its links: a load balancer without any is drawn too
+        if not graph.get(variant):
+            graph[variant] = []
+        for linked in sorted(graph[lb]):
+            if linked.split(".")[0] not in SHARED_SERVICES:
+                graph[variant].append(linked)
+                helpers.safe_remove_connection(tfdata, lb, linked)
+                _raise_count(tfdata, variant, linked)
+            _move_lb_parents(tfdata, lb, variant)
+        _put_lb_in_subnets(tfdata, lb, variant)
         # ELB service points TO ALB instances (correct direction)
-        if lb not in tfdata["graphdict"]:
-            tfdata["graphdict"][lb] = list()
-        if renamed_node not in tfdata["graphdict"][lb]:
-            tfdata["graphdict"][lb].append(renamed_node)
-
+        if variant not in graph.setdefault(lb, []):
+            graph[lb].append(variant)
     return tfdata
 
 
@@ -622,134 +618,21 @@ def aws_handle_agentcore_gateway_targets(tfdata: Dict[str, Any]) -> Dict[str, An
     """
     graph = tfdata["graphdict"]
     metadata = tfdata.get("original_metadata") or tfdata.get("meta_data") or {}
-
-    def kind(node: str) -> str:
-        return helpers.get_no_module_name(node).split(".")[0]
-
-    functions_by_name = {}
-    for node in graph:
-        if kind(node) == "aws_lambda_function":
-            name = (metadata.get(node) or {}).get("function_name")
-            if isinstance(name, str):
-                functions_by_name[name] = node
-
-    for target in [
-        n for n in graph if kind(n) == "aws_bedrockagentcore_gateway_target"
-    ]:
-        linked = set(graph.get(target, [])) | {
-            n for n, links in graph.items() if target in links
-        }
-        if any(kind(n) == "aws_lambda_function" for n in linked):
+    functions = _nodes_of_type(graph, "aws_lambda_function")
+    functions_by_name = {
+        (metadata.get(f) or {}).get("function_name"): f
+        for f in functions
+        if isinstance((metadata.get(f) or {}).get("function_name"), str)
+    }
+    for target in _nodes_of_type(graph, "aws_bedrockagentcore_gateway_target"):
+        if _nodes_of_type(graph[target], "aws_lambda_function") or any(
+            target in graph[f] for f in functions
+        ):
             continue
         for name in _LAMBDA_ARN.findall(str(metadata.get(target, ""))):
             function = functions_by_name.get(name)
             if function and target not in graph[function]:
                 graph[function].append(target)
-    return tfdata
-
-
-def expand_autoscaling_groups_to_subnets(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Expand autoscaling groups, autoscaling policies and launch templates into numbered instances per subnet.
-
-    Args:
-        tfdata: Terraform data dictionary
-
-    Returns:
-        Updated tfdata with numbered autoscaling groups, launch templates, and policies
-
-    Why not config-driven: subnets are matched by the resource address named in
-    vpc_zone_identifier before falling back to IDs, and each copy of the group
-    gets its own copies of its launch templates and scaling policies;
-    expand_to_numbered_instances matches by ID only and clones no children.
-    """
-    autoscaling_groups = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "aws_autoscaling_group"
-    )
-    subnets = sorted(
-        helpers.list_of_dictkeys_containing(tfdata["graphdict"], "aws_subnet")
-    )
-
-    for asg in list(autoscaling_groups):
-        if "~" in asg:
-            continue
-
-        vpc_zone_identifier = (
-            tfdata["meta_data"].get(asg, {}).get("vpc_zone_identifier", [])
-        )
-        if isinstance(vpc_zone_identifier, str):
-            vpc_zone_identifier = [vpc_zone_identifier]
-        if not isinstance(vpc_zone_identifier, list):
-            # "known after apply" markers arrive as bool True
-            continue
-
-        # Prefer the subnets the code names; fall back to id matching only
-        # when the expression names no subnet resource at all.
-        matching_subnets = helpers.nodes_named_by(
-            subnets, vpc_zone_identifier
-        ) or sorted(
-            [s for s in subnets if _subnet_id_matches(tfdata, s, vpc_zone_identifier)]
-        )
-
-        if len(matching_subnets) <= 1:
-            continue
-
-        children = tfdata["graphdict"].get(asg, [])
-        launch_templates = [r for r in children if "aws_launch_template" in r]
-        policies = [r for r in children if "aws_autoscaling_policy" in r]
-        ecs_clusters = [r for r in tfdata["graphdict"] if "aws_ecs_cluster" in r]
-
-        for i in range(1, len(matching_subnets) + 1):
-            numbered_asg = f"{asg}~{i}"
-            tfdata["graphdict"][numbered_asg] = []
-            tfdata["meta_data"][numbered_asg] = copy.deepcopy(
-                tfdata["meta_data"].get(asg, {})
-            )
-
-            for lt in launch_templates:
-                numbered_lt = f"{lt}~{i}"
-                tfdata["graphdict"][numbered_lt] = list(tfdata["graphdict"].get(lt, []))
-                tfdata["meta_data"][numbered_lt] = copy.deepcopy(
-                    tfdata["meta_data"].get(lt, {})
-                )
-                tfdata["graphdict"][numbered_asg].append(numbered_lt)
-
-            for policy in policies:
-                numbered_policy = f"{policy}~{i}"
-                tfdata["graphdict"][numbered_policy] = list(
-                    tfdata["graphdict"].get(policy, [])
-                )
-                tfdata["meta_data"][numbered_policy] = copy.deepcopy(
-                    tfdata["meta_data"].get(policy, {})
-                )
-                tfdata["graphdict"][numbered_asg].append(numbered_policy)
-
-            tfdata["graphdict"][matching_subnets[i - 1]].append(numbered_asg)
-
-        for subnet in subnets:
-            helpers.safe_remove_connection(tfdata, subnet, asg)
-        helpers.delete_node(
-            tfdata, asg, remove_from_connections=False, delete_meta_data=True
-        )
-
-        for lt in launch_templates:
-            # Update parents that reference this launch template to point to numbered copies
-            numbered_lts = [f"{lt}~{j}" for j in range(1, len(matching_subnets) + 1)]
-            parents = helpers.list_of_parents(tfdata["graphdict"], lt)
-            for parent in parents:
-                if parent == asg or parent.startswith(f"{asg}~"):
-                    continue  # ASG connections already handled above
-                helpers.safe_remove_connection(tfdata, parent, lt)
-                for numbered_lt in numbered_lts:
-                    if numbered_lt not in tfdata["graphdict"].get(parent, []):
-                        tfdata["graphdict"][parent].append(numbered_lt)
-            helpers.delete_node(tfdata, lt, remove_from_connections=False)
-
-        for policy in policies:
-            helpers.delete_node(tfdata, policy, remove_from_connections=False)
-
-        for cluster in ecs_clusters:
-            helpers.delete_node(tfdata, cluster, remove_from_connections=False)
-
     return tfdata
 
 
@@ -843,74 +726,131 @@ def expand_eks_auto_mode_clusters(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     Returns:
         Updated tfdata with numbered auto cluster instances
     """
-    # Find EKS clusters with auto mode enabled
-    eks_clusters = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "aws_eks_cluster"
-    )
-
-    auto_cluster = None
-    for cluster in eks_clusters:
-        if is_eks_auto_mode(tfdata, cluster):
-            auto_cluster = cluster
-            break
-
-    if not auto_cluster:
+    graph, metadata = tfdata["graphdict"], tfdata["meta_data"]
+    clusters = helpers.list_of_dictkeys_containing(graph, "aws_eks_cluster")
+    cluster = next((c for c in clusters if is_eks_auto_mode(tfdata, c)), None)
+    if not cluster:
         return tfdata
-
-    parents = helpers.list_of_parents(tfdata["graphdict"], auto_cluster)
-    subnets = [p for p in parents if "aws_subnet" in p]
-
+    parents = helpers.list_of_parents(graph, cluster)
+    subnets = sorted(p for p in parents if "aws_subnet" in p)
     if len(subnets) <= 1:
         return tfdata
 
-    counter = 1
-    for subnet in sorted(subnets):
-        numbered = f"{auto_cluster}_{counter}"
-        tfdata["graphdict"][numbered] = []
-        tfdata["meta_data"][numbered] = copy.deepcopy(tfdata["meta_data"][auto_cluster])
-
-        managed_group = f"aws_group.aws_managed_ec2_{counter}"
-        tfdata["graphdict"][managed_group] = [numbered]
-        tfdata["meta_data"][managed_group] = {}
-
-        tfdata["graphdict"][subnet] = [
-            managed_group if x == auto_cluster else x
-            for x in tfdata["graphdict"][subnet]
-        ]
-        counter += 1
+    copies = [f"{cluster}_{i}" for i in range(1, len(subnets) + 1)]
+    for number, (subnet, copied) in enumerate(zip(subnets, copies), start=1):
+        graph[copied] = []
+        metadata[copied] = copy.deepcopy(metadata[cluster])
+        managed_group = f"aws_group.aws_managed_ec2_{number}"
+        graph[managed_group] = [copied]
+        metadata[managed_group] = {}
+        graph[subnet] = [managed_group if x == cluster else x for x in graph[subnet]]
 
     eks_service = "aws_eks_service.eks"
-    tfdata["graphdict"][eks_service] = []
-    tfdata["meta_data"][eks_service] = {}
-    for i in range(1, counter):
-        tfdata["graphdict"][eks_service].append(f"{auto_cluster}_{i}")
+    graph[eks_service] = list(copies)
+    metadata[eks_service] = {}
 
-    cluster_name = auto_cluster.split(".")[-1]
-    eks_group = f"aws_account.eks_control_plane_{cluster_name}"
-
-    # Redirect all parent connections to expanded nodes (except eks_group)
+    # The control plane box gets the service, everything else the copies
+    eks_group = f"aws_account.eks_control_plane_{cluster.split('.')[-1]}"
     for parent in parents:
-        if (
-            parent != eks_group
-            and parent in tfdata["graphdict"]
-            and auto_cluster in tfdata["graphdict"][parent]
-        ):
-            idx = tfdata["graphdict"][parent].index(auto_cluster)
-            helpers.safe_remove_connection(tfdata, parent, auto_cluster)
-            for i in range(1, counter):
-                tfdata["graphdict"][parent].insert(idx, f"{auto_cluster}_{i}")
-
-    # Handle eks_group separately - point to eks_service
-    if (
-        eks_group in tfdata["graphdict"]
-        and auto_cluster in tfdata["graphdict"][eks_group]
-    ):
-        helpers.safe_remove_connection(tfdata, eks_group, auto_cluster)
-        tfdata["graphdict"][eks_group].append(eks_service)
-
-    helpers.delete_node(tfdata, auto_cluster, delete_meta_data=True)
-
+        if parent != eks_group and cluster in graph.get(parent, []):
+            index = graph[parent].index(cluster)
+            graph[parent][index : index + 1] = reversed(copies)
+    if helpers.safe_remove_connection(tfdata, eks_group, cluster):
+        graph[eks_group].append(eks_service)
+    helpers.delete_node(tfdata, cluster, delete_meta_data=True)
     return tfdata
+
+
+def _box_control_plane(tfdata: Dict[str, Any], cluster: str) -> str:
+    """Put a cluster in the box of the AWS-run account its control plane is in."""
+    graph = tfdata["graphdict"]
+    cluster_name = cluster.split(".")[-1]
+    box = f"aws_account.eks_control_plane_{cluster_name}"
+    if box not in graph:
+        graph[box] = []
+        tfdata["meta_data"][box] = {
+            "type": "eks_service",
+            "name": f"EKS Service - {cluster_name}",
+        }
+    if cluster not in graph[box]:
+        graph[box].append(cluster)
+    return box
+
+
+def _show_cluster_by_its_workers(
+    tfdata: Dict[str, Any], cluster: str, self_managed: List[str]
+) -> None:
+    """Take a cluster with workers of its own out of the network boxes.
+
+    Self-managed autoscaling groups are its workers; their launch templates
+    are just configuration and already draw an arrow into each group. One way
+    only: an autoscaling group is drawn as a box, so an edge out of it would
+    pull the control plane inside.
+    """
+    graph = tfdata["graphdict"]
+    for box in _nodes_of_type(graph, "aws_vpc", "aws_subnet", "aws_az"):
+        helpers.safe_remove_connection(tfdata, box, cluster)
+    if self_managed:
+        links = graph[cluster]
+        graph[cluster] = [n for n in links if "aws_launch_template" not in n] + [
+            a for a in self_managed if a not in links
+        ]
+
+
+def _number_cluster_per_subnet(tfdata: Dict[str, Any], cluster: str) -> None:
+    """Draw a cluster without node groups (Karpenter) in each of its subnets."""
+    graph = tfdata["graphdict"]
+    subnets = sorted(n for n in graph if "aws_subnet" in n and cluster in graph[n])
+    if len(subnets) < 2:
+        return
+    copies = transformers.number_node(
+        tfdata, cluster, len(subnets), keep_links=False, keep_plan=False
+    )
+    for subnet, copied in zip(subnets, copies):
+        helpers.safe_remove_connection(tfdata, subnet, cluster)
+        graph[subnet].append(copied)
+    graph[cluster] = list(copies)
+    _add_karpenter(tfdata, copies, subnets)
+
+
+def _add_karpenter(
+    tfdata: Dict[str, Any], clusters: List[str], subnets: List[str]
+) -> None:
+    """Draw Karpenter beside each cluster copy, when the code shows it is used."""
+    graph = tfdata["graphdict"]
+    named = [n for n in graph if "karpenter" in n.lower()]
+    roles = sorted(n for n in named if "aws_iam_role" in n)
+    queues = sorted(n for n in named if "aws_sqs_queue" in n)
+    tagged = any(
+        "karpenter.sh/discovery" in str(tfdata["meta_data"].get(s, {}).get("tags", ""))
+        for s in subnets
+    )
+    if not (roles or queues or tagged):
+        return
+    karpenters = [f"tv_karpenter.karpenter~{i}" for i in range(1, len(subnets) + 1)]
+    for karpenter, cluster, subnet in zip(karpenters, clusters, subnets):
+        graph[karpenter] = [cluster]
+        tfdata["meta_data"][karpenter] = {"label": "Karpenter"}
+        graph[subnet].append(karpenter)
+    # The role nodes run with, through its instance profile
+    for role in roles:
+        if "aws_iam_instance_profile" in str(graph.get(role, [])):
+            graph[role].extend(clusters)
+    for queue in queues:
+        if _receives_events(tfdata["original_graphdict"], queue):
+            graph[queue].extend(karpenters)
+
+
+def _receives_events(graph: Dict[str, List[str]], queue: str) -> bool:
+    """Whether a CloudWatch event target sends to a queue.
+
+    The event target references the queue, so the edge runs target -> queue;
+    the queue's own list is usually empty.
+    """
+    return "aws_cloudwatch_event_target" in str(graph.get(queue, [])) or any(
+        "aws_cloudwatch_event_target" in node and queue in targets
+        for node, targets in graph.items()
+    )
 
 
 def handle_eks_cluster_grouping(tfdata: Dict[str, Any]) -> Dict[str, Any]:
@@ -922,147 +862,38 @@ def handle_eks_cluster_grouping(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     Returns:
         Updated tfdata with EKS service groups created
     """
-    # Find all EKS clusters
-    eks_clusters = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "aws_eks_cluster"
+    graph = tfdata["graphdict"]
+    has_managed_workers = any(
+        "aws_eks_node_group" in n or "aws_eks_fargate_profile" in n for n in graph
     )
-
-    if not eks_clusters:
-        return tfdata
-
-    # Check if any node groups or Fargate profiles exist
-    has_node_groups = bool(
-        helpers.list_of_dictkeys_containing(tfdata["graphdict"], "aws_eks_node_group")
-    )
-    has_fargate = bool(
-        helpers.list_of_dictkeys_containing(
-            tfdata["graphdict"], "aws_eks_fargate_profile"
-        )
-    )
-
-    # Create EKS service group for each cluster
-    for cluster in eks_clusters:
-        cluster_name = cluster.split(".")[-1]
-        eks_group_name = f"aws_account.eks_control_plane_{cluster_name}"
-
-        # Create EKS service group
-        if eks_group_name not in tfdata["graphdict"]:
-            tfdata["graphdict"][eks_group_name] = []
-            tfdata["meta_data"][eks_group_name] = {
-                "type": "eks_service",
-                "name": f"EKS Service - {cluster_name}",
-            }
-
-        # Move control plane into EKS service group
-        if cluster not in tfdata["graphdict"][eks_group_name]:
-            tfdata["graphdict"][eks_group_name].append(cluster)
-
-        # Skip removing from subnets if cluster has auto mode enabled
+    for cluster in helpers.list_of_dictkeys_containing(graph, "aws_eks_cluster"):
+        box = _box_control_plane(tfdata, cluster)
+        # An auto mode cluster stays in its subnets, which run its nodes
         if is_eks_auto_mode(tfdata, cluster):
             continue
-
-        # Only remove cluster from subnets if it has workers of its own to show
         self_managed = _self_managed_node_groups(tfdata, cluster)
-        if has_node_groups or has_fargate or self_managed:
-            for node in sorted(tfdata["graphdict"].keys()):
-                node_type = helpers.get_no_module_name(node).split(".")[0]
-                if node_type in ["aws_vpc", "aws_subnet", "aws_az"]:
-                    helpers.safe_remove_connection(tfdata, node, cluster)
-            if self_managed:
-                # The ASGs are the workers; their launch templates are just
-                # configuration and already draw an arrow into each ASG
-                tfdata["graphdict"][cluster] = [
-                    n
-                    for n in tfdata["graphdict"][cluster]
-                    if "aws_launch_template" not in n
-                ] + [a for a in self_managed if a not in tfdata["graphdict"][cluster]]
-                # One way only: an ASG is drawn as a group, so an edge out of
-                # it would pull the control plane inside the ASG box
+        if has_managed_workers or self_managed:
+            _show_cluster_by_its_workers(tfdata, cluster, self_managed)
         else:
-            # For Karpenter (no node groups/Fargate), expand cluster into numbered instances per subnet
-            subnets_with_cluster = sorted(
-                [
-                    node
-                    for node in tfdata["graphdict"].keys()
-                    if "aws_subnet" in node and cluster in tfdata["graphdict"][node]
-                ]
-            )
-
-            if len(subnets_with_cluster) > 1:
-                for i, subnet in enumerate(subnets_with_cluster, start=1):
-                    numbered_cluster = f"{cluster}~{i}"
-                    tfdata["graphdict"][numbered_cluster] = []
-                    tfdata["meta_data"][numbered_cluster] = copy.deepcopy(
-                        tfdata["meta_data"][cluster]
-                    )
-
-                    helpers.safe_remove_connection(tfdata, subnet, cluster)
-                    tfdata["graphdict"][subnet].append(numbered_cluster)
-
-                # Update EKS group to link to cluster via existing cluster node
-                helpers.safe_remove_connection(tfdata, eks_group_name, cluster)
-
-                # Link numbered clusters to existing cluster node
-                tfdata["graphdict"][cluster] = []
-                for i in range(1, len(subnets_with_cluster) + 1):
-                    tfdata["graphdict"][cluster].append(f"{cluster}~{i}")
-
-                # Add cluster to EKS group
-                tfdata["graphdict"][eks_group_name].append(cluster)
-
-                # Detect Karpenter usage
-                karpenter_roles = [
-                    k
-                    for k in tfdata["graphdict"].keys()
-                    if "aws_iam_role" in k and "karpenter" in k.lower()
-                ]
-                karpenter_queues = [
-                    k
-                    for k in tfdata["graphdict"].keys()
-                    if "aws_sqs_queue" in k and "karpenter" in k.lower()
-                ]
-                has_karpenter_tags = any(
-                    "karpenter.sh/discovery"
-                    in str(tfdata["meta_data"].get(s, {}).get("tags", ""))
-                    for s in subnets_with_cluster
-                )
-
-                if karpenter_roles or karpenter_queues or has_karpenter_tags:
-                    # Create numbered Karpenter nodes in each subnet FIRST
-                    for i in range(1, len(subnets_with_cluster) + 1):
-                        karpenter_node = f"tv_karpenter.karpenter~{i}"
-                        tfdata["graphdict"][karpenter_node] = [f"{cluster}~{i}"]
-                        tfdata["meta_data"][karpenter_node] = {"label": "Karpenter"}
-                        # Add Karpenter to subnet
-                        tfdata["graphdict"][subnets_with_cluster[i - 1]].append(
-                            karpenter_node
-                        )
-
-                    # Link IAM roles with instance profiles to numbered clusters
-                    for role in sorted(karpenter_roles):
-                        if "aws_iam_instance_profile" in str(
-                            tfdata["graphdict"].get(role, [])
-                        ):
-                            for i in range(1, len(subnets_with_cluster) + 1):
-                                tfdata["graphdict"][role].append(f"{cluster}~{i}")
-
-                    # Link SQS queues to numbered Karpenter nodes (only if they connect to CloudWatch event targets)
-                    # The event target references the queue, so the edge runs
-                    # target -> queue; the queue's own list is usually empty
-                    for queue in sorted(karpenter_queues):
-                        original = tfdata["original_graphdict"]
-                        if "aws_cloudwatch_event_target" in str(
-                            original.get(queue, [])
-                        ) or any(
-                            "aws_cloudwatch_event_target" in node and queue in targets
-                            for node, targets in original.items()
-                        ):
-                            for i in range(1, len(subnets_with_cluster) + 1):
-                                tfdata["graphdict"][queue].append(
-                                    f"tv_karpenter.karpenter~{i}"
-                                )
-
+            _number_cluster_per_subnet(tfdata, cluster)
     return tfdata
+
+
+def _runs_node_group(tfdata: Dict[str, Any], worker: str, node_group_name: str) -> bool:
+    """Whether an autoscaling group's or instance's tags or name say it runs
+    a node group's nodes."""
+    if worker not in tfdata["meta_data"]:
+        return False
+    tags = tfdata["meta_data"][worker].get("tags", {})
+    if "aws_autoscaling_group" in worker:
+        return (
+            node_group_name in worker.split(".")[-1]
+            or node_group_name in str(tags)
+            or "eks:nodegroup-name" in str(tags)
+        )
+    return "eks:nodegroup-name" in str(tags) and node_group_name in str(
+        tags.get("eks:nodegroup-name", "")
+    )
 
 
 def link_node_groups_to_worker_nodes(tfdata: Dict[str, Any]) -> Dict[str, Any]:
@@ -1074,60 +905,22 @@ def link_node_groups_to_worker_nodes(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     Returns:
         Updated tfdata with worker nodes linked to node groups
     """
-    # Find node groups and potential worker nodes
-    eks_node_groups = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "aws_eks_node_group"
-    )
-    ec2_instances = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "aws_instance"
-    )
-    auto_scaling_groups = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "aws_autoscaling_group"
-    )
-
-    for node_group in eks_node_groups:
-        node_group_name = (
-            node_group.split(".")[-1].replace("~", "").replace("[", "").replace("]", "")
-        )
-
-        # Check for ASG-based node groups
-        for asg in auto_scaling_groups:
-            # Check if ASG tags reference this node group
-            if asg in tfdata["meta_data"]:
-                tags = tfdata["meta_data"][asg].get("tags", {})
-                asg_name = asg.split(".")[-1]
-
-                # Match by name or tags
-                if (
-                    node_group_name in asg_name
-                    or node_group_name in str(tags)
-                    or "eks:nodegroup-name" in str(tags)
-                ):
-                    # Link node group to ASG
-                    if asg not in tfdata["graphdict"][node_group]:
-                        tfdata["graphdict"][node_group].append(asg)
-
-        # Check for EC2-based worker nodes
-        for instance in ec2_instances:
-            if instance in tfdata["meta_data"]:
-                tags = tfdata["meta_data"][instance].get("tags", {})
-
-                # Check if instance tags reference this node group
-                if "eks:nodegroup-name" in str(tags):
-                    nodegroup_tag = str(tags.get("eks:nodegroup-name", ""))
-                    if node_group_name in nodegroup_tag:
-                        # Link node group to EC2 instance
-                        if instance not in tfdata["graphdict"][node_group]:
-                            tfdata["graphdict"][node_group].append(instance)
-
+    graph, metadata = tfdata["graphdict"], tfdata["meta_data"]
+    workers = helpers.list_of_dictkeys_containing(graph, "aws_autoscaling_group")
+    workers += helpers.list_of_dictkeys_containing(graph, "aws_instance")
+    for node_group in helpers.list_of_dictkeys_containing(graph, "aws_eks_node_group"):
+        name = re.sub(r"[~\[\]]", "", node_group.split(".")[-1])
+        for worker in workers:
+            if worker not in graph[node_group] and _runs_node_group(
+                tfdata, worker, name
+            ):
+                graph[node_group].append(worker)
         # If node group has no workers, add metadata note
-        if not tfdata["graphdict"].get(node_group):
-            if node_group in tfdata["meta_data"]:
-                desired_size = tfdata["meta_data"][node_group].get("desired_size", "")
-                tfdata["meta_data"][node_group][
-                    "note"
-                ] = f"Manages worker nodes (count: {desired_size})"
-
+        if not graph[node_group] and node_group in metadata:
+            desired_size = metadata[node_group].get("desired_size", "")
+            metadata[node_group][
+                "note"
+            ] = f"Manages worker nodes (count: {desired_size})"
     return tfdata
 
 
@@ -1177,58 +970,44 @@ def _handle_karpenter_release(tfdata: Dict[str, Any], release: str) -> None:
         tfdata: Terraform data dictionary
         release: Karpenter release resource name
     """
-    new_name = release.replace("helm_release", "tv_karpenter")
+    graph, metadata = tfdata["graphdict"], tfdata["meta_data"]
+    karpenter = release.replace("helm_release", "tv_karpenter")
     helpers.rename_node(
-        tfdata, release, new_name, update_connections=False, rename_meta_data=True
+        tfdata, release, karpenter, update_connections=False, rename_meta_data=True
     )
-
-    node_groups = [k for k in tfdata["graphdict"] if "eks_node_group" in k]
-    private_subnets = sorted(
-        [k for k in tfdata["graphdict"] if "aws_subnet" in k and "private" in k.lower()]
-    )
-    eks_clusters = helpers.list_of_dictkeys_containing(
-        tfdata["graphdict"], "aws_eks_cluster"
-    )
-    launch_templates = [k for k in tfdata["graphdict"] if "aws_launch_template" in k]
-
-    if not (private_subnets and node_groups):
+    node_groups = [k for k in graph if "eks_node_group" in k]
+    subnets = sorted(k for k in graph if "aws_subnet" in k and "private" in k.lower())
+    clusters = helpers.list_of_dictkeys_containing(graph, "aws_eks_cluster")
+    launch_templates = [k for k in graph if "aws_launch_template" in k]
+    if not (subnets and node_groups):
         return
 
-    base_node_group = node_groups[0].split("~")[0]
-    base_lt = launch_templates[0].split("~")[0] if launch_templates else None
+    # What launches each numbered node group: the clusters and the template
+    launchers = list(clusters)
+    if launch_templates:
+        launchers.append(launch_templates[0].split("~")[0])
+    numbered = [
+        f"{node_groups[0].split('~')[0]}~{i}" for i in range(1, len(subnets) + 1)
+    ]
+    for i, (subnet, node_group) in enumerate(zip(subnets, numbered), start=1):
+        graph[f"{karpenter}~{i}"] = [node_group]
+        metadata[f"{karpenter}~{i}"] = copy.deepcopy(metadata[karpenter])
+        if node_group not in graph:
+            graph[node_group] = []
+            metadata[node_group] = copy.deepcopy(metadata.get(node_groups[0], {}))
+        graph[subnet].extend([node_group, f"{karpenter}~{i}"])
+    for launcher in launchers:
+        links = graph.setdefault(launcher, [])
+        links.extend(ng for ng in numbered if ng not in links)
 
-    # Create numbered instances and link to clusters
-    for i, subnet in enumerate(private_subnets, start=1):
-        numbered_ng = f"{base_node_group}~{i}"
-        tfdata["graphdict"][f"{new_name}~{i}"] = [numbered_ng]
-        tfdata["meta_data"][f"{new_name}~{i}"] = copy.deepcopy(
-            tfdata["meta_data"][new_name]
-        )
-        if numbered_ng not in tfdata["graphdict"]:
-            tfdata["graphdict"][numbered_ng] = []
-            tfdata["meta_data"][numbered_ng] = copy.deepcopy(
-                tfdata["meta_data"].get(node_groups[0], {})
-            )
-        tfdata["graphdict"][subnet].extend([numbered_ng, f"{new_name}~{i}"])
-        for cluster in eks_clusters:
-            if numbered_ng not in tfdata["graphdict"][cluster]:
-                tfdata["graphdict"][cluster].append(numbered_ng)
-        if base_lt and numbered_ng not in tfdata["graphdict"].get(base_lt, []):
-            tfdata["graphdict"].setdefault(base_lt, []).append(numbered_ng)
-
-    # Cleanup
     unnumbered = [ng for ng in node_groups if "~" not in ng]
-    for cluster in eks_clusters:
-        for ng in unnumbered:
-            helpers.safe_remove_connection(tfdata, cluster, ng)
-
-    for key in (
-        [new_name]
-        + unnumbered
-        + [lt for lt in launch_templates if not tfdata["graphdict"].get(lt)]
-    ):
+    for cluster in clusters:
+        for node_group in unnumbered:
+            helpers.safe_remove_connection(tfdata, cluster, node_group)
+    unused_templates = [lt for lt in launch_templates if not graph.get(lt)]
+    for node in [karpenter, *unnumbered, *unused_templates]:
         helpers.delete_node(
-            tfdata, key, remove_from_connections=False, delete_meta_data=True
+            tfdata, node, remove_from_connections=False, delete_meta_data=True
         )
 
 
@@ -1269,6 +1048,45 @@ def match_resources(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     return tfdata
 
 
+def _is_internet_route(destination: Any, gateway: Any) -> bool:
+    """Whether a route sends everything to an internet gateway."""
+    return (
+        destination == "0.0.0.0/0"
+        and isinstance(gateway, str)
+        and gateway.startswith("igw-")
+    )
+
+
+def _inline_routes_are_public(route_table: Dict[str, Any]) -> bool:
+    """Whether one of a route table's own routes goes to the internet."""
+    routes = route_table.get("route") or []
+    return isinstance(routes, list) and any(
+        _is_internet_route(
+            route.get("cidr_block") or route.get("destination_cidr_block"),
+            route.get("gateway_id"),
+        )
+        for route in routes
+        if isinstance(route, dict)
+    )
+
+
+def _public_route_table_ids(tfdata: Dict[str, Any], nodes: List[str]) -> set:
+    """Ids of the route tables with a default route to an internet gateway."""
+    found = set()
+    for node in nodes:
+        attributes = _both_views(tfdata, node)
+        if _type_of(node) == "aws_route_table" and "association" not in node:
+            if _inline_routes_are_public(attributes):
+                found.add(attributes.get("id"))
+        # Standalone aws_route resources, when not inlined on the route table
+        elif "aws_route." in node and "table" not in node:
+            if _is_internet_route(
+                attributes.get("destination_cidr_block"), attributes.get("gateway_id")
+            ):
+                found.add(attributes.get("route_table_id"))
+    return {table for table in found if isinstance(table, str)}
+
+
 def _collect_public_subnet_ids(tfdata: Dict[str, Any]) -> set:
     """Return the set of subnet IDs whose route table has an IGW default route.
 
@@ -1277,65 +1095,19 @@ def _collect_public_subnet_ids(tfdata: Dict[str, Any]) -> set:
     pointing at an ``igw-*`` gateway. This is the authoritative definition of
     a public subnet in AWS and is independent of naming conventions.
     """
-    meta_data = tfdata.get("meta_data", {})
-    original_metadata = tfdata.get("original_metadata", {})
-    all_keys = set(meta_data) | set(original_metadata)
-
-    def _merge(node: str) -> Dict[str, Any]:
-        return {**original_metadata.get(node, {}), **meta_data.get(node, {})}
-
-    # route_table_id → is_public?
-    public_rt_ids: set = set()
-    for node in all_keys:
-        if "aws_route_table.this" not in helpers.get_no_module_name(
-            node
-        ) and not helpers.get_no_module_name(node).startswith("aws_route_table."):
-            continue
-        if "association" in node:
-            continue
-        m = _merge(node)
-        rt_id = m.get("id")
-        routes = m.get("route") or []
-        if not isinstance(routes, list) or not isinstance(rt_id, str):
-            continue
-        for route in routes:
-            if not isinstance(route, dict):
-                continue
-            dest = route.get("cidr_block") or route.get("destination_cidr_block")
-            gw = route.get("gateway_id") or ""
-            if dest == "0.0.0.0/0" and isinstance(gw, str) and gw.startswith("igw-"):
-                public_rt_ids.add(rt_id)
-                break
-
-    # Also check standalone aws_route resources (when not inlined on the RT)
-    for node in all_keys:
-        if "aws_route." not in node or "table" in node:
-            continue
-        m = _merge(node)
-        if (
-            m.get("destination_cidr_block") == "0.0.0.0/0"
-            and isinstance(m.get("gateway_id"), str)
-            and m.get("gateway_id", "").startswith("igw-")
-        ):
-            rt_id = m.get("route_table_id")
-            if isinstance(rt_id, str):
-                public_rt_ids.add(rt_id)
-
-    if not public_rt_ids:
-        return set()
-
-    # subnet_id → public? via RTAs pointing to any public RT
-    public_subnet_ids: set = set()
-    for node in all_keys:
-        if "aws_route_table_association" not in helpers.get_no_module_name(node):
-            continue
-        m = _merge(node)
-        if m.get("route_table_id") in public_rt_ids:
-            sid = m.get("subnet_id")
-            if isinstance(sid, str):
-                public_subnet_ids.add(sid)
-
-    return public_subnet_ids
+    nodes = _all_metadata_nodes(tfdata)
+    public_tables = _public_route_table_ids(tfdata, nodes)
+    associations = [
+        _both_views(tfdata, node)
+        for node in nodes
+        if "aws_route_table_association" in helpers.get_no_module_name(node)
+    ]
+    return {
+        a["subnet_id"]
+        for a in associations
+        if a.get("route_table_id") in public_tables
+        and isinstance(a.get("subnet_id"), str)
+    }
 
 
 def _is_public_subnet(
@@ -1374,6 +1146,30 @@ def _subnet_module_key(subnet_node: str) -> str:
     return match.group(1) if match else ""
 
 
+def _public_subnets_by_zone(tfdata: Dict[str, Any]) -> Dict[str, str]:
+    """The first public subnet in each availability zone, by zone id."""
+    public_ids = _collect_public_subnet_ids(tfdata)
+    found: Dict[str, str] = {}
+    for subnet in _nodes_of_type(tfdata["graphdict"], "aws_subnet"):
+        attributes = _both_views(tfdata, subnet)
+        zone = attributes.get("availability_zone_id") or ""
+        if not isinstance(zone, str) or not zone or zone in found:
+            continue
+        if _is_public_subnet(attributes, _subnet_module_key(subnet), public_ids):
+            found[zone] = subnet
+    return found
+
+
+def _nat_address_zones(tfdata: Dict[str, Any], nat: str) -> List[str]:
+    """The zone id of each address of a regional NAT gateway ("" if unknown)."""
+    addresses = _plan_value(tfdata, nat, "regional_nat_gateway_address")
+    zones = [
+        entry.get("availability_zone_id") if isinstance(entry, dict) else ""
+        for entry in (addresses if isinstance(addresses, list) else [])
+    ]
+    return [zone if isinstance(zone, str) else "" for zone in zones]
+
+
 def place_regional_nat_gateways(tfdata: Dict[str, Any]) -> None:
     """Place regional (multi-AZ) NAT gateways into public subnets per AZ.
 
@@ -1384,84 +1180,97 @@ def place_regional_nat_gateways(tfdata: Dict[str, Any]) -> None:
     numbered NAT instance per AZ entry and drop each into a public subnet
     within that AZ.
     """
-    graphdict = tfdata.get("graphdict", {})
-    meta_data = tfdata.get("meta_data", {})
-    original_metadata = tfdata.get("original_metadata", {})
-
-    def _get(node: str, key: str) -> Any:
-        val = original_metadata.get(node, {}).get(key)
-        if val in (None, "", []):
-            val = meta_data.get(node, {}).get(key)
-        return val
-
-    nat_nodes = [n for n in graphdict if "aws_nat_gateway" in n and "~" not in n]
-    if not nat_nodes:
+    graph = tfdata.get("graphdict", {})
+    regional = [
+        n
+        for n in graph
+        if "aws_nat_gateway" in n
+        and "~" not in n
+        and _plan_value(tfdata, n, "availability_mode") == "regional"
+    ]
+    if not regional:
         return
-
-    public_subnet_ids = _collect_public_subnet_ids(tfdata)
-
-    # Group subnets by availability_zone_id for lookup
-    subnets_by_az: Dict[str, List[str]] = {}
-    for node in graphdict:
-        if not helpers.get_no_module_name(node).startswith("aws_subnet."):
-            continue
-        m = {**original_metadata.get(node, {}), **meta_data.get(node, {})}
-        az_id = m.get("availability_zone_id") or ""
-        if isinstance(az_id, str) and az_id:
-            subnets_by_az.setdefault(az_id, []).append(node)
-
-    for nat in nat_nodes:
-        mode = _get(nat, "availability_mode")
-        if mode != "regional":
-            continue
-        addresses = _get(nat, "regional_nat_gateway_address") or []
-        if not isinstance(addresses, list) or not addresses:
-            continue
-
-        original_children = list(graphdict.get(nat, []))
-        for i, entry in enumerate(addresses, start=1):
-            if not isinstance(entry, dict):
+    public_subnets = _public_subnets_by_zone(tfdata)
+    for nat in regional:
+        placed = []
+        for number, zone in enumerate(_nat_address_zones(tfdata, nat), start=1):
+            subnet = public_subnets.get(zone)
+            if not subnet:
                 continue
-            az_id = entry.get("availability_zone_id")
-            if not isinstance(az_id, str):
-                continue
-            az_subnets = subnets_by_az.get(az_id, [])
-            # Pick the first public subnet in this AZ
-            target_subnet = None
-            for sn in az_subnets:
-                sn_meta = {
-                    **original_metadata.get(sn, {}),
-                    **meta_data.get(sn, {}),
-                }
-                if _is_public_subnet(
-                    sn_meta, _subnet_module_key(sn), public_subnet_ids
-                ):
-                    target_subnet = sn
-                    break
-            if not target_subnet:
-                continue
-            numbered_nat = f"{nat}~{i}"
-            graphdict[numbered_nat] = list(original_children)
-            meta_data[numbered_nat] = copy.deepcopy(meta_data.get(nat, {}))
-            if nat in original_metadata:
-                original_metadata[numbered_nat] = copy.deepcopy(original_metadata[nat])
-            if numbered_nat not in graphdict[target_subnet]:
-                graphdict[target_subnet].append(numbered_nat)
+            copied = transformers.copy_node(tfdata, nat, f"{nat}~{number}")
+            placed.append(copied)
+            if copied not in graph[subnet]:
+                graph[subnet].append(copied)
+        if placed:
+            _move_links(graph, nat, placed)
+            helpers.delete_node(tfdata, nat, remove_from_connections=False)
 
-        # Redirect parent references on the original NAT to the numbered copies
-        numbered = [f"{nat}~{i}" for i in range(1, len(addresses) + 1)]
-        numbered = [n for n in numbered if n in graphdict]
-        if not numbered:
-            continue
-        for parent, kids in graphdict.items():
-            if nat in kids:
-                kids.remove(nat)
-                for nn in numbered:
-                    if nn not in kids:
-                        kids.append(nn)
-        helpers.delete_node(
-            tfdata, nat, remove_from_connections=False, delete_meta_data=False
+
+def _target_groups_by_arn(tfdata: Dict[str, Any], nodes: List[str]) -> Dict[str, str]:
+    """Load balancer target groups whose ARN the plan knows."""
+    found = {}
+    for node in nodes:
+        if "aws_lb_target_group" in helpers.get_no_module_name(node):
+            arn = _plan_value(tfdata, node, "arn")
+            if isinstance(arn, str) and arn.startswith("arn:"):
+                found[arn] = node
+    return found
+
+
+def _load_balancers_for(graph: Dict[str, List[str]], target_group: str) -> List[str]:
+    """The load balancers in front of a target group.
+
+    Terraform's graph usually links them; otherwise every load balancer is.
+    Variant nodes (aws_alb, aws_nlb) are preferred, as the aws_lb above them
+    should not connect to the ECS service directly: traffic flows ELB -> ALB
+    -> Fargate.
+    """
+    found = [n for n, links in graph.items() if target_group in links and "aws_lb" in n]
+    found = found or _nodes_of_type(graph, "aws_lb", "aws_alb", "aws_nlb")
+    return _nodes_of_type(found, "aws_alb", "aws_nlb") or found
+
+
+def _zone_of(tfdata: Dict[str, Any], node: str) -> str:
+    """The availability zone of the subnet a node is in, or ""."""
+    graph = tfdata["graphdict"]
+    for subnet in _nodes_of_type(helpers.containers_of(graph, node), "aws_subnet"):
+        attributes = _both_views(tfdata, subnet)
+        zone = attributes.get("availability_zone_id") or attributes.get(
+            "availability_zone"
         )
+        if isinstance(zone, str) and zone:
+            return zone
+    return ""
+
+
+def _link_within_zones(
+    tfdata: Dict[str, Any], sources: List[str], targets: List[str]
+) -> None:
+    """Link numbered copies to the ones in the same availability zone.
+
+    Each resource type is numbered independently, so matching suffixes don't
+    guarantee matching zones: the zone of each copy's subnet does.
+    """
+    graph = tfdata["graphdict"]
+    target_in: Dict[str, str] = {}
+    for target in targets:
+        target_in.setdefault(_zone_of(tfdata, target), target)
+    target_in.pop("", None)
+    for source in sources:
+        target = target_in.get(_zone_of(tfdata, source))
+        if target and target not in graph[source]:
+            graph[source].append(target)
+
+
+def _service_target_groups(
+    tfdata: Dict[str, Any], service: str, by_arn: Dict[str, str]
+) -> List[str]:
+    """The target groups an ECS service's load_balancer blocks name."""
+    blocks = _plan_value(tfdata, service, "load_balancer")
+    if not isinstance(blocks, list):
+        return []
+    arns = [b.get("target_group_arn") for b in blocks if isinstance(b, dict)]
+    return [by_arn[a] for a in arns if isinstance(a, str) and a in by_arn]
 
 
 def link_lb_to_ecs_services(tfdata: Dict[str, Any]) -> None:
@@ -1472,112 +1281,30 @@ def link_lb_to_ecs_services(tfdata: Dict[str, Any]) -> None:
     graph edge. Match ARNs on the target group against the ECS service to
     recover the missing connection.
     """
-    graphdict = tfdata.get("graphdict", {})
-    meta_data = tfdata.get("meta_data", {})
-    original_metadata = tfdata.get("original_metadata", {})
-
-    def _get(node: str, key: str) -> Any:
-        val = original_metadata.get(node, {}).get(key)
-        if val in (None, "", []):
-            val = meta_data.get(node, {}).get(key)
-        return val
-
-    # ARN → target_group node
-    tg_arn_to_node: Dict[str, str] = {}
-    for node in set(meta_data) | set(original_metadata):
-        if "aws_lb_target_group" not in helpers.get_no_module_name(node):
+    graph = tfdata.get("graphdict", {})
+    nodes = _all_metadata_nodes(tfdata)
+    by_arn = _target_groups_by_arn(tfdata, nodes)
+    target_groups = [
+        group
+        for node in nodes
+        if "aws_ecs_service" in helpers.get_no_module_name(node)
+        for group in _service_target_groups(tfdata, node, by_arn)
+    ]
+    # May be consolidated or renamed to a variant
+    services = [
+        n
+        for n in graph
+        if any(t in n for t in ("aws_fargate", "aws_ec2ecs", "aws_ecs_service"))
+        and "cluster" not in n
+    ]
+    for group in target_groups:
+        balancers = _load_balancers_for(graph, group)
+        numbered = [b for b in balancers if "~" in b]
+        if numbered and any("~" in s for s in services):
+            _link_within_zones(tfdata, numbered, [s for s in services if "~" in s])
             continue
-        arn = _get(node, "arn")
-        if isinstance(arn, str) and arn.startswith("arn:"):
-            tg_arn_to_node[arn] = node
-
-    if not tg_arn_to_node:
-        return
-
-    # For each ECS service, extract load_balancer[].target_group_arn
-    for node in set(meta_data) | set(original_metadata):
-        if "aws_ecs_service" not in helpers.get_no_module_name(node):
-            continue
-        lb_cfg = _get(node, "load_balancer")
-        if not isinstance(lb_cfg, list):
-            continue
-        for entry in lb_cfg:
-            if not isinstance(entry, dict):
-                continue
-            arn = entry.get("target_group_arn")
-            tg_node = tg_arn_to_node.get(arn) if isinstance(arn, str) else None
-            if not tg_node:
-                continue
-            # Find the LB this target group belongs to (terraform graph usually links these)
-            lb_nodes = [
-                n for n, kids in graphdict.items() if tg_node in kids and "aws_lb" in n
-            ]
-            # Find actual ECS service instances in graphdict (may be consolidated / variant-renamed)
-            ecs_instances = [
-                n
-                for n in graphdict
-                if ("aws_fargate" in n or "aws_ec2ecs" in n or "aws_ecs_service" in n)
-                and "cluster" not in n
-            ]
-            sources = lb_nodes or [
-                n
-                for n in graphdict
-                if helpers.get_no_module_name(n).startswith(
-                    ("aws_lb.", "aws_alb.", "aws_nlb.")
-                )
-            ]
-            # Prefer variant nodes (aws_alb / aws_nlb) — the parent aws_lb
-            # shouldn't connect directly to the ECS service when a variant
-            # is present. Traffic flow: ELB → ALB → Fargate.
-            variant_sources = [
-                s
-                for s in sources
-                if helpers.get_no_module_name(s).startswith(("aws_alb.", "aws_nlb."))
-            ]
-            if variant_sources:
-                sources = variant_sources
-
-            # When both sides are replicated per-AZ (``src~1/~2``, ``inst~1/~2``)
-            # pair them by the AZ of the subnet they live in, not by their
-            # ``~N`` suffix — each resource type is numbered independently
-            # so matching suffixes don't guarantee matching AZs. Looking up
-            # each numbered node's subnet → AZ gives a reliable pairing.
-            numbered_sources = [s for s in sources if "~" in s]
-            numbered_instances = [i for i in ecs_instances if "~" in i]
-
-            def _az_of(node: str) -> str:
-                for parent, kids in graphdict.items():
-                    if node not in kids:
-                        continue
-                    if not helpers.get_no_module_name(parent).startswith("aws_subnet."):
-                        continue
-                    sn_meta = {
-                        **original_metadata.get(parent, {}),
-                        **meta_data.get(parent, {}),
-                    }
-                    az = sn_meta.get("availability_zone_id") or sn_meta.get(
-                        "availability_zone"
-                    )
-                    if isinstance(az, str) and az:
-                        return az
-                return ""
-
-            if numbered_sources and numbered_instances:
-                az_to_instance: Dict[str, str] = {}
-                for inst in numbered_instances:
-                    az = _az_of(inst)
-                    if az:
-                        az_to_instance.setdefault(az, inst)
-                for src in numbered_sources:
-                    az = _az_of(src)
-                    match = az_to_instance.get(az) if az else None
-                    if match and match not in graphdict.get(src, []):
-                        graphdict.setdefault(src, []).append(match)
-            else:
-                for src in sources:
-                    for inst in ecs_instances:
-                        if inst not in graphdict.get(src, []):
-                            graphdict.setdefault(src, []).append(inst)
+        for balancer in balancers:
+            graph[balancer].extend(s for s in services if s not in graph[balancer])
 
 
 def _dedupe_placeholder_nodes(tfdata: Dict[str, Any]) -> None:
@@ -1589,36 +1316,29 @@ def _dedupe_placeholder_nodes(tfdata: Dict[str, Any]) -> None:
     up as a confusing duplicate. Drop it when real siblings exist and it has
     no children of its own.
     """
-    graphdict = tfdata.get("graphdict", {})
-    # Patterns where a single generic placeholder is commonly injected
-    candidate_prefixes = ("aws_ecr_repository.",)
+    graph = tfdata.get("graphdict", {})
+    for node in _nodes_of_type(list(graph), "aws_ecr_repository"):
+        # Only the generic (module-less) node, and only while it is empty
+        if "module." in node or graph[node]:
+            continue
+        siblings = [n for n in _nodes_of_type(graph, "aws_ecr_repository") if n != node]
+        if siblings:
+            _move_links(graph, node, siblings)
+            helpers.delete_node(
+                tfdata, node, remove_from_connections=False, delete_meta_data=True
+            )
 
-    for node in list(graphdict.keys()):
-        no_mod = helpers.get_no_module_name(node)
-        if not any(no_mod.startswith(p) for p in candidate_prefixes):
-            continue
-        if "module." in node:
-            continue  # Only target the generic (module-less) node
-        if graphdict.get(node):
-            continue  # Has children - not a pure placeholder
-        res_type = no_mod.split(".")[0]
-        real_siblings = [
-            n
-            for n in graphdict
-            if n != node and helpers.get_no_module_name(n).startswith(res_type + ".")
-        ]
-        if not real_siblings:
-            continue
-        # Redirect any parent edges pointing at the placeholder to the real siblings
-        for parent, kids in graphdict.items():
-            if node in kids:
-                kids.remove(node)
-                for sib in real_siblings:
-                    if sib not in kids:
-                        kids.append(sib)
-        helpers.delete_node(
-            tfdata, node, remove_from_connections=False, delete_meta_data=True
-        )
+
+def _subnet_ids_in(value: Any) -> List[str]:
+    """The resolved subnet ids (``subnet-0abc...``) in a list."""
+    if not isinstance(value, list):
+        return []
+    return [s for s in value if isinstance(s, str) and s.startswith("subnet-")]
+
+
+def _blocks(value: Any) -> List[Dict[str, Any]]:
+    """Nested blocks as the plan lists them."""
+    return [b for b in value if isinstance(b, dict)] if isinstance(value, list) else []
 
 
 def _collect_subnet_ids_from_meta(meta: Dict[str, Any]) -> List[str]:
@@ -1630,34 +1350,15 @@ def _collect_subnet_ids_from_meta(meta: Dict[str, Any]) -> List[str]:
 
     Returns a list of subnet-id strings (e.g. ``subnet-0abc...``).
     """
-    ids: List[str] = []
-    sid = meta.get("subnet_id")
-    if isinstance(sid, str) and sid:
-        ids.append(sid)
+    subnet_id = meta.get("subnet_id")
+    ids = [subnet_id] if isinstance(subnet_id, str) and subnet_id else []
     for key in ("subnets", "subnet_ids"):
-        val = meta.get(key)
-        if isinstance(val, list):
-            ids.extend(s for s in val if isinstance(s, str) and s.startswith("subnet-"))
-    # ECS service network_configuration is a list-of-dicts in plan output
-    nc = meta.get("network_configuration")
-    if isinstance(nc, list):
-        for block in nc:
-            if isinstance(block, dict):
-                sublist = block.get("subnets", [])
-                if isinstance(sublist, list):
-                    ids.extend(
-                        s
-                        for s in sublist
-                        if isinstance(s, str) and s.startswith("subnet-")
-                    )
+        ids.extend(_subnet_ids_in(meta.get(key)))
+    for block in _blocks(meta.get("network_configuration")):
+        ids.extend(_subnet_ids_in(block.get("subnets")))
     # aws_lb / aws_nlb can declare subnets via subnet_mapping blocks
-    sub_mapping = meta.get("subnet_mapping")
-    if isinstance(sub_mapping, list):
-        for entry in sub_mapping:
-            if isinstance(entry, dict):
-                sid = entry.get("subnet_id")
-                if isinstance(sid, str) and sid.startswith("subnet-"):
-                    ids.append(sid)
+    for block in _blocks(meta.get("subnet_mapping")):
+        ids.extend(_subnet_ids_in([block.get("subnet_id")]))
     return ids
 
 
@@ -1666,6 +1367,72 @@ def _collect_subnet_ids_from_meta(meta: Dict[str, Any]) -> List[str]:
 # writer and readers across zones; other engines only when Multi-AZ.
 _DATABASE_PREFIXES = ("aws_rds_", "aws_db_instance.")
 _AURORA_PREFIXES = ("aws_rds_aurora", "aws_rds_cluster")
+
+
+def _db_subnet_group_of(
+    tfdata: Dict[str, Any], database: str, groups: List[str]
+) -> str:
+    """The DB subnet group a database is in, by link, reference or name."""
+    graph = tfdata["graphdict"]
+    for group in groups:
+        if database in graph.get(group, []):
+            return group
+    name = _known_value(tfdata, database, "db_subnet_group_name")
+    if not isinstance(name, str):
+        return ""
+    reference = re.search(r"aws_db_subnet_group\.[\w-]+", name)
+    for group in groups:
+        if reference and _address(group) == reference.group(0):
+            return group
+    named = [g for g in groups if _known_value(tfdata, g, "name") == name]
+    return named[-1] if named and not name.startswith("${") else ""
+
+
+def _address(node: str) -> str:
+    """A node's Terraform address, without module path or copy number."""
+    return helpers.get_no_module_name(node).split("~")[0]
+
+
+def _db_group_subnets(
+    tfdata: Dict[str, Any], group: str, subnets: List[str]
+) -> List[str]:
+    """The subnets of a DB subnet group, by id, or by the names in its source."""
+    by_id = {_known_value(tfdata, s, "id"): s for s in subnets}
+    for view in ("original_metadata", "meta_data"):
+        ids = (tfdata.get(view, {}).get(group) or {}).get("subnet_ids")
+        ids = [i for i in ids if isinstance(i, str)] if isinstance(ids, list) else []
+        found = [by_id[i] for i in ids if i in by_id]
+        if found:
+            return list(dict.fromkeys(found))
+    source = str(_known_value(tfdata, group, "subnet_ids") or "")
+    named = [
+        subnet
+        for reference in re.findall(r"aws_subnet\.[\w-]+", source)
+        for subnet in subnets
+        if _address(subnet) == reference or _address(subnet).startswith(f"{reference}[")
+    ]
+    return list(dict.fromkeys(named))
+
+
+def _runs_in_several_zones(tfdata: Dict[str, Any], database: str) -> bool:
+    """Whether a database has a standby or readers in other zones."""
+    if _address(database).startswith(_AURORA_PREFIXES):
+        return True
+    # A boolean the plan knows: True here is the value, not "unknown"
+    return any(
+        (tfdata.get(view, {}).get(database) or {}).get("multi_az")
+        in (True, "true", "True")
+        for view in ("original_metadata", "meta_data")
+    )
+
+
+def _is_database(node: str) -> bool:
+    """Whether a node is a database not numbered yet."""
+    return (
+        "~" not in node
+        and _address(node).startswith(_DATABASE_PREFIXES)
+        and not _address(node).startswith("aws_rds_cluster_parameter")
+    )
 
 
 def place_databases(tfdata: Dict[str, Any]) -> Dict[str, Any]:
@@ -1678,110 +1445,24 @@ def place_databases(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     subnet group name was only known after apply was drawn outside every
     VPC, and one with a resolved name in the group's first subnet only.
     """
-    graphdict = tfdata.get("graphdict", {})
-    meta_data = tfdata.get("meta_data", {})
-    original_metadata = tfdata.get("original_metadata", {})
-
-    def _value(node: str, key: str) -> Any:
-        for source in (original_metadata, meta_data):
-            value = (source.get(node) or source.get(node.split("~")[0]) or {}).get(key)
-            # True is a value only known after apply
-            if value not in (None, "", [], True):
-                return value
-        return None
-
-    def _base(node: str) -> str:
-        return helpers.get_no_module_name(node).split("~")[0]
-
-    subnets = [n for n in graphdict if _base(n).startswith("aws_subnet.")]
-    subnet_by_id = {}
-    for subnet in subnets:
-        sid = _value(subnet, "id")
-        if isinstance(sid, str) and sid:
-            subnet_by_id[sid] = subnet
-
-    groups = [
-        n
-        for n in set(graphdict) | set(meta_data)
-        if _base(n).startswith("aws_db_subnet_group.")
-    ]
-    group_by_name = {}
-    for group in groups:
-        name = _value(group, "name")
-        if isinstance(name, str) and not name.startswith("${"):
-            group_by_name[name] = group
-
-    def _group_subnets(group: str) -> List[str]:
-        found: List[str] = []
-        for source in (original_metadata, meta_data):
-            ids = (source.get(group) or {}).get("subnet_ids")
-            if isinstance(ids, list):
-                found += [subnet_by_id[i] for i in ids if i in subnet_by_id]
-            if found:
-                return list(dict.fromkeys(found))
-        refs = re.findall(r"aws_subnet\.[\w-]+", str(_value(group, "subnet_ids") or ""))
-        for ref in refs:
-            found += [
-                s for s in subnets if _base(s) == ref or _base(s).startswith(ref + "[")
-            ]
-        return list(dict.fromkeys(found))
-
-    def _group_of(db: str) -> str:
-        for group in groups:
-            if db in graphdict.get(group, []):
-                return group
-        name = _value(db, "db_subnet_group_name")
-        if isinstance(name, str):
-            match = re.search(r"aws_db_subnet_group\.[\w-]+", name)
-            if match:
-                for group in groups:
-                    if _base(group) == match.group(0):
-                        return group
-            return group_by_name.get(name, "")
-        return ""
-
-    databases = [
-        n
-        for n in list(graphdict)
-        if "~" not in n
-        and _base(n).startswith(_DATABASE_PREFIXES)
-        and not _base(n).startswith("aws_rds_cluster_parameter")
-    ]
-    for db in databases:
-        group = _group_of(db)
-        group_subnets = _group_subnets(group) if group else []
-        if not group_subnets:
+    graph = tfdata.get("graphdict", {})
+    subnets = _nodes_of_type(graph, "aws_subnet")
+    groups = _nodes_of_type(
+        dict.fromkeys([*graph, *tfdata.get("meta_data", {})]), "aws_db_subnet_group"
+    )
+    for database in [n for n in graph if _is_database(n)]:
+        group = _db_subnet_group_of(tfdata, database, groups)
+        inside = _db_group_subnets(tfdata, group, subnets) if group else []
+        if not inside:
             continue
-        aurora = _base(db).startswith(_AURORA_PREFIXES)
-        # A boolean the plan knows: True here is the value, not "unknown"
-        multi_az = any(
-            (source.get(db) or {}).get("multi_az") in (True, "true", "True")
-            for source in (original_metadata, meta_data)
-        )
         for subnet in subnets:
-            if db in graphdict.get(subnet, []):
-                graphdict[subnet].remove(db)
-        if (aurora or multi_az) and len(group_subnets) > 1:
-            copies = [f"{db}~{i}" for i in range(1, len(group_subnets) + 1)]
-            for copy_name, subnet in zip(copies, group_subnets):
-                graphdict[copy_name] = list(graphdict.get(db, []))
-                meta_data[copy_name] = copy.deepcopy(meta_data.get(db, {}))
-                if db in original_metadata:
-                    original_metadata[copy_name] = copy.deepcopy(original_metadata[db])
-                graphdict[subnet].append(copy_name)
-            for parent, kids in graphdict.items():
-                if db in kids:
-                    kids.remove(db)
-                    kids.extend(c for c in copies if c not in kids)
-            helpers.delete_node(
-                tfdata, db, remove_from_connections=False, delete_meta_data=False
-            )
-        else:
-            for vpc in transformers._boxes_above(
-                tfdata, group_subnets[0], "aws_vpc", "aws_az"
-            ):
-                if db not in graphdict[vpc]:
-                    graphdict[vpc].append(db)
+            helpers.safe_remove_connection(tfdata, subnet, database)
+        if len(inside) > 1 and _runs_in_several_zones(tfdata, database):
+            _split_over_subnets(tfdata, database, inside)
+            continue
+        for vpc in transformers._boxes_above(tfdata, inside[0], "aws_vpc", "aws_az"):
+            if database not in graph[vpc]:
+                graph[vpc].append(database)
     return tfdata
 
 
@@ -1795,38 +1476,133 @@ def place_gateway_endpoints(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     any subnet and, when it is in no VPC yet, adds it to the VPC whose id
     matches its vpc_id (plans with resolved ids carry no graph edge to it).
     """
-    graphdict = tfdata.get("graphdict", {})
-    meta_data = tfdata.get("meta_data", {})
-    original_metadata = tfdata.get("original_metadata", {})
-
-    def _value(node: str, key: str) -> Any:
-        for source in (original_metadata, meta_data):
-            value = (source.get(node) or source.get(node.split("~")[0]) or {}).get(key)
-            if value not in (None, "", [], True):
-                return value
-        return None
-
-    vpcs = [
-        n for n in graphdict if helpers.get_no_module_name(n).startswith("aws_vpc.")
-    ]
-    vpc_by_id = {_value(v, "id"): v for v in vpcs if _value(v, "id")}
-
-    for node in list(graphdict):
-        if not helpers.get_no_module_name(node).startswith("aws_vpc_endpoint."):
+    graph = tfdata.get("graphdict", {})
+    vpcs = _nodes_of_type(graph, "aws_vpc")
+    vpc_by_id = {_known_value(tfdata, v, "id"): v for v in vpcs}
+    for node in _nodes_of_type(graph, "aws_vpc_endpoint"):
+        if _known_value(tfdata, node, "vpc_endpoint_type") != "Gateway":
             continue
-        if _value(node, "vpc_endpoint_type") != "Gateway":
-            continue
-        for parent, children in graphdict.items():
-            if node in children and helpers.get_no_module_name(parent).startswith(
-                "aws_subnet."
-            ):
-                children.remove(node)
-        if any(node in graphdict.get(v, []) for v in vpcs):
-            continue
-        vpc = vpc_by_id.get(_value(node, "vpc_id"))
-        if vpc:
-            graphdict[vpc].append(node)
+        for subnet in _nodes_of_type(graph, "aws_subnet"):
+            helpers.safe_remove_connection(tfdata, subnet, node)
+        vpc_id = _known_value(tfdata, node, "vpc_id")
+        if vpc_id in vpc_by_id and vpc_id and not any(node in graph[v] for v in vpcs):
+            graph[vpc_by_id[vpc_id]].append(node)
     return tfdata
+
+
+_PLACEMENT_ATTRIBUTES = (
+    "id",
+    "subnet_id",
+    "subnets",
+    "subnet_ids",
+    "subnet_mapping",
+    "network_configuration",
+    "db_subnet_group_name",
+    "name",
+    "vpc_id",
+)
+
+
+def _placement_attributes(tfdata: Dict[str, Any], node: str) -> Dict[str, Any]:
+    """The attributes that say where a node is, without empty ones."""
+    values = {key: _plan_value(tfdata, node, key) for key in _PLACEMENT_ATTRIBUTES}
+    return {key: v for key, v in values.items() if v not in (None, "", [])}
+
+
+def _original_types() -> Dict[str, str]:
+    """Variant type -> the type it is renamed from (aws_fargate -> aws_ecs_service)."""
+    return {
+        variant: original
+        for original, variants in NODE_VARIANTS.items()
+        for variant in helpers.variant_types(variants)
+    }
+
+
+def _placement_of(
+    tfdata: Dict[str, Any], base: str, instances: List[str]
+) -> Dict[str, Any]:
+    """Where a resource is, from its own attributes or those it was renamed from.
+
+    Consolidated and variant renames can detach subnet metadata from the
+    current graph node. When it has none, this looks for a resource of the
+    same type, or the type before the rename, that does.
+    """
+
+    def says_where(attributes: Dict[str, Any]) -> bool:
+        return bool(
+            _collect_subnet_ids_from_meta(attributes)
+            or attributes.get("db_subnet_group_name")
+        )
+
+    own = _placement_attributes(tfdata, base) or _placement_attributes(
+        tfdata, instances[0]
+    )
+    if says_where(own):
+        return own
+    metadata_nodes = _all_metadata_nodes(tfdata)
+    original_type = _original_types().get(_type_of(base))
+    # A resource with metadata of its own and no subnet in it is not in
+    # a subnet (an S3 gateway endpoint, a Lambda outside the VPC); only
+    # a renamed node borrows a same-typed resource's subnets.
+    if not original_type and any(n in metadata_nodes for n in [base, *instances]):
+        return own
+    for node in _nodes_of_type(metadata_nodes, _type_of(base), original_type or ""):
+        attributes = _placement_attributes(tfdata, node)
+        if says_where(attributes):
+            return attributes
+    return own
+
+
+def _instances_by_base(graph: Dict[str, List[str]]) -> Dict[str, List[str]]:
+    """Each resource that can be placed in a subnet, with its numbered copies."""
+    found: Dict[str, List[str]] = {}
+    for node in graph:
+        if _type_of(node) not in (
+            "aws_subnet",
+            "aws_vpc",
+            "aws_az",
+            "tv_blank",
+            "aws_group",
+        ):
+            found.setdefault(node.split("~")[0], []).append(node)
+    return found
+
+
+def _has_drawn_variant(graph: Dict[str, List[str]], node: str) -> bool:
+    """Whether an aws_lb is drawn as its variant (aws_alb) in the subnets.
+
+    The aws_lb itself is then the one "ELB" icon above them, outside any
+    subnet.
+    """
+    resource_type, _, name = helpers.get_no_module_name(node).partition(".")
+    return resource_type == "aws_lb" and any(
+        helpers.get_no_module_name(n).startswith(
+            (f"aws_alb.{name}", f"aws_nlb.{name}", f"aws_gwlb.{name}")
+        )
+        for n in graph
+    )
+
+
+def _db_subnet_ids_by_group_name(tfdata: Dict[str, Any]) -> Dict[str, List[str]]:
+    """Subnet ids of each DB subnet group, which a database refers to by name."""
+    found = {}
+    for node in _all_metadata_nodes(tfdata):
+        if "aws_db_subnet_group" in helpers.get_no_module_name(node):
+            group = _placement_attributes(tfdata, node)
+            ids = group.get("subnet_ids", [])
+            if isinstance(group.get("name"), str) and isinstance(ids, list):
+                found[group["name"]] = [i for i in ids if isinstance(i, str)]
+    return found
+
+
+def _subnet_ids_of(
+    placement: Dict[str, Any], db_groups: Dict[str, List[str]]
+) -> List[str]:
+    """The subnets a resource names, itself or through its DB subnet group."""
+    group_name = placement.get("db_subnet_group_name")
+    return _collect_subnet_ids_from_meta(placement) or (
+        db_groups.get(group_name, []) if isinstance(group_name, str) else []
+    )
 
 
 def place_resources_in_subnets(tfdata: Dict[str, Any]) -> Dict[str, Any]:
@@ -1841,221 +1617,44 @@ def place_resources_in_subnets(tfdata: Dict[str, Any]) -> Dict[str, Any]:
 
     Numbered resource instances (``foo~1``, ``foo~2``) are distributed
     round-robin across matching subnets so each instance lands in a
-    distinct AZ/subnet.
+    distinct AZ/subnet. A load balancer spans its subnets, so it is split
+    into a copy in each.
     """
-    graphdict = tfdata.get("graphdict", {})
-    meta_data = tfdata.get("meta_data", {})
-    original_metadata = tfdata.get("original_metadata", {})
-
-    def _meta(node: str) -> Dict[str, Any]:
-        """Return merged metadata, preferring original_metadata values.
-
-        Variable resolution sometimes nulls resolved attributes (e.g. when a
-        ``local`` cannot be evaluated). ``original_metadata`` preserves the
-        raw plan values, which is what we need for subnet-ID matching.
-        """
-        merged: Dict[str, Any] = {}
-        md = meta_data.get(node, {}) or {}
-        om = original_metadata.get(node, {}) or {}
-        for key in (
-            "id",
-            "subnet_id",
-            "subnets",
-            "subnet_ids",
-            "network_configuration",
-            "db_subnet_group_name",
-            "name",
-            "vpc_id",
-        ):
-            val = om.get(key)
-            if val in (None, "", []):
-                val = md.get(key)
-            if val not in (None, "", []):
-                merged[key] = val
-        return merged
-
-    # Build subnet_id → subnet node lookup
-    subnet_id_map: Dict[str, str] = {}
-    for node in graphdict:
-        if not helpers.get_no_module_name(node).startswith("aws_subnet."):
-            continue
-        sid = _meta(node).get("id", "")
-        if isinstance(sid, str) and sid:
-            subnet_id_map[sid] = node
-
-    if not subnet_id_map:
+    graph = tfdata.get("graphdict", {})
+    subnet_by_id = {
+        _plan_value(tfdata, s, "id"): s for s in _nodes_of_type(graph, "aws_subnet")
+    }
+    subnet_by_id = {i: s for i, s in subnet_by_id.items() if isinstance(i, str) and i}
+    if not subnet_by_id:
         return tfdata
+    db_groups = _db_subnet_ids_by_group_name(tfdata)
 
-    # Build db_subnet_group_name → [subnet_ids] lookup (RDS uses the group name)
-    db_group_subnet_ids: Dict[str, List[str]] = {}
-    all_nodes = set(meta_data.keys()) | set(original_metadata.keys())
-    for node in all_nodes:
-        if "aws_db_subnet_group" not in helpers.get_no_module_name(node):
+    for base, instances in _instances_by_base(graph).items():
+        placement = _placement_of(tfdata, base, instances)
+        ids = _subnet_ids_of(placement, db_groups)
+        subnets = list(dict.fromkeys(subnet_by_id[i] for i in ids if i in subnet_by_id))
+        if not subnets or _has_drawn_variant(graph, base):
             continue
-        m = _meta(node)
-        name = m.get("name")
-        sids = m.get("subnet_ids", [])
-        if isinstance(name, str) and isinstance(sids, list):
-            db_group_subnet_ids[name] = [s for s in sids if isinstance(s, str)]
-
-    # Group numbered instances so we can distribute them across subnets
-    base_to_instances: Dict[str, List[str]] = {}
-    for node in list(graphdict.keys()):
-        no_mod = helpers.get_no_module_name(node)
-        # Skip subnets themselves and structural nodes
-        if no_mod.startswith("aws_subnet.") or no_mod.startswith("aws_vpc."):
-            continue
-        if no_mod.startswith(("aws_az.", "tv_blank.", "aws_group.")):
-            continue
-        base = node.split("~")[0] if "~" in node else node
-        base_to_instances.setdefault(base, []).append(node)
-
-    def _add_subnet_edge(subnet_node: str, child: str) -> None:
-        children = graphdict.setdefault(subnet_node, [])
-        if child not in children:
-            children.append(child)
-
-    # Reverse lookup for variants (e.g. aws_fargate → aws_ecs_service)
-    variant_to_original: Dict[str, str] = {}
-    for original_type, variants in cloud_config.AWS_NODE_VARIANTS.items():
-        for variant_name in helpers.variant_types(variants):
-            variant_to_original[variant_name] = original_type
-
-    def _meta_with_fallback(base: str, instances: List[str]) -> Dict[str, Any]:
-        """Look up metadata, falling back to variant or consolidation source nodes.
-
-        Consolidated/variant renames can detach subnet metadata from the
-        current graph node. When the direct lookup is empty we scan the
-        full metadata map for entries whose resource type matches the
-        original (pre-variant) type.
-        """
-        direct = _meta(base) or _meta(instances[0])
-        ids = _collect_subnet_ids_from_meta(direct)
-        if ids or direct.get("db_subnet_group_name"):
-            return direct
-        # A resource with metadata of its own and no subnet in it is not in
-        # a subnet (an S3 gateway endpoint, a Lambda outside the VPC); only
-        # a renamed node borrows a same-typed resource's subnets below.
-        if any(n in meta_data or n in original_metadata for n in [base, *instances]):
-            if (
-                helpers.get_no_module_name(base).split(".")[0]
-                not in variant_to_original
-            ):
-                return direct
-
-        base_type = helpers.get_no_module_name(base).split(".")[0]
-        candidate_types = {base_type}
-        if base_type in variant_to_original:
-            candidate_types.add(variant_to_original[base_type])
-
-        for node_key in set(meta_data.keys()) | set(original_metadata.keys()):
-            node_type = helpers.get_no_module_name(node_key).split(".")[0]
-            if node_type not in candidate_types:
-                continue
-            m = _meta(node_key)
-            if _collect_subnet_ids_from_meta(m) or m.get("db_subnet_group_name"):
-                return m
-        return direct
-
-    for base, instances in base_to_instances.items():
-        meta = _meta_with_fallback(base, instances)
-        candidate_ids = _collect_subnet_ids_from_meta(meta)
-
-        # RDS and similar reference a db_subnet_group by name rather than id
-        if not candidate_ids:
-            group_name = meta.get("db_subnet_group_name")
-            if isinstance(group_name, str) and group_name in db_group_subnet_ids:
-                candidate_ids = db_group_subnet_ids[group_name]
-
-        if not candidate_ids:
-            continue
-
-        matching_subnets: List[str] = []
-        seen: set = set()
-        for sid in candidate_ids:
-            sn = subnet_id_map.get(sid)
-            if sn and sn not in seen:
-                matching_subnets.append(sn)
-                seen.add(sn)
-
-        if not matching_subnets:
-            continue
-
-        # Load balancers logically span multiple subnets; expand a single
-        # base node into numbered copies so each subnet gets its own icon.
-        # When the variant form (aws_alb / aws_nlb) exists alongside the
-        # generic aws_lb parent, only expand the variant — the aws_lb node
-        # stays as a single top-level "ELB" icon pointing down at the
-        # per-subnet variant copies.
-        base_type = helpers.get_no_module_name(base).split(".")[0]
-        is_lb = base_type in ("aws_lb", "aws_alb", "aws_nlb", "aws_gwlb")
-        base_instance = helpers.get_no_module_name(base).split(".", 1)[-1]
-        variant_exists = base_type == "aws_lb" and any(
-            helpers.get_no_module_name(n).startswith(
-                (
-                    f"aws_alb.{base_instance}",
-                    f"aws_nlb.{base_instance}",
-                    f"aws_gwlb.{base_instance}",
-                )
-            )
-            for n in graphdict
+        is_load_balancer = _type_of(base) in (
+            "aws_lb",
+            "aws_alb",
+            "aws_nlb",
+            "aws_gwlb",
         )
-        # If a variant (aws_alb/aws_nlb) exists, the base aws_lb is the
-        # top-level "ELB Service" icon — it stays outside any subnet.
-        if is_lb and variant_exists:
+        if is_load_balancer and len(instances) == 1 and len(subnets) > 1:
+            _split_over_subnets(tfdata, instances[0], subnets)
             continue
-        if (
-            is_lb
-            and not variant_exists
-            and len(instances) == 1
-            and len(matching_subnets) > 1
-        ):
-            original = instances[0]
-            original_children = list(graphdict.get(original, []))
-            for i, subnet in enumerate(matching_subnets, start=1):
-                numbered = f"{original}~{i}"
-                if numbered not in graphdict:
-                    graphdict[numbered] = list(original_children)
-                    meta_data[numbered] = copy.deepcopy(meta_data.get(original, {}))
-                    if original in original_metadata:
-                        original_metadata[numbered] = copy.deepcopy(
-                            original_metadata[original]
-                        )
-                _add_subnet_edge(subnet, numbered)
-            # Redirect parent references on the original LB to the numbered copies
-            numbered_nodes = [
-                f"{original}~{i}" for i in range(1, len(matching_subnets) + 1)
-            ]
-            for parent, kids in graphdict.items():
-                if original in kids and parent not in matching_subnets:
-                    kids.remove(original)
-                    for nn in numbered_nodes:
-                        if nn not in kids:
-                            kids.append(nn)
-            helpers.delete_node(
-                tfdata,
-                original,
-                remove_from_connections=False,
-                delete_meta_data=False,
-            )
-            continue
-
-        # Distribute instances round-robin across matching subnets
-        instances_sorted = sorted(instances)
-        for i, inst in enumerate(instances_sorted):
-            target = matching_subnets[i % len(matching_subnets)]
-            _add_subnet_edge(target, inst)
+        for index, instance in enumerate(sorted(instances)):
+            subnet = subnets[index % len(subnets)]
+            if instance not in graph[subnet]:
+                graph[subnet].append(instance)
 
     # Ensure VPC → AZ edges exist so subnets render inside the VPC
-    _link_vpcs_to_az_nodes(tfdata, subnet_id_map, _meta)
+    _link_vpcs_to_az_nodes(tfdata)
     return tfdata
 
 
-def _link_vpcs_to_az_nodes(
-    tfdata: Dict[str, Any],
-    subnet_id_map: Dict[str, str],
-    meta_lookup,
-) -> None:
+def _link_vpcs_to_az_nodes(tfdata: Dict[str, Any]) -> None:
     """Add VPC → AZ edges based on each subnet's vpc_id metadata.
 
     The ``insert_intermediate_node`` subnet handler only wires AZ nodes when
@@ -2064,31 +1663,21 @@ def _link_vpcs_to_az_nodes(
     (and therefore subnets) orphaned. Match subnets' ``vpc_id`` against VPC
     nodes' ``id`` to reconstruct the containment edge.
     """
-    graphdict = tfdata.get("graphdict", {})
-
-    vpc_id_to_node: Dict[str, str] = {}
-    for node in graphdict:
-        if not helpers.get_no_module_name(node).startswith("aws_vpc."):
-            continue
-        vpc_id = meta_lookup(node).get("id", "")
-        if isinstance(vpc_id, str) and vpc_id:
-            vpc_id_to_node[vpc_id] = node
-
-    if not vpc_id_to_node:
-        return
-
-    # For each AZ node, find its subnets' vpc_id and add VPC → AZ edge
-    for az_node, subnets in list(graphdict.items()):
-        if not helpers.get_no_module_name(az_node).startswith("aws_az."):
-            continue
-        for subnet in subnets:
-            if not helpers.get_no_module_name(subnet).startswith("aws_subnet."):
-                continue
-            vpc_id = meta_lookup(subnet).get("vpc_id", "")
-            vpc_node = vpc_id_to_node.get(vpc_id)
-            if vpc_node and az_node not in graphdict.get(vpc_node, []):
-                graphdict.setdefault(vpc_node, []).append(az_node)
-                break
+    graph = tfdata.get("graphdict", {})
+    vpc_by_id = {
+        _plan_value(tfdata, v, "id"): v for v in _nodes_of_type(graph, "aws_vpc")
+    }
+    vpc_by_id = {i: v for i, v in vpc_by_id.items() if isinstance(i, str) and i}
+    for zone in _nodes_of_type(graph, "aws_az"):
+        vpc_ids = [
+            _plan_value(tfdata, subnet, "vpc_id")
+            for subnet in _nodes_of_type(graph[zone], "aws_subnet")
+        ]
+        vpcs = [vpc_by_id[i] for i in vpc_ids if isinstance(i, str) and i in vpc_by_id]
+        # Its subnets' first VPC that does not hold the zone box yet
+        vpc = next((v for v in vpcs if zone not in graph[v]), None)
+        if vpc:
+            graph[vpc].append(zone)
 
 
 def _remove_redundant_blanks(graphdict: Dict[str, List[str]]) -> None:
@@ -2192,25 +1781,19 @@ def link_ec2_to_iam_roles(terraform_data: Dict[str, List[str]]) -> Dict[str, Lis
     Returns:
         Updated graph with EC2-IAM links
     """
-    result = dict(terraform_data)
-
-    # Map instance profiles to IAM roles
-    profile_to_role = {}
-    for resource, deps in sorted(terraform_data.items()):
-        if "aws_iam_role" in resource:
-            for dep in deps:
-                if "aws_iam_instance_profile" in dep:
-                    profile_to_role[dep] = resource
-
-    # Find instance profiles that connect to EC2 instances and add EC2 to IAM role deps
-    for resource, deps in sorted(terraform_data.items()):
-        if "aws_iam_instance_profile" in resource and resource in profile_to_role:
-            iam_role = profile_to_role[resource]
-            for dep in deps:
-                if "aws_instance" in dep and dep not in result[iam_role]:
-                    result[iam_role].append(dep)
-
-    return result
+    profile_to_role = {
+        linked: node
+        for node, links in sorted(terraform_data.items())
+        if "aws_iam_role" in node
+        for linked in links
+        if "aws_iam_instance_profile" in linked
+    }
+    for profile in sorted(p for p in terraform_data if p in profile_to_role):
+        role_links = terraform_data[profile_to_role[profile]]
+        for linked in terraform_data[profile]:
+            if "aws_instance" in linked and linked not in role_links:
+                role_links.append(linked)
+    return terraform_data
 
 
 def link_sqs_queue_policy(terraform_data: Dict[str, List[str]]) -> Dict[str, List[str]]:
@@ -2222,26 +1805,33 @@ def link_sqs_queue_policy(terraform_data: Dict[str, List[str]]) -> Dict[str, Lis
     Returns:
         Updated graph with SQS queue links
     """
-    result = dict(terraform_data)
+    policy_to_queue = {
+        linked: node
+        for node, links in sorted(terraform_data.items())
+        if "aws_sqs_queue" in node
+        for linked in links
+        if "aws_sqs_queue_policy." in linked
+    }
+    for node, links in sorted(terraform_data.items()):
+        for linked in links:
+            queue = policy_to_queue.get(linked)
+            # The queue itself points at its policy: linking it to
+            # itself drew an arrow from the queue back into the queue
+            if queue and queue != node and queue not in links:
+                links.append(queue)
+    return terraform_data
 
-    # Map queue policies to SQS queues
-    policy_to_queue = {}
-    for resource, deps in sorted(terraform_data.items()):
-        if "aws_sqs_queue" in resource:
-            for dep in deps:
-                if "aws_sqs_queue_policy" in dep:
-                    policy_to_queue[dep] = resource
 
-    # Find queue policies that connect to resources and add SQS queue to those resource deps
-    for resource, deps in sorted(terraform_data.items()):
-        for dep in deps:
-            if "aws_sqs_queue_policy." in dep and dep in policy_to_queue:
-                sqs_queue = policy_to_queue[dep]
-                # The queue itself points at its policy: linking it to
-                # itself drew an arrow from the queue back into the queue
-                if sqs_queue != resource and sqs_queue not in result[resource]:
-                    result[resource].append(sqs_queue)
-    return result
+def _own_copies(
+    graph: Dict[str, List[str]], children: List[str], position: int
+) -> List[str]:
+    """A subnet's children with each numbered one swapped for copy ``position``."""
+    found = []
+    for child in children:
+        base, separator, number = child.rpartition("~")
+        own = f"{base}~{position}"
+        found.append(own if separator and number.isdigit() and own in graph else child)
+    return list(dict.fromkeys(found))
 
 
 def _spread_copies_over_keyed_subnets(graph: Dict[str, List[str]]) -> None:
@@ -2261,18 +1851,11 @@ def _spread_copies_over_keyed_subnets(graph: Dict[str, List[str]]) -> None:
         if match:
             sets.setdefault(match.group(1), []).append(node)
     for subnets in sets.values():
-        numbers = [s.rsplit("~", 1)[1] for s in subnets]
-        if len(subnets) < 2 or len(set(numbers)) == len(numbers):
+        numbers = {s.rsplit("~", 1)[1] for s in subnets}
+        if len(numbers) == len(subnets):
             continue
         for position, subnet in enumerate(sorted(subnets), start=1):
-            children = []
-            for child in graph[subnet]:
-                base = re.match(r"^(.*)~\d+$", child)
-                if base and f"{base.group(1)}~{position}" in graph:
-                    child = f"{base.group(1)}~{position}"
-                if child not in children:
-                    children.append(child)
-            graph[subnet] = children
+            graph[subnet] = _own_copies(graph, graph[subnet], position)
 
 
 def match_sg_to_subnets(terraform_data: Dict[str, List[str]]) -> Dict[str, List[str]]:
@@ -2284,258 +1867,69 @@ def match_sg_to_subnets(terraform_data: Dict[str, List[str]]) -> Dict[str, List[
     Returns:
         Updated graph with SG-subnet matches
     """
-    result = dict(terraform_data)
-    suffix_pattern = r"~(\d+)$"
-
-    # Group subnets by base name and collect SGs
-    subnet_groups = {}
-    for key in sorted(terraform_data.keys()):
-        if "aws_subnet" in key.lower():
-            # Extract base name without suffix
-            base_name = re.sub(r"\[\d+\]~\d+$", "", key)
-            if base_name not in subnet_groups:
-                subnet_groups[base_name] = {"subnets": [], "sg_bases": set()}
-            subnet_groups[base_name]["subnets"].append(key)
-
-            # Collect SG base names from subnet dependencies
-            for dep in terraform_data.get(key, []):
-                if "aws_security_group" in dep:
-                    sg_base = re.sub(r"~\d+$", "", dep)
-                    subnet_groups[base_name]["sg_bases"].add(sg_base)
-
-    # Ensure all subnets have SGs with matching suffix
-    for base_name in sorted(subnet_groups.keys()):
-        group_data = subnet_groups[base_name]
-        for subnet in group_data["subnets"]:
-            # Extract subnet suffix
-            subnet_match = re.search(suffix_pattern, subnet)
-            if subnet_match:
-                subnet_suffix = subnet_match.group(1)
-                # Add all SGs with matching suffix
-                for sg_base in sorted(group_data["sg_bases"]):
-                    sg_with_suffix = f"{sg_base}~{subnet_suffix}"
-                    if (
-                        sg_with_suffix in terraform_data
-                        and sg_with_suffix not in result[subnet]
-                    ):
-                        result[subnet].append(sg_with_suffix)
-
-    return result
+    # Subnets of one resource, and the security groups any of them holds
+    sets: Dict[str, List[str]] = {}
+    for node in sorted(terraform_data):
+        if "aws_subnet" in node.lower():
+            sets.setdefault(re.sub(r"\[\d+\]~\d+$", "", node), []).append(node)
+    for subnets in sets.values():
+        groups = sorted(
+            {
+                re.sub(r"~\d+$", "", linked)
+                for subnet in subnets
+                for linked in terraform_data[subnet]
+                if "aws_security_group" in linked
+            }
+        )
+        for subnet in subnets:
+            number = re.search(r"~(\d+)$", subnet)
+            own = [f"{group}~{number.group(1)}" for group in groups] if number else []
+            links = terraform_data[subnet]
+            links.extend(g for g in own if g in terraform_data and g not in links)
+    return terraform_data
 
 
-def _aws_provider_regions(tfdata: Dict[str, Any]) -> Tuple[Dict[str, str], str]:
-    """Map each aws provider alias to its region, and find the default region.
+def _bucket_named_by(reference: Any) -> str:
+    """The bucket an expression such as "${aws_s3_bucket.source.id}" names."""
+    found = re.search(r"\$\{(aws_s3_bucket\.[\w-]+)", str(reference or ""))
+    return found.group(1) if found else ""
 
-    The default is the region of the aws provider block without an alias,
-    which resources with no ``provider`` argument use. Regions written as
-    variables or expressions are skipped.
+
+def _replication_destination(config: Dict[str, Any]) -> str:
+    """The bucket the first rule of a replication configuration copies to."""
+    rules = config.get("rule") or [{}]
+    destinations = rules[0].get("destination") if isinstance(rules[0], dict) else None
+    if not isinstance(destinations, list) or not destinations:
+        return ""
+    first = destinations[0]
+    return _bucket_named_by(first.get("bucket")) if isinstance(first, dict) else ""
+
+
+def aws_link_s3_replication(tfdata: Dict[str, Any]) -> Dict[str, Any]:
+    """Draw an arrow from a replicated bucket to its copy in another region.
+
+    Why not config-driven: the destination bucket is in a nested block of the
+    replication rule, and a bucket is named there by its ARN expression;
+    link_by_metadata_pattern links to one fixed resource, not to the one an
+    attribute names.
     """
-    aliases: Dict[str, str] = {}
-    default = ""
-    for provider_list in (tfdata.get("all_provider") or {}).values():
-        for provider_block in provider_list:
-            for provider_type, config in provider_block.items():
-                if provider_type != "aws" or not isinstance(config, dict):
-                    continue
-                region = config.get("region")
-                if not isinstance(region, str) or "${" in region or not region:
-                    continue
-                alias = config.get("alias")
-                if alias:
-                    aliases[alias] = region
-                elif not default:
-                    default = region
-    return aliases, default
-
-
-def _resource_region(config: Any, aliases: Dict[str, str], default: str) -> str:
-    """The region a resource is created in, from its provider argument."""
-    provider_ref = config.get("provider", "") if isinstance(config, dict) else ""
-    if provider_ref:
-        clean = str(provider_ref).replace("${", "").replace("}", "")
-        alias = clean.split(".", 1)[1] if "." in clean else ""
-        return aliases.get(alias, "")
-    return default
-
-
-def aws_handle_vpc_region_grouping(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Draw each VPC inside a box for its region, when VPCs span regions.
-
-    A single-region diagram keeps no region box, as before. When the root
-    module's VPCs are created through providers in more than one region, each
-    VPC, with everything inside it, is listed in a tv_aws_region.<region>
-    node (the same nodes S3 replication uses). A VPC without a provider
-    argument is in the default provider's region; one whose region cannot
-    be told (a variable, or a module's VPC) is left where it is.
-
-    Why not config-driven: a resource's region comes from its provider alias
-    resolved against the provider blocks in all_provider, which no transformer
-    reads.
-    """
-    graphdict = tfdata.get("graphdict", {})
-    aliases, default = _aws_provider_regions(tfdata)
-    vpc_regions: Dict[str, str] = {}
-    for resource_list in (tfdata.get("all_resource") or {}).values():
-        for resource_dict in resource_list:
-            for name, config in (resource_dict.get("aws_vpc") or {}).items():
-                region = _resource_region(config, aliases, default)
-                node = f"aws_vpc.{name}"
-                if region and node in graphdict:
-                    vpc_regions[node] = region
-    if len(set(vpc_regions.values())) < 2:
-        return tfdata
-    for vpc, region in vpc_regions.items():
-        region_node = f"tv_aws_region.{region}"
-        if region_node not in graphdict:
-            graphdict[region_node] = []
-            tfdata["meta_data"].setdefault(region_node, {"region": region})
-        if vpc not in graphdict[region_node]:
-            graphdict[region_node].append(vpc)
-    tfdata["graphdict"] = graphdict
-    return tfdata
-
-
-def aws_handle_s3_cross_region_grouping(tfdata: Dict[str, Any]) -> Dict[str, Any]:
-    """Group S3 buckets by region for cross-region replication scenarios.
-
-    Creates tv_aws_region.<region> nodes and moves S3 buckets into their respective
-    regions based on provider alias configuration.
-
-    Args:
-        tfdata: Terraform data dictionary
-
-    Returns:
-        Updated tfdata with regional grouping for S3 buckets
-
-    Why not config-driven: a bucket's region comes from its provider alias
-    resolved against the provider blocks in all_provider, which no transformer
-    reads, and replication arrows come from the nested destination block of the
-    replication rule.
-    """
-    graphdict = tfdata.get("graphdict", {})
-    meta_data = tfdata.get("meta_data", {})
-    all_resource = tfdata.get("all_resource", {})
-
-    # Build provider alias -> region mapping
-    provider_region_map, _default_region = _aws_provider_regions(tfdata)
-
-    # If no provider mappings found, skip regional grouping
-    if not provider_region_map:
-        return tfdata
-
-    # Track which buckets belong to which regions
-    bucket_region_map = {}
-
-    # Find S3 buckets and their provider aliases
-    for filepath, resource_list in all_resource.items():
-        for resource_dict in resource_list:
-            if "aws_s3_bucket" in resource_dict:
-                for bucket_name, bucket_config in resource_dict[
-                    "aws_s3_bucket"
-                ].items():
-                    if isinstance(bucket_config, dict):
-                        provider_ref = bucket_config.get("provider", "")
-                        # Extract alias from provider reference like "${aws.primary}"
-                        if provider_ref:
-                            # Remove ${} and extract alias (e.g., "aws.primary" -> "primary")
-                            clean_ref = provider_ref.replace("${", "").replace("}", "")
-                            if "." in clean_ref:
-                                alias = clean_ref.split(".", 1)[1]
-                                region = provider_region_map.get(alias)
-                                if region:
-                                    bucket_resource_name = (
-                                        f"aws_s3_bucket.{bucket_name}"
-                                    )
-                                    bucket_region_map[bucket_resource_name] = region
-
-    # If multiple regions detected, create regional grouping
-    unique_regions = set(bucket_region_map.values())
-    if len(unique_regions) > 1:
-        # Create tv_aws_region nodes for each region
-        for region in unique_regions:
-            region_node = f"tv_aws_region.{region}"
-            if region_node not in graphdict:
-                graphdict[region_node] = []
-                meta_data[region_node] = {"region": region}
-
-        # Move S3 buckets (and related versioning resources) into their regions
-        for bucket_name, region in bucket_region_map.items():
-            region_node = f"tv_aws_region.{region}"
-
-            # Add bucket to region node's children
-            if bucket_name in graphdict and bucket_name not in graphdict[region_node]:
-                graphdict[region_node].append(bucket_name)
-
-            # Also move versioning resources to the same region
-            versioning_resource = bucket_name.replace(
-                "aws_s3_bucket.", "aws_s3_bucket_versioning."
-            )
-            if (
-                versioning_resource in graphdict
-                and versioning_resource not in graphdict[region_node]
-            ):
-                graphdict[region_node].append(versioning_resource)
-
-        # Create direct source → destination bucket connections for replication
-        for filepath, resource_list in all_resource.items():
-            for resource_dict in resource_list:
-                if "aws_s3_bucket_replication_configuration" in resource_dict:
-                    for repl_name, repl_config in resource_dict[
-                        "aws_s3_bucket_replication_configuration"
-                    ].items():
-                        if isinstance(repl_config, dict):
-                            # Extract source bucket reference (e.g., "${aws_s3_bucket.source.id}")
-                            source_ref = repl_config.get("bucket", "")
-                            source_bucket = None
-                            if "${" in source_ref and "}" in source_ref:
-                                # Parse "${aws_s3_bucket.source.id}" -> "aws_s3_bucket.source"
-                                ref_content = source_ref.replace("${", "").replace(
-                                    "}", ""
-                                )
-                                if ".id" in ref_content or ".bucket" in ref_content:
-                                    source_bucket = ref_content.rsplit(".", 1)[0]
-                                else:
-                                    source_bucket = ref_content
-
-                            # Extract destination bucket from rule configuration
-                            destination_bucket = None
-                            rules = repl_config.get("rule", [])
-                            if rules and len(rules) > 0:
-                                rule = rules[0]
-                                if isinstance(rule, dict):
-                                    dest_list = rule.get("destination", [])
-                                    # destination is an array of dicts
-                                    if (
-                                        isinstance(dest_list, list)
-                                        and len(dest_list) > 0
-                                    ):
-                                        dest_config = dest_list[0]
-                                        if isinstance(dest_config, dict):
-                                            dest_ref = dest_config.get("bucket", "")
-                                            if "${" in dest_ref and "}" in dest_ref:
-                                                # Parse "${aws_s3_bucket.destination.arn}" -> "aws_s3_bucket.destination"
-                                                ref_content = dest_ref.replace(
-                                                    "${", ""
-                                                ).replace("}", "")
-                                                if (
-                                                    ".arn" in ref_content
-                                                    or ".bucket" in ref_content
-                                                ):
-                                                    destination_bucket = (
-                                                        ref_content.rsplit(".", 1)[0]
-                                                    )
-                                                else:
-                                                    destination_bucket = ref_content
-
-                            # Create direct source → destination connection
-                            if source_bucket and destination_bucket:
-                                if (
-                                    source_bucket in graphdict
-                                    and destination_bucket
-                                    not in graphdict.get(source_bucket, [])
-                                ):
-                                    graphdict[source_bucket].append(destination_bucket)
-
-    tfdata["graphdict"] = graphdict
-    tfdata["meta_data"] = meta_data
+    graph = tfdata["graphdict"]
+    configurations = [
+        config
+        for resource_list in (tfdata.get("all_resource") or {}).values()
+        for resource in resource_list
+        for config in (
+            resource.get("aws_s3_bucket_replication_configuration") or {}
+        ).values()
+        if isinstance(config, dict)
+    ]
+    for config in configurations:
+        source = _bucket_named_by(config.get("bucket"))
+        destination = _replication_destination(config)
+        in_region_box = any(
+            box.startswith("tv_aws_region.")
+            for box in helpers.containers_of(graph, source)
+        )
+        if in_region_box and destination and destination not in graph[source]:
+            graph[source].append(destination)
     return tfdata

@@ -65,6 +65,14 @@ _HCL_RESOURCE_RE = re.compile(r'^\s*resource\s+"([^"]+)"\s+"([^"]+)"\s*\{')
 _HCL_COMMENT_LINE_RE = re.compile(r"^\s*(?://|#)\s?(.*)$")
 
 
+def _joined_comment(lines: List[str], max_chars: int) -> str:
+    """A comment block as one line, cut at *max_chars*."""
+    joined = " ".join(lines)
+    if len(joined) > max_chars:
+        return joined[:max_chars] + "..."
+    return joined
+
+
 def _extract_comments_from_tf(
     content: str,
     max_chars_per_resource: int = 500,
@@ -110,29 +118,57 @@ def _extract_comments_from_tf(
         resource_match = _HCL_RESOURCE_RE.match(line)
         if resource_match and pending:
             type_name, local_name = resource_match.group(1), resource_match.group(2)
-            key = f"{type_name}.{local_name}"
-            joined = " ".join(pending)
-            if len(joined) > max_chars_per_resource:
-                joined = joined[:max_chars_per_resource] + "..."
             # Only the FIRST comment block wins for a given resource —
             # if the same key shows up twice (e.g. count expansions in
             # different files) we keep the earliest documentation.
-            per_resource.setdefault(key, joined)
-            pending = []
-            continue
-
-        # Some other code line (locals, variable, module, attribute,
-        # closing brace). Anything pending is therefore not directly
-        # above a resource declaration — drain it to the unattached
-        # bucket so it still reaches the LLM.
-        if pending:
+            per_resource.setdefault(
+                f"{type_name}.{local_name}",
+                _joined_comment(pending, max_chars_per_resource),
+            )
+        else:
+            # Some other code line (locals, variable, module, attribute,
+            # closing brace). Anything pending is therefore not directly
+            # above a resource declaration — drain it to the unattached
+            # bucket so it still reaches the LLM.
             unattached.extend(pending)
-            pending = []
+        pending = []
 
-    if pending:
-        unattached.extend(pending)
-
+    unattached.extend(pending)
     return per_resource, unattached
+
+
+def _find_modules_json(source_dir: str) -> Tuple[str, bool]:
+    """Path of Terraform's modules.json, "" if none, and if TF_DATA_DIR-style."""
+    # Where Terraform may have written modules.json, first match wins:
+    # TerraVision's own TF_DATA_DIR (it ran init), then the user's own
+    # .terraform/ (they ran init; with --planfile TerraVision does not, and
+    # private modules fetched with their .terraformrc are only there, #48),
+    # then the source itself when it is a TF_DATA_DIR-style folder.
+    candidates = []
+    tf_data_dir = os.environ.get("TF_DATA_DIR", "")
+    if tf_data_dir:
+        # An absolute TF_DATA_DIR is kept as it is by join()
+        tf_data_dir = os.path.join(source_dir, tf_data_dir)
+        candidates.append((os.path.join(tf_data_dir, "modules", "modules.json"), True))
+    candidates.append(
+        (os.path.join(source_dir, ".terraform", "modules", "modules.json"), False)
+    )
+    candidates.append((os.path.join(source_dir, "modules", "modules.json"), True))
+    for path, using_tf_data_dir in candidates:
+        if os.path.exists(path):
+            return path, using_tf_data_dir
+    return "", False
+
+
+def _module_dir_path(dir_path: str, source_dir: str, using_tf_data_dir: bool) -> str:
+    """Absolute folder of a module from its Dir in modules.json."""
+    if os.path.isabs(dir_path):
+        return dir_path
+    # When TF_DATA_DIR is used, Dir paths like ".terraform/modules/X"
+    # need ".terraform/" stripped since TF_DATA_DIR replaces it
+    if using_tf_data_dir:
+        dir_path = dir_path.removeprefix(".terraform/")
+    return os.path.normpath(os.path.join(source_dir, dir_path))
 
 
 def _load_terraform_modules_json(source_dir: str) -> Dict[str, str]:
@@ -152,44 +188,51 @@ def _load_terraform_modules_json(source_dir: str) -> Dict[str, str]:
     Returns:
         Dictionary mapping module key to absolute directory path
     """
-    # Where Terraform may have written modules.json, first match wins:
-    # TerraVision's own TF_DATA_DIR (it ran init), then the user's own
-    # .terraform/ (they ran init; with --planfile TerraVision does not, and
-    # private modules fetched with their .terraformrc are only there, #48),
-    # then the source itself when it is a TF_DATA_DIR-style folder.
-    candidates = []
-    tf_data_dir = os.environ.get("TF_DATA_DIR", "")
-    if tf_data_dir:
-        if not os.path.isabs(tf_data_dir):
-            tf_data_dir = os.path.join(source_dir, tf_data_dir)
-        candidates.append((os.path.join(tf_data_dir, "modules", "modules.json"), True))
-    candidates.append(
-        (os.path.join(source_dir, ".terraform", "modules", "modules.json"), False)
-    )
-    candidates.append((os.path.join(source_dir, "modules", "modules.json"), True))
-    found = [(path, flag) for path, flag in candidates if os.path.exists(path)]
-    if not found:
+    modules_json_path, using_tf_data_dir = _find_modules_json(source_dir)
+    if not modules_json_path:
         return {}
-    modules_json_path, using_tf_data_dir = found[0]
     try:
         with open(modules_json_path, "r") as f:
             data = json.load(f)
-        result: Dict[str, str] = {}
-        for mod in data.get("Modules", []):
-            key = mod.get("Key", "")
-            dir_path = mod.get("Dir", "")
-            if key and dir_path:
-                if os.path.isabs(dir_path):
-                    result[key] = dir_path
-                else:
-                    # When TF_DATA_DIR is used, Dir paths like ".terraform/modules/X"
-                    # need ".terraform/" stripped since TF_DATA_DIR replaces it
-                    if using_tf_data_dir and dir_path.startswith(".terraform/"):
-                        dir_path = dir_path[len(".terraform/") :]
-                    result[key] = os.path.normpath(os.path.join(source_dir, dir_path))
-        return result
-    except (json.JSONDecodeError, KeyError):
+    except json.JSONDecodeError:
         return {}
+    result: Dict[str, str] = {}
+    for mod in data.get("Modules", []):
+        key = mod.get("Key", "")
+        dir_path = mod.get("Dir", "")
+        if key and dir_path:
+            result[key] = _module_dir_path(dir_path, source_dir, using_tf_data_dir)
+    return result
+
+
+def _is_terraform_file(name: str) -> bool:
+    """Whether a file holds Terraform code or variables it loads by itself."""
+    return (
+        name.lower().endswith(".tf")
+        or name.lower().endswith("auto.tfvars")
+        or "terraform.tfvars" in name
+    )
+
+
+def _read_annotation_file(path: Path, kind: str) -> Any:
+    """Say which annotation file was found and return its content."""
+    with open(path, "r") as fh:
+        click.echo(f"  Detected {kind} annotation file : {fh.name} \n")
+        return yaml.safe_load(fh)
+
+
+def _terraform_files_below(folder: str) -> List[str]:
+    """Terraform files in every subfolder of a folder."""
+    found = []
+    for root, subfolders, _ in os.walk(folder):
+        for name in subfolders:
+            subdir = os.path.join(root, name)
+            found.extend(
+                os.path.join(subdir, file)
+                for file in os.listdir(subdir)
+                if file.lower().endswith((".tf", "auto.tfvars"))
+            )
+    return found
 
 
 def find_tf_files(
@@ -235,48 +278,29 @@ def find_tf_files(
     else:
         source_location = source.strip()
 
-    files = [f for f in os.listdir(source_location)]
+    files = os.listdir(source_location)
     click.echo(f"  Added Source Location: {source}")
 
     # Scan for Terraform and annotation files
     for file in files:
         # Collect Terraform and variable files
-        if (
-            file.lower().endswith(".tf")
-            or file.lower().endswith("auto.tfvars")
-            or "terraform.tfvars" in file
-        ):
+        if _is_terraform_file(file):
             paths.append(os.path.join(source_location, file))
 
+        full_filepath = Path(source_location).joinpath(file)
         # Load AI annotation file if present (terravision.ai.yml).
-        # Detected before the user file so the .yml suffix check below
-        # doesn't accidentally match it.
         if file.lower().endswith("terravision.ai.yml"):
-            full_filepath = Path(source_location).joinpath(file)
-            with open(full_filepath, "r") as fh:
-                click.echo(f"  Detected AI annotation file : {fh.name} \n")
-                ai_annotations = yaml.safe_load(fh) or dict()
-            continue
+            ai_annotations = _read_annotation_file(full_filepath, "AI") or dict()
 
         # Load the user annotation file if present (terravision.yml). The
         # legacy architecture.yaml name is no longer supported.
-        if file.lower().endswith("terravision.yml") and not yaml_detected:
-            full_filepath = Path(source_location).joinpath(file)
-            with open(full_filepath, "r") as fh:
-                click.echo(f"  Detected architecture annotation file : {fh.name} \n")
-                yaml_detected = True
-                annotations = yaml.safe_load(fh)
+        elif file.lower().endswith("terravision.yml") and not yaml_detected:
+            yaml_detected = True
+            annotations = _read_annotation_file(full_filepath, "architecture")
 
     # Recursively search subdirectories if requested
     if recursive:
-        for root, dir, files in os.walk(source_location):
-            for d in dir:
-                subdir = os.path.join(root, d)
-                for file in os.listdir(subdir):
-                    if file.lower().endswith(".tf") or file.lower().endswith(
-                        "auto.tfvars"
-                    ):
-                        paths.append(os.path.join(subdir, file))
+        paths.extend(_terraform_files_below(source_location))
 
     # Validate that files were found
     if len(paths) == 0:
@@ -410,6 +434,144 @@ def _folder_overrides(folder: str) -> List[Dict[str, Any]]:
     return found
 
 
+def _downloaded_modules(tfdata: Dict[str, Any], source_dir: str) -> Dict[str, str]:
+    """Folders of the modules Terraform downloaded, by their full name.
+
+    Checks terraform init working directory first (temp dir where init ran),
+    then falls back to source_dir (issue #168).
+    """
+    terraform_modules: Dict[str, str] = {}
+    for folder in (tfdata.get("terraform_init_dir", ""), source_dir):
+        if folder and not terraform_modules:
+            terraform_modules = _load_terraform_modules_json(folder)
+    if terraform_modules:
+        click.echo(
+            f"  Found .terraform/modules/modules.json with "
+            f"{len(terraform_modules)} module(s)"
+        )
+    return terraform_modules
+
+
+def _read_tf_text(filename: str) -> Optional[str]:
+    """Text of a Terraform file, or None, saying so, when it cannot be read."""
+    try:
+        with click.open_file(filename, "r", encoding="utf8") as f:
+            return f.read()
+    except OSError as read_err:
+        print("Could not read Terraform file:", filename, read_err)
+        return None
+
+
+def _harvest_comments(raw_content: str) -> None:
+    """Keep a file's comments for the AI annotation context.
+
+    python-hcl2 strips comments during parsing, so the only way to surface
+    human documentation to downstream consumers is to scan the raw source
+    ourselves before handing it to the parser.
+    """
+    per_resource, unattached = _extract_comments_from_tf(raw_content)
+    for key, comment in per_resource.items():
+        tf_comments.setdefault(key, comment)
+    tf_unattached_comments.extend(unattached)
+
+
+def _parse_source_file(
+    filename: str, overrides: Dict[str, List[Dict[str, Any]]]
+) -> Optional[Dict[str, Any]]:
+    """Parse one file with its folder's overrides, or None if it adds nothing.
+
+    Args:
+        filename: File to parse
+        overrides: Parsed override files by folder, added to as folders come up
+    """
+    raw_content = _read_tf_text(filename)
+    if raw_content is None:
+        return None
+    _harvest_comments(raw_content)
+
+    # Override files are not sources of their own: Terraform merges them
+    # over the blocks they name in the folder's other files
+    if is_override_file(filename):
+        return None
+    parsed = _load_tf_file(filename, raw_content)
+    if parsed is None:
+        return None
+    folder = os.path.dirname(filename)
+    if folder not in overrides:
+        overrides[folder] = _folder_overrides(folder)
+    apply_overrides(parsed, overrides[folder])
+    return parsed
+
+
+def _module_location(
+    sourcemod: str, module_name: str, folder: str, tf_mod_dir: str
+) -> str:
+    """Folder of a called module, or its source as written if it has none yet."""
+    modpath = os.path.join(tf_mod_dir, module_name)
+    # Handle relative module paths
+    if sourcemod.startswith("."):
+        # As written first, like Terraform, so a sibling
+        # stays under its package's link (issue #383)
+        modpath = os.path.abspath(os.path.join(folder, sourcemod))
+        if not os.path.isdir(modpath):
+            modpath = os.path.realpath(os.path.join(folder, sourcemod))
+    # Fallback to source if module directory doesn't exist
+    return modpath if os.path.isdir(modpath) else sourcemod
+
+
+def _add_called_modules(
+    filename: str,
+    module_calls: List[Dict[str, Any]],
+    tf_file_paths: List[str],
+    module_keys: Dict[str, str],
+    terraform_modules: Dict[str, str],
+    tf_mod_dir: str,
+) -> Dict[str, str]:
+    """Queue the files of every module a file calls, for iterative_parse().
+
+    Args:
+        filename: File holding the module calls
+        module_calls: Its parsed module blocks
+        tf_file_paths: Files to parse; the modules' files are added at the end
+        module_keys: Full module name of each file, added to likewise
+        terraform_modules: Folders of the modules Terraform downloaded
+        tf_mod_dir: Directory containing Terraform modules
+
+    Returns:
+        Source of each module by name, for downstream module matching
+    """
+    sources: Dict[str, str] = {}
+    for mod_dict in module_calls:
+        module_name = next(iter(mod_dict))
+        sourcemod = mod_dict[module_name]["source"]
+        modpath = _module_location(
+            sourcemod, module_name, os.path.dirname(filename), tf_mod_dir
+        )
+        parent_key = module_keys.get(filename, "")
+        module_key = f"{parent_key}.{module_name}" if parent_key else module_name
+
+        # Recursively find files in module directory
+        source_files_list = find_tf_files(
+            modpath,
+            [],
+            module_name,
+            version=mod_dict[module_name].get("version", ""),
+            terraform_modules=terraform_modules,
+            module_key=module_key,
+        )
+        for path in source_files_list:
+            module_keys.setdefault(path, module_key)
+        existing_files = list(tf_file_paths)
+        tf_file_paths.extend(x for x in source_files_list if x not in existing_files)
+        # Local modules use the resolved absolute path (matches
+        # file paths for resource-to-module association).
+        # Remote modules store the source string (preserves
+        # existing behavior where plan/graph data provides
+        # module prefixes).
+        sources[module_name] = modpath if sourcemod.startswith(".") else sourcemod
+    return sources
+
+
 def iterative_parse(
     tf_file_paths: List[str],
     hcl_dict: Dict[str, Any],
@@ -435,132 +597,44 @@ def iterative_parse(
         Updated tfdata dictionary with parsed content
     """
     tfdata["module_source_dict"] = dict()
-
-    # Load Terraform's modules.json for local module resolution (issue #168)
-    # Check terraform init working directory first (temp dir where init ran),
-    # then fall back to source_dir
-    init_dir = tfdata.get("terraform_init_dir", "")
-    terraform_modules = _load_terraform_modules_json(init_dir) if init_dir else {}
-    if not terraform_modules:
-        terraform_modules = (
-            _load_terraform_modules_json(source_dir) if source_dir else {}
-        )
-    if terraform_modules:
-        click.echo(
-            f"  Found .terraform/modules/modules.json with "
-            f"{len(terraform_modules)} module(s)"
-        )
+    terraform_modules = _downloaded_modules(tfdata, source_dir)
 
     overrides: Dict[str, List[Dict[str, Any]]] = {}
     # Full name of the module each file belongs to, as modules.json has it
     # ("network.subnets"); files of the root module are not listed
     module_keys: Dict[str, str] = {}
 
-    # Parse each Terraform file
+    # Parse each Terraform file; the list grows as files call modules
     for filename in tf_file_paths:
-        filepath = Path(filename)
-        fname = filepath.parent.name + "/" + filepath.name
         click.echo(f"  Parsing {filename}")
-
-        # Read the raw text once so we can both parse it as HCL AND
-        # harvest line comments out of it. python-hcl2 strips comments
-        # during parsing, so the only way to surface human documentation
-        # to downstream consumers (the AI annotation context block in
-        # particular) is to scan the raw source ourselves before handing
-        # it to the parser.
-        try:
-            with click.open_file(filename, "r", encoding="utf8") as f:
-                raw_content = f.read()
-        except OSError as read_err:
-            print("Could not read Terraform file:", filename, read_err)
-            continue
-
-        per_resource, unattached = _extract_comments_from_tf(raw_content)
-        if per_resource:
-            for key, comment in per_resource.items():
-                tf_comments.setdefault(key, comment)
-        if unattached:
-            tf_unattached_comments.extend(unattached)
-
-        # Override files are not sources of their own: Terraform merges them
-        # over the blocks they name in the folder's other files
-        if is_override_file(filename):
-            continue
-        parsed = _load_tf_file(filename, raw_content)
+        parsed = _parse_source_file(filename, overrides)
         if parsed is None:
             continue
-        folder = os.path.dirname(filename)
-        if folder not in overrides:
-            overrides[folder] = _folder_overrides(folder)
-        apply_overrides(parsed, overrides[folder])
         hcl_dict[filename] = parsed
 
         # Extract specified sections from parsed HCL
         for section in extract_sections:
-            if section in hcl_dict[filename]:
-                section_name = "all_" + section
-                if section_name not in tfdata.keys():
-                    tfdata[section_name] = {}
-                tfdata[section_name][filename] = hcl_dict[filename][section]
-                click.echo(
-                    click.style(
-                        f"    Found {len(hcl_dict[filename][section])} {section} stanza(s)",
-                        fg="green",
+            if section not in parsed:
+                continue
+            tfdata.setdefault("all_" + section, {})[filename] = parsed[section]
+            click.echo(
+                click.style(
+                    f"    Found {len(parsed[section])} {section} stanza(s)",
+                    fg="green",
+                )
+            )
+            # Discover and process nested modules
+            if section == "module":
+                tfdata["module_source_dict"].update(
+                    _add_called_modules(
+                        filename,
+                        parsed["module"],
+                        tf_file_paths,
+                        module_keys,
+                        terraform_modules,
+                        tf_mod_dir,
                     )
                 )
-
-                # Discover and process nested modules
-                if section == "module":
-                    for mod_dict in hcl_dict[filename]["module"]:
-                        module_name = next(iter(mod_dict))
-                        modpath = os.path.join(tf_mod_dir, module_name)
-                        sourcemod = mod_dict[module_name]["source"]
-                        version_constraint = mod_dict[module_name].get("version", "")
-
-                        # Handle relative module paths
-                        if sourcemod.startswith("."):
-                            # As written first, like Terraform, so a sibling
-                            # stays under its package's link (issue #383)
-                            modpath = os.path.abspath(os.path.join(folder, sourcemod))
-                            if not os.path.isdir(modpath):
-                                modpath = os.path.realpath(
-                                    os.path.join(folder, sourcemod)
-                                )
-
-                        # Fallback to source if module directory doesn't exist
-                        if not os.path.isdir(modpath):
-                            modpath = mod_dict[module_name]["source"]
-
-                        parent_key = module_keys.get(filename, "")
-                        module_key = (
-                            f"{parent_key}.{module_name}" if parent_key else module_name
-                        )
-
-                        # Recursively find files in module directory
-                        source_files_list = find_tf_files(
-                            modpath,
-                            [],
-                            module_name,
-                            version=version_constraint,
-                            terraform_modules=terraform_modules,
-                            module_key=module_key,
-                        )
-                        for path in source_files_list:
-                            module_keys.setdefault(path, module_key)
-                        existing_files = list(tf_file_paths)
-                        tf_file_paths.extend(
-                            x for x in source_files_list if x not in existing_files
-                        )
-                        # Store source path for downstream module matching.
-                        # Local modules use the resolved absolute path (matches
-                        # file paths for resource-to-module association).
-                        # Remote modules store the source string (preserves
-                        # existing behavior where plan/graph data provides
-                        # module prefixes).
-                        if sourcemod.startswith("."):
-                            tfdata["module_source_dict"][module_name] = str(modpath)
-                        else:
-                            tfdata["module_source_dict"][module_name] = sourcemod
 
     # A module folder called several times is copied per call later, in
     # interpreter.prefix_module_names()
@@ -600,6 +674,27 @@ def load_varfile_values(varfile_list: List[str]) -> Dict[str, Any]:
     return varfile_values
 
 
+def _load_working_folder_ai_annotations() -> None:
+    """Load terravision.ai.yml from the current working directory, if any.
+
+    The spec places the AI file next to the rendered diagram, not in the
+    source dir. Source-dir discovery still happens inside find_tf_files.
+    """
+    global ai_annotations
+    cwd_ai_path = Path.cwd() / "terravision.ai.yml"
+    if not cwd_ai_path.is_file():
+        return
+    try:
+        ai_annotations = _read_annotation_file(cwd_ai_path, "AI") or dict()
+    except (OSError, yaml.YAMLError) as exc:
+        click.echo(
+            click.style(
+                f"  WARNING: Could not read {cwd_ai_path}: {exc}",
+                fg="yellow",
+            )
+        )
+
+
 def read_tfsource(
     source_list: Tuple[str, ...],
     varfile_list: Tuple[str, ...],
@@ -637,22 +732,7 @@ def read_tfsource(
 
     click.echo(click.style("\nParsing Terraform Source Files..", fg="white", bold=True))
 
-    # Also discover terravision.ai.yml in the current working directory
-    # (the spec places the AI file next to the rendered diagram, not in the
-    # source dir). Source-dir discovery still happens inside find_tf_files.
-    cwd_ai_path = Path.cwd() / "terravision.ai.yml"
-    if cwd_ai_path.is_file():
-        try:
-            with open(cwd_ai_path, "r") as fh:
-                click.echo(f"  Detected AI annotation file : {cwd_ai_path} \n")
-                ai_annotations = yaml.safe_load(fh) or dict()
-        except (OSError, yaml.YAMLError) as exc:
-            click.echo(
-                click.style(
-                    f"  WARNING: Could not read {cwd_ai_path}: {exc}",
-                    fg="yellow",
-                )
-            )
+    _load_working_folder_ai_annotations()
     hcl_dict: Dict[str, Any] = dict()
     # Normalize varfile_list to a list (callers may pass tuple or list)
     varfile_list = list(varfile_list)

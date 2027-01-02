@@ -1,0 +1,150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://patrickchugh.github.io/terravision/schemas/terravision-findings-1.0.schema.json",
+  "title": "TerraVision findings file",
+  "description": "What a security scan (--security) and a Terraform state (--state) showed about a diagram's resources. Written beside the interactive page as <outfile>.findings.json. A part that was not asked for is left out.",
+  "type": "object",
+  "required": [
+    "format_version"
+  ],
+  "properties": {
+    "format_version": {
+      "const": "1.0"
+    },
+    "generated_by": {
+      "type": "string"
+    },
+    "source": {
+      "type": "string",
+      "description": "What made the findings, such as checkov or trivy."
+    },
+    "findings": {
+      "type": "array",
+      "description": "Worst first.",
+      "items": {
+        "type": "object",
+        "required": [
+          "address",
+          "id",
+          "title",
+          "severity"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Terraform address in the plan or state, such as module.db.aws_db_instance.this[0]."
+          },
+          "drawn_on": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The drawn icons or boxes that show this resource. Empty when it is not drawn."
+          },
+          "id": {
+            "type": "string",
+            "description": "The check's ID, such as CKV_AWS_65."
+          },
+          "title": {
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "CRITICAL",
+              "HIGH",
+              "MEDIUM",
+              "LOW",
+              "UNKNOWN",
+              "UNRATED"
+            ],
+            "description": "UNRATED: the scanner gives no severity."
+          },
+          "link": {
+            "type": "string",
+            "description": "The scanner's page about the check, or empty."
+          }
+        }
+      }
+    },
+    "differences": {
+      "type": "object",
+      "description": "The code compared with the state, as of the state's last apply or refresh.",
+      "required": [
+        "changed",
+        "only_in_code",
+        "only_in_state"
+      ],
+      "properties": {
+        "changed": {
+          "type": "array",
+          "description": "Deployed values that are not what the code states.",
+          "items": {
+            "type": "object",
+            "required": [
+              "address",
+              "attribute",
+              "plan",
+              "deployed"
+            ],
+            "properties": {
+              "address": {
+                "type": "string",
+                "description": "Terraform address in the plan or state, such as module.db.aws_db_instance.this[0]."
+              },
+              "attribute": {
+                "type": "string",
+                "description": "The path of the attribute, such as versioning[0].enabled."
+              },
+              "plan": {
+                "description": "The value, as text when it is a list or map; longer than 300 characters or several lines is described instead. Secrets are (sensitive)."
+              },
+              "deployed": {
+                "description": "The value, as text when it is a list or map; longer than 300 characters or several lines is described instead. Secrets are (sensitive)."
+              }
+            }
+          }
+        },
+        "only_in_code": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": "Terraform address in the plan or state, such as module.db.aws_db_instance.this[0]."
+          },
+          "description": "In the code, not deployed."
+        },
+        "only_in_state": {
+          "type": "array",
+          "description": "Deployed by Terraform, not in the code.",
+          "items": {
+            "type": "object",
+            "required": [
+              "address",
+              "type",
+              "name",
+              "deployed"
+            ],
+            "properties": {
+              "address": {
+                "type": "string",
+                "description": "Terraform address in the plan or state, such as module.db.aws_db_instance.this[0]."
+              },
+              "type": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "deployed": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "The values that identify it: id, arn, name, region and so on."
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

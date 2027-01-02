@@ -3,49 +3,33 @@
 format: '0.3'
 title: Google Cloud hybrid network with Dedicated Interconnect, HA VPN backup and hybrid DNS
 update:
+  google_compute_external_vpn_gateway.edge_routers:
+    label: External VPN Gateway
   google_compute_subnetwork.apps:
     ip_cidr_range: 10.80.0.0/20
   tv_gcp_onprem.datacenter:
     label: Corporate Datacenter
   tv_gcp_server.dns:
     label: DNS Servers
-  google_compute_external_vpn_gateway.edge_routers:
-    label: Peer Routers Edge Routers
-  google_compute_interconnect_attachment.zone1:
-    label: VLAN Attachment Zone1
-  google_compute_interconnect_attachment.zone2:
-    label: VLAN Attachment Zone2
-  google_compute_forwarding_rule.erp_internal_lb:
-    label: Forwarding Rule Erp Internal Lb
-  google_compute_global_forwarding_rule.psc_google_apis:
-    label: Forwarding Rule Psc Google Apis
-  google_compute_ha_vpn_gateway.backup:
-    label: HA VPN Backup
-  google_compute_region_backend_service.erp:
-    label: Backend Service Erp
-  google_compute_router.interconnect:
-    label: Cloud Router Interconnect
-  google_compute_router.vpn:
-    label: Cloud Router Vpn
-  google_dns_managed_zone.corp_forwarding:
-    label: Cloud DNS Corp Forwarding
-  google_dns_policy.inbound:
-    label: DNS Policy Inbound
-  google_logging_project_sink.network:
-    label: Log Sink Network
-  google_monitoring_dashboard.interconnect:
-    label: Dashboard Interconnect
-  google_secret_manager_secret.vpn_shared_secret:
-    label: Secret Manager Vpn Shared Secret
-  google_sql_database_instance.erp:
-    label: Cloud SQL Erp
-  google_storage_bucket.backups:
-    label: Cloud Storage Backups
 connect:
   google_compute_external_vpn_gateway.edge_routers:
   - google_compute_interconnect_attachment.zone1: Dedicated Interconnect 10G
   - google_compute_interconnect_attachment.zone2: Dedicated Interconnect 10G
   - google_compute_ha_vpn_gateway.backup: HA VPN backup
+  tv_gcp_server.dns:
+  - google_compute_external_vpn_gateway.edge_routers: DNS forwarding
+  tv_gcp_server.backup_servers:
+  - google_compute_external_vpn_gateway.edge_routers: Nightly backup
+  google_compute_interconnect_attachment.zone1:
+  - google_compute_router.interconnect: BGP
+  google_compute_ha_vpn_gateway.backup:
+  - google_compute_router.vpn: BGP
+  google_compute_router.interconnect:
+  - google_dns_policy.inbound: DNS 53
+  google_compute_instance.erp~1:
+  - google_sql_database_instance.erp: SQL
+  google_compute_global_forwarding_rule.psc_google_apis:
+  - google_storage_bucket.backups: Backups
 flows:
   Office user:
     description: A user in the data centre opens the ERP

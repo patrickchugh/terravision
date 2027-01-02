@@ -77,12 +77,14 @@ Through an AI assistant, ask for it in plain words: *"Draw ./infra as production
 
 - The Terraform code and the environment's variables file.
 - Terraform, Graphviz and Git on the machine that draws.
-- For Azure, read-only credentials for **any** account, such as your own sandbox: the azurerm provider signs in when it starts. Planning resources that do not exist yet reads nothing from the target account.
-- For AWS and Google Cloud, **no credentials at all**. When a plan fails for lack of credentials, TerraVision plans again with placeholder ones and says so; `--mockcreds` uses them from the start (for CI jobs and AI sandboxes). They are written to the run-time override file TerraVision removes afterwards, and replace any profile or `assume_role` in the provider blocks.
+- **No cloud credentials**, for code that looks nothing up in the account. When a plan fails for lack of credentials, TerraVision plans again with placeholder ones and says so; `--mockcreds` uses them from the start (for CI jobs and AI sandboxes). They are written to the run-time override file TerraVision removes afterwards, and replace any profile, `assume_role` or sign-in settings in the provider blocks.
+- **Azure on macOS or Windows** is the exception: the azurerm provider signs in when it starts, and the placeholder sign-in works only on Linux (CI jobs, AI sandboxes, WSL and TerraVision's [Docker image](installation.md) included). Elsewhere, sign in with read-only credentials for **any** account, such as your own sandbox. Planning resources that do not exist yet reads nothing from the target account.
 
 ```bash
 terravision draw --source ./infra --varfile prod.tfvars --mockcreds
 ```
+
+For Azure, TerraVision answers the provider's sign-in itself, with a small server that runs on your machine only while the plan does. It hands out a token that is worth nothing, and no request reaches Azure.
 
 Or run `terraform plan` once wherever credentials exist and pass the result with `--planfile` and `--graphfile`. See [Pre-Generated Plan Input](usage-guide.md#pre-generated-plan-input).
 

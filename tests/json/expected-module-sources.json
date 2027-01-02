@@ -1,26 +1,5 @@
 {
   "aws_alb.elb~1": [],
-  "aws_az.availability_zone_eu_west_1a~1": [
-    "module.gitlab_vpc.aws_subnet.private[0]~1",
-    "module.gitlab_vpc.aws_subnet.public[0]~1"
-  ],
-  "aws_az.availability_zone_us_east_1": [
-    "module.local_vpc.aws_subnet.local"
-  ],
-  "aws_group.iam_policies": [
-    "module.git_https_iam_group.aws_iam_policy.this[0]~1",
-    "module.git_https_iam_policy.aws_iam_policy.policy[0]~1",
-    "module.git_https_readonly_ref.aws_iam_policy.policy[0]~1",
-    "module.iam-group.aws_iam_policy.this[0]~1",
-    "module.iam-policy.aws_iam_policy.policy[0]~1"
-  ],
-  "aws_group.iam_roles": [
-    "module.github_short_path.aws_iam_role.this[0]~1"
-  ],
-  "aws_group.shared_services": [
-    "aws_iam_group.of_services",
-    "aws_kms_key.kms"
-  ],
   "aws_internet_gateway.igw": [
     "module.gitlab_vpc.aws_route.public_internet_gateway",
     "tv_aws_internet.internet"
@@ -110,7 +89,7 @@
     "module.gitlab_vpc.aws_route_table_association.public[0]~1"
   ],
   "module.gitlab_vpc.aws_vpc.vpc": [
-    "aws_az.availability_zone_eu_west_1a~1",
+    "tv_aws_az.availability_zone_eu_west_1a~1",
     "aws_internet_gateway.igw",
     "module.gitlab_vpc.aws_route_table.private[0]~1",
     "module.gitlab_vpc.aws_route_table.public",
@@ -140,7 +119,7 @@
     "tv_blank.empty~1"
   ],
   "module.local_vpc.aws_vpc.local": [
-    "aws_az.availability_zone_us_east_1"
+    "tv_aws_az.availability_zone_us_east_1"
   ],
   "module.registry_subfolder.aws_iam_access_key.this[0]~1": [
     "module.registry_subfolder.aws_iam_user.this[0]~1"
@@ -158,6 +137,24 @@
     "module.registry_vpc.aws_default_security_group.this[0]~1"
   ],
   "module.tfc_test.aws_s3_bucket.this": [],
+  "tv_aws_az.availability_zone_eu_west_1a~1": [
+    "module.gitlab_vpc.aws_subnet.private[0]~1",
+    "module.gitlab_vpc.aws_subnet.public[0]~1"
+  ],
+  "tv_aws_az.availability_zone_us_east_1": [
+    "module.local_vpc.aws_subnet.local"
+  ],
+  "tv_aws_group.iam_policies": [
+    "module.git_https_iam_group.aws_iam_policy.this[0]~1",
+    "module.git_https_iam_policy.aws_iam_policy.policy[0]~1",
+    "module.git_https_readonly_ref.aws_iam_policy.policy[0]~1",
+    "module.iam-group.aws_iam_policy.this[0]~1",
+    "module.iam-policy.aws_iam_policy.policy[0]~1"
+  ],
+  "tv_aws_group.shared_services": [
+    "aws_kms_key.kms",
+    "tv_aws_iam.iam"
+  ],
   "tv_aws_internet.internet": [],
   "tv_blank.empty~1": []
 }

@@ -29,6 +29,47 @@ GCP_LOAD_BALANCER_COMPONENTS = [
     "google_compute_http_health_check",
 ]
 
+# Who may call or read one resource: drawn as a dashed arrow from the service
+# account, labelled with the role, instead of as a node. A grant to someone
+# outside the code (allUsers, a person) stays a node.
+GCP_PERMISSION_LINKS = [
+    {
+        "resource_type": resource_type,
+        "from_attribute": "member",
+        "to_attribute": to_attribute,
+        "label_attribute": "role",
+        "keep_unmatched": True,
+    }
+    for resource_type, to_attribute in (
+        ("google_cloud_run_v2_service_iam_member", "name"),
+        ("google_discovery_engine_search_engine_iam_member", "engine_id"),
+        ("google_secret_manager_secret_iam_member", "secret_id"),
+        ("google_vertex_ai_reasoning_engine_iam_member", "reasoning_engine"),
+    )
+]
+
+# An agent platform: agents (Vertex AI Agent Engine, Dialogflow, Customer
+# Engagement Suite), their tools, and the search and models they use
+GCP_AGENT_TYPES = [
+    "google_ces_app",
+    "google_dialogflow_agent",
+    "google_dialogflow_cx_agent",
+    "google_discovery_engine_assistant",
+    "google_discovery_engine_chat_engine",
+    "google_vertex_ai_reasoning_engine",
+]
+GCP_AGENT_PLATFORM_TYPES = [
+    "google_agent_registry_",
+    "google_ces_",
+    "google_dialogflow_",
+    "google_discovery_engine_",
+    "google_model_armor_template",
+    "google_network_services_agent_gateway",
+    "google_vertex_ai_endpoint",
+    "google_vertex_ai_rag_",
+    "google_vertex_ai_reasoning_engine",
+]
+
 # Resource handler configurations for GCP resources
 # Maps Terraform resource types to their handler configurations
 RESOURCE_HANDLER_CONFIGS = {
@@ -163,15 +204,53 @@ RESOURCE_HANDLER_CONFIGS = {
                         "google_compute_health_check",
                         "google_compute_http_health_check",
                     ],
+                    "minimum": 2,
                 },
             },
         ],
     },
+    "google_compute_router_nat": {
+        "description": "Hybrid: Draw Cloud NAT in its router's network, with an arrow from each workload that reaches the internet through it",
+        "transformations": [
+            {
+                "operation": "place_by_reference",
+                "params": {
+                    "child_patterns": ["google_compute_router_nat."],
+                    "attribute": "router",
+                    "parent_type": "google_compute_network",
+                    "beside_type": "google_compute_router",
+                },
+            },
+        ],
+        "additional_handler_function": "gcp_link_workloads_to_nat",
+    },
     # Runs last: sweeps up services that belong to no network boundary so they
     # stop floating loose around the diagram, as on AWS and Azure
     "google_": {
-        "description": "Pure Config-Driven: Group shared services into a single Shared Services box",
+        "description": "Pure Config-Driven: Draw an agent platform as one system, and group shared services into a single Shared Services box",
         "transformations": [
+            {"operation": "draw_grants", "params": {"grants": GCP_PERMISSION_LINKS}},
+            # An agent points at what it uses, and at its own parts
+            {
+                "operation": "point_along_references",
+                "params": {
+                    "resource_patterns": [
+                        *GCP_AGENT_PLATFORM_TYPES,
+                        "google_cloud_run_v2_service",
+                    ],
+                    "parent_attributes": ["app", "parent"],
+                },
+            },
+            {
+                "operation": "group_shared_services",
+                "params": {
+                    "service_patterns": GCP_AGENT_PLATFORM_TYPES,
+                    "group_name": "tv_gcp_logical_group.agent_platform",
+                    "skip_contained": True,
+                    "minimum": 2,
+                    "only_with": GCP_AGENT_TYPES,
+                },
+            },
             {
                 "operation": "group_shared_services",
                 "params": {
@@ -186,7 +265,6 @@ RESOURCE_HANDLER_CONFIGS = {
                     ],
                     "group_name": "tv_gcp_logical_group.shared_services",
                     # No AWS IAM node on a Google Cloud diagram
-                    "always_include": "",
                     "skip_contained": True,
                     # A box around one icon says nothing
                     "minimum": 2,

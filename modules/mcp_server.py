@@ -105,8 +105,9 @@ _GRAPH_DOC = (
     "tv_aws_internet, tv_azurerm_users, tv_gcp_users_icon and others. Leaf "
     "nodes may be omitted as keys. One cloud provider per graph. Drawn as "
     "written: arrows to containers or to shared services (log groups, ECR, "
-    "Key Vault) are not drawn; list those in aws_group.shared_services or "
-    'azurerm_group.shared_services. Example: {"tv_aws_users.users": '
+    "Key Vault) are not drawn; list those in tv_aws_group.shared_services, "
+    "tv_azurerm_group.shared_services or tv_gcp_logical_group.shared_services. "
+    'Example: {"tv_aws_users.users": '
     '["aws_cloudfront_distribution.cdn"], "aws_vpc.main": ["aws_subnet.app"], '
     '"aws_subnet.app": ["aws_lambda_function.api"], "aws_lambda_function.api": '
     '["aws_dynamodb_table.orders"]}'
@@ -138,7 +139,7 @@ _FLOWS_DOC = (
     'Keyed by flow name: {"order_request": {"description": "A customer places '
     'an order", "steps": [{"resource": "tv_aws_users.users", "detail": '
     '"Customer opens the app"}, {"resource": "aws_alb.api~1 -> '
-    'aws_ecs_fargate.app~1", "detail": "Request routed to a task"}]}}. A step '
+    'tv_aws_ecs_fargate.app~1", "detail": "Request routed to a task"}]}}. A step '
     'names a node, or an arrow as "<node> -> <node>" in either direction; use '
     "the numbered copy (aws_alb.api~1), not the bare name. Steps are "
     "numbered across flows. Add flows when the user asks how requests or data "
@@ -147,7 +148,7 @@ _FLOWS_DOC = (
 )
 _EDGE_LABELS_DOC = (
     "Optional text on arrows the graph already has, to say what each "
-    'connection does: {"aws_ecs_fargate.app~1 -> tv_aws_rds_sqlserver.db": '
+    'connection does: {"tv_aws_ecs_fargate.app~1 -> tv_aws_rds_sqlserver.db": '
     '"Reads orders"}. Either direction names the arrow; a label never adds '
     "one. Keep labels to a few words; offer them with the flows rather than "
     "adding them unasked."
@@ -161,7 +162,9 @@ _ATTRIBUTES_DOC = (
     "and aws_subnet, address_space for azurerm_virtual_network, "
     "address_prefixes for azurerm_subnet (lists allowed) and ip_cidr_range for "
     "google_compute_subnetwork. A label attribute replaces a node's label or "
-    'a box\'s caption: {"aws_vpc.main": {"label": "Core Network"}}. Name '
+    'a box\'s caption: {"aws_vpc.main": {"label": "Core Network"}}. Keep '
+    "the kind of resource in a node's label (Orders API Function, not Orders "
+    "API): many readers do not know every icon. Name "
     "numbered copies (aws_subnet.public~1); an attribute never adds a node."
 )
 
@@ -194,11 +197,11 @@ _UpgradeArg = Annotated[
 _MockcredsArg = Annotated[
     bool,
     Field(
-        description="Plan AWS or Google Cloud Terraform with placeholder "
-        "credentials, for a sandbox with no cloud access. Also tried "
-        "automatically when a plan fails for lack of credentials. Data "
-        "sources that look up existing resources still need real "
-        "credentials; Azure always needs a login."
+        description="Plan Terraform with placeholder credentials, for a "
+        "sandbox with no cloud access. Also tried automatically when a plan "
+        "fails for lack of credentials. Data sources that look up existing "
+        "resources still need real credentials, and so does Azure on macOS "
+        "and Windows."
     ),
 ]
 _SimplifiedArg = Annotated[
@@ -329,7 +332,7 @@ def build_server() -> MCPServer:
         Mermaid. Call diagram_guide first for the rules, examples and node
         types. Each resource is drawn with the official icon inside the VPC,
         subnet, zone or resource group it is nested in. Use the most
-        specific types: aws_ecs_fargate, aws_rds_sqlserver, aws_alb (not
+        specific types: tv_aws_ecs_fargate, tv_aws_rds_sqlserver, aws_alb (not
         aws_ecs_service, aws_db_instance, aws_lb).
 
         Returns the saved files (PNG, SVG, draw.io, .tvg.json graph, and
@@ -438,9 +441,9 @@ def build_server() -> MCPServer:
         call can take minutes. Any environment can be drawn from its
         variables file (varfile) without access to its account, except code
         that looks things up while planning (data sources reading existing
-        resources, terraform_remote_state, assume_role). For AWS and Google
-        Cloud, a plan with no usable credentials is retried with placeholder
-        ones (mockcreds=true forces this); Azure needs a login.
+        resources, terraform_remote_state, assume_role). A plan with no
+        usable credentials is retried with placeholder ones (mockcreds=true
+        forces this); Azure on macOS and Windows needs a login.
 
         Returns {"path", "format", "provider", "title", "files"}, plus a
         preview image. "files" holds the PNG, SVG, draw.io file and the
@@ -590,8 +593,10 @@ def build_server() -> MCPServer:
         findings on the diagram); the result's next_step says what to offer.
 
         Returns {"path", "provider"} pointing at the generated .html file,
-        "messages" about the state file and security scan when asked for,
-        and "next_step".
+        and "next_step". With security, also "findings", worst first. With
+        statefile, also "differences" between code and deployment: "changed"
+        values, "only_in_code" and "only_in_state". "findings_path" is a
+        file with all of them. Use them to write an action list.
         """
         with _tool_errors():
             return mcp_service.run_interactive_html(

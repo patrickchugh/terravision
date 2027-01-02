@@ -84,7 +84,7 @@
   "azurerm_powerbi_embedded.reports": [
     "azurerm_private_endpoint.databricks"
   ],
-  "azurerm_group.shared_services": [
+  "tv_azurerm_group.shared_services": [
     "azurerm_key_vault.secrets",
     "azurerm_log_analytics_workspace.platform",
     "azurerm_purview_account.governance",

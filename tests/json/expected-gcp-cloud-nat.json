@@ -1,0 +1,63 @@
+{
+  "google_cloud_run_v2_service.api": [
+    "google_compute_router_nat.egress"
+  ],
+  "google_compute_instance.elsewhere": [
+    "google_logging_project_sink.logging"
+  ],
+  "google_compute_instance.private": [
+    "google_compute_router_nat.egress",
+    "google_logging_project_sink.logging"
+  ],
+  "google_compute_instance.public": [
+    "google_logging_project_sink.logging"
+  ],
+  "google_compute_network.main": [
+    "google_compute_router.egress",
+    "google_compute_router_nat.egress",
+    "tv_gcp_region.europe_west2",
+    "tv_gcp_region.us_central1"
+  ],
+  "google_compute_router.egress": [
+    "google_compute_router_nat.egress"
+  ],
+  "google_compute_router_nat.egress": [
+    "google_compute_router.egress",
+    "tv_gcp_internet.internet"
+  ],
+  "google_compute_subnetwork.apps": [
+    "google_cloud_run_v2_service.api",
+    "google_container_cluster.gke",
+    "tv_gcp_zone.europe_west2_a"
+  ],
+  "google_compute_subnetwork.other": [
+    "tv_gcp_zone.us_central1_a"
+  ],
+  "google_container_cluster.gke": [
+    "google_container_node_pool.pool",
+    "google_container_registry.gcr"
+  ],
+  "google_container_node_pool.pool": [
+    "google_container_cluster.gke"
+  ],
+  "google_container_registry.gcr": [],
+  "google_logging_project_sink.logging": [],
+  "tv_gcp_internet.internet": [],
+  "tv_gcp_region.europe_west2": [
+    "google_compute_subnetwork.apps",
+    "google_container_cluster.gke"
+  ],
+  "tv_gcp_region.us_central1": [
+    "google_compute_subnetwork.other"
+  ],
+  "tv_gcp_users_icon.users": [
+    "google_cloud_run_v2_service.api"
+  ],
+  "tv_gcp_zone.europe_west2_a": [
+    "google_compute_instance.private",
+    "google_compute_instance.public"
+  ],
+  "tv_gcp_zone.us_central1_a": [
+    "google_compute_instance.elsewhere"
+  ]
+}

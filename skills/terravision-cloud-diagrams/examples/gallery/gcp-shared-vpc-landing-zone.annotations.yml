@@ -19,42 +19,6 @@ update:
     label: Security and Logging Project
   tv_gcp_onprem.datacenter:
     label: Corporate Datacenter
-  google_access_context_manager_service_perimeter.prod:
-    label: VPC-SC Perimeter Prod
-  google_compute_external_vpn_gateway.datacenter:
-    label: Peer VPN Gateway Datacenter
-  google_compute_forwarding_rule.orders_internal_lb:
-    label: Forwarding Rule Orders Internal Lb
-  google_compute_forwarding_rule.psc_cloud_sql:
-    label: Forwarding Rule Psc Cloud Sql
-  google_compute_global_forwarding_rule.psc_google_apis:
-    label: Forwarding Rule Psc Google Apis
-  google_compute_ha_vpn_gateway.hybrid:
-    label: HA VPN Hybrid
-  google_compute_region_backend_service.orders:
-    label: Backend Service Orders
-  google_compute_router.hybrid:
-    label: Cloud Router Hybrid
-  google_kms_key_ring.landing_zone:
-    label: Cloud KMS Landing Zone
-  google_logging_organization_sink.audit:
-    label: Org Log Sink Audit
-  google_logging_project_bucket_config.audit_logs:
-    label: Log Bucket Audit Logs
-  google_pubsub_topic.security_findings:
-    label: Pub/Sub Security Findings
-  google_scc_notification_config.findings:
-    label: SCC Notifications Findings
-  google_secret_manager_secret.vpn_shared_secret:
-    label: Secret Manager Vpn Shared Secret
-  google_sql_database_instance.dev_orders:
-    label: Cloud SQL Dev Orders
-  google_sql_database_instance.orders:
-    label: Cloud SQL Orders
-  google_storage_bucket.order_documents:
-    label: Cloud Storage Order Documents
-  google_workstations_workstation_cluster.developers:
-    label: Workstations Developers
 connect:
   google_compute_external_vpn_gateway.datacenter:
   - google_compute_ha_vpn_gateway.hybrid: HA VPN, 4 tunnels
@@ -62,6 +26,19 @@ connect:
   - google_compute_ha_vpn_gateway.hybrid: BGP
   google_logging_organization_sink.audit:
   - google_logging_project_bucket_config.audit_logs: All projects
+  tv_gcp_client.employees:
+  - google_compute_external_vpn_gateway.datacenter: HTTPS 443
+  google_compute_region_backend_service.orders:
+  - google_compute_instance.orders~1: Balance
+  google_compute_instance.orders~1:
+  - google_compute_forwarding_rule.psc_cloud_sql: SQL
+  - google_compute_global_forwarding_rule.psc_google_apis: Documents
+  google_compute_ha_vpn_gateway.hybrid:
+  - google_workstations_workstation_cluster.developers: Developers
+  google_workstations_workstation_cluster.developers:
+  - google_sql_database_instance.dev_orders: Dev data only
+  google_scc_notification_config.findings:
+  - google_pubsub_topic.security_findings: New findings
 flows:
   Employee request:
     description: An employee in the data centre uses the orders app

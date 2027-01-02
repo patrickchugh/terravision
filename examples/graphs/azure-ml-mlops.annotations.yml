@@ -3,6 +3,10 @@
 format: '0.3'
 title: Azure Machine Learning MLOps with private workspace, CI runners and AKS inference
 update:
+  azurerm_machine_learning_compute_instance.notebooks:
+    label: Azure ML Compute Instances
+  azurerm_machine_learning_compute_cluster.training:
+    label: Azure ML GPU Cluster
   azurerm_virtual_network.ml:
     address_space:
     - 10.64.0.0/16
@@ -25,34 +29,8 @@ update:
   azurerm_subnet.private_endpoints:
     address_prefixes:
     - 10.64.20.0/24
-  azurerm_linux_virtual_machine_scale_set.github_runners:
-    label: GitHub Runners
-  azurerm_machine_learning_compute_cluster.training:
-    label: GPU Training Cluster
-  azurerm_machine_learning_compute_instance.notebooks:
-    label: Compute Instances
-  azurerm_machine_learning_workspace.ml:
-    label: Azure ML Workspace
-  azurerm_linux_web_app.claims:
-    label: Claims App
-  azurerm_storage_container.training_data:
-    label: Training Data
-  azurerm_storage_container.models:
-    label: Model Artifacts
   tv_azurerm_internet.github:
     label: GitHub
-  azurerm_container_registry.images:
-    label: Container Registry
-  azurerm_virtual_network_gateway.vpn:
-    label: VPN Gateway
-  azurerm_kubernetes_cluster.inference:
-    label: AKS Inference
-  azurerm_application_insights.ml:
-    label: Application Insights
-  azurerm_log_analytics_workspace.ml:
-    label: Log Analytics
-  azurerm_private_dns_zone.privatelink:
-    label: Private DNS Zones
 connect:
   tv_azurerm_users.data_scientists:
   - azurerm_virtual_network_gateway.vpn: Point-to-site VPN
@@ -60,6 +38,16 @@ connect:
   - tv_azurerm_internet.github: HTTPS 443
   azurerm_linux_web_app.claims:
   - azurerm_kubernetes_cluster.inference: Score HTTPS
+  azurerm_linux_virtual_machine_scale_set.github_runners:
+  - azurerm_private_endpoint.workspace: Submit pipeline
+  azurerm_machine_learning_workspace.ml:
+  - azurerm_machine_learning_compute_cluster.training: Scale out
+  azurerm_machine_learning_compute_cluster.training:
+  - azurerm_private_endpoint.blob: Training data
+  azurerm_kubernetes_cluster.inference:
+  - azurerm_private_endpoint.blob: Load model
+  tv_azurerm_users.claims_handlers:
+  - azurerm_linux_web_app.claims: HTTPS 443
 flows:
   Train:
     description: A merged change retrains and registers the model

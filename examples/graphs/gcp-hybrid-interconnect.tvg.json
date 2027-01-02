@@ -81,5 +81,10 @@
   ],
   "google_secret_manager_secret.vpn_shared_secret": [],
   "google_logging_project_sink.network": [],
-  "google_monitoring_dashboard.interconnect": []
+  "google_monitoring_dashboard.interconnect": [],
+  "tv_gcp_logical_group.shared_services": [
+    "google_secret_manager_secret.vpn_shared_secret",
+    "google_logging_project_sink.network",
+    "google_monitoring_dashboard.interconnect"
+  ]
 }

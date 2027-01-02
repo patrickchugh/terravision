@@ -64,8 +64,9 @@ def test_findings_land_on_drawn_nodes_and_boxes(monkeypatch, wordpress):
         "aws_ecs_cluster.ecs",
         "module.vpc.aws_vpc.this[0]~1",
     }
+    found = wordpress["security_findings"]["by_address"]
     by_node = html_renderer._findings_by_drawn_node(
-        wordpress["security_findings"]["by_address"], drawn, {}, wordpress
+        found, html_renderer._drawn_nodes(found, drawn, {}, wordpress)
     )
     ids = {node: {f["id"] for f in items} for node, items in by_node.items()}
     # Consolidated, variant and renamed nodes all get their resource's findings

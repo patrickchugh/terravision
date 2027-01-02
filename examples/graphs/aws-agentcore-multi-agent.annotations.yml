@@ -17,24 +17,6 @@ update:
     cidr_block: 10.40.32.0/20
   aws_subnet.data~2:
     cidr_block: 10.40.65.0/24
-  aws_bedrockagentcore_agent_runtime.supervisor:
-    label: AgentCore Runtime Supervisor
-  aws_bedrockagentcore_agent_runtime.research:
-    label: Research Agent (A2A)
-  aws_bedrockagentcore_code_interpreter.analysis:
-    label: Code Interpreter Analysis
-  aws_bedrockagentcore_gateway.enterprise:
-    label: AgentCore Gateway Enterprise (MCP)
-  aws_bedrockagentcore_browser.builtin:
-    label: Browser (built-in)
-  aws_bedrockagentcore_gateway_target.docs:
-    label: Gateway Target Docs
-  aws_bedrockagentcore_gateway_target.inventory:
-    label: Gateway Target Inventory
-  aws_bedrockagentcore_gateway_target.policies:
-    label: Knowledge Bases (built-in)
-  aws_bedrockagentcore_oauth2_credential_provider.docs:
-    label: OAuth Credential Docs
   tv_aws_bedrock_model.claude:
     label: Amazon Bedrock Claude
   tv_aws_server.docs_mcp:
@@ -47,8 +29,23 @@ connect:
   aws_bedrockagentcore_agent_runtime.supervisor:
   - aws_bedrockagentcore_agent_runtime.research~1: A2A
   - aws_bedrockagentcore_gateway.enterprise: MCP
+  - aws_bedrockagentcore_memory.sessions: Load session
+  - aws_bedrockagentcore_browser.builtin: Browse web
+  - tv_aws_bedrock_model.claude: InvokeModel
   aws_bedrockagentcore_gateway_target.docs:
   - tv_aws_server.docs_mcp: MCP + OAuth
+  tv_aws_users.employees:
+  - aws_cognito_user_pool.workforce: Sign in
+  - aws_bedrockagentcore_workload_identity.this: HTTPS + JWT
+  aws_bedrockagentcore_gateway_target.inventory:
+  - aws_api_gateway_rest_api.inventory: REST
+  aws_lambda_function.inventory:
+  - aws_dynamodb_table.inventory: Reads stock
+  aws_bedrockagentcore_gateway_target.policies:
+  - aws_bedrockagent_knowledge_base.hr_policies: Retrieve
+  aws_bedrockagentcore_agent_runtime.research~1:
+  - tv_aws_rds_aurora_postgres.warehouse~1: SQL 5432
+  - aws_bedrockagentcore_code_interpreter.analysis~1: Run code
 flows:
   1_research_question:
     description: An employee asks for a market analysis

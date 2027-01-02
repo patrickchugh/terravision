@@ -73,7 +73,7 @@ def test_clone_with_an_injected_ref_never_calls_git(tmp_path, monkeypatch):
     clone.assert_not_called()
 
 
-def _registry_calls(monkeypatch, tmp_path, modules_v1):
+def _registry_calls(monkeypatch, tmp_path, modules_v1, subfolder=""):
     """Resolve a private-registry module; return (url, headers) of each call."""
     monkeypatch.setattr(gitlibs, "MODULE_DIR", str(tmp_path))
     monkeypatch.setenv("TF_TOKEN_reg_example_com", "SECRET")
@@ -91,7 +91,8 @@ def _registry_calls(monkeypatch, tmp_path, modules_v1):
         return response
 
     monkeypatch.setattr(gitlibs.requests, "get", fake_get)
-    gitlibs._handle_registry_url("reg.example.com/org/vpc/aws")
+    found = gitlibs._handle_registry_url("reg.example.com/org/vpc/aws" + subfolder)
+    assert found[1] == subfolder.strip("/")
     return calls
 
 
@@ -100,6 +101,12 @@ def test_registry_token_goes_to_its_own_host(monkeypatch, tmp_path):
     url, headers = calls[-1]
     assert url.startswith("https://reg.example.com/api/registry/v1/modules/")
     assert headers == {"Authorization": "Bearer SECRET"}
+
+
+def test_a_subfolder_does_not_change_the_address_asked(monkeypatch, tmp_path):
+    """The host was asked for twice, in the address and in its path (#384)."""
+    calls = _registry_calls(monkeypatch, tmp_path, "/v1/modules/", "//modules/subnet")
+    assert calls[-1][0] == "https://reg.example.com/v1/modules/org/vpc/aws"
 
 
 @pytest.mark.parametrize(

@@ -89,7 +89,7 @@
   "tv_azurerm_users.soc_analysts": [
     "azurerm_sentinel_log_analytics_workspace_onboarding.soc"
   ],
-  "azurerm_group.shared_services": [
+  "tv_azurerm_group.shared_services": [
     "azurerm_log_analytics_workspace.sentinel",
     "azurerm_key_vault.soc",
     "azurerm_policy_assignment.diagnostics"

@@ -218,3 +218,26 @@ def test_unsupported_format_warns_but_does_not_crash(capsys):
     assert merged["title"] == "from future"
     captured = capsys.readouterr()
     assert "unsupported format" in captured.out.lower()
+
+
+def test_a_wildcard_connect_labels_every_arrow():
+    """Issue #389. A node named in full keeps its own label."""
+    from modules.annotations import modify_metadata, modify_nodes
+
+    graph = {
+        "aws_lambda_function.a": [],
+        "module.m.aws_lambda_function.b": [],
+        "aws_s3_bucket.b": [],
+    }
+    connect = {
+        "aws_lambda_function.*": [{"aws_s3_bucket.b": "writes"}],
+        "aws_lambda_function.a": [{"aws_s3_bucket.b": "reads"}],
+    }
+    graph = modify_nodes(graph, {"connect": connect})
+    meta = modify_metadata({"connect": connect}, graph, {n: {} for n in graph})
+    first = {n: meta[n].get("edge_labels", [{}])[0] for n in graph}
+    assert first == {
+        "aws_lambda_function.a": {"aws_s3_bucket.b": "reads"},
+        "module.m.aws_lambda_function.b": {"aws_s3_bucket.b": "writes"},
+        "aws_s3_bucket.b": {},
+    }

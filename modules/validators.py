@@ -7,7 +7,7 @@ and cross-input consistency checks.
 import json
 import os
 import sys
-from typing import Any, Dict, List
+from typing import Any, Dict, List, NoReturn, Optional
 
 import click
 
@@ -123,6 +123,42 @@ def validate_planfile(planfile: str) -> dict:
     return plandata
 
 
+def _first_managed_resource(tfdata: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The first resource in the plan that is not a data source."""
+    for rc in tfdata.get("tf_resources_created", []):
+        if rc.get("mode") == "managed":
+            return rc
+    return None
+
+
+def _source_resource_types(all_resource: Dict[str, Any]) -> List[str]:
+    """Resource type names in the source, in the order its files list them.
+
+    all_resource keys are file paths, so the types come from the nested
+    structure: {filepath: [{"aws_vpc": {...}}, ...]}
+    """
+    return [
+        resource_type
+        for resource_list in all_resource.values()
+        if isinstance(resource_list, list)
+        for item in resource_list
+        if isinstance(item, dict)
+        for resource_type in item
+    ]
+
+
+def _exit_different_projects(reason: str) -> NoReturn:
+    """Stop because the plan, graph and source do not belong together."""
+    click.echo(
+        click.style(
+            f"\nERROR: Inputs appear to be from different projects. {reason}\n",
+            fg="red",
+            bold=True,
+        )
+    )
+    sys.exit(1)
+
+
 def validate_consistency(tfdata: Dict[str, Any]) -> None:
     """Validate consistency across plan, graph, and source inputs.
 
@@ -136,60 +172,32 @@ def validate_consistency(tfdata: Dict[str, Any]) -> None:
     Raises:
         SystemExit: If consistency checks fail
     """
-    # Find first managed resource from plan
-    first_resource = None
-    first_resource_type = None
-    for rc in tfdata.get("tf_resources_created", []):
-        if rc.get("mode") == "managed":
-            first_resource = rc["address"]
-            first_resource_type = rc["type"]
-            break
-
+    first_managed = _first_managed_resource(tfdata)
+    if not first_managed:
+        return
+    first_resource = first_managed["address"]
+    first_resource_type = first_managed["type"]
     if not first_resource:
         return
 
     # Check 1: Provider prefix from plan matches source resources
     prefix = first_resource_type.split("_")[0] + "_"
     all_resource = tfdata.get("all_resource", {})
-    if all_resource:
-        # all_resource keys are file paths; extract actual resource type names
-        # from the nested structure: {filepath: [{"aws_vpc": {...}}, ...]}
-        resource_type_names = []
-        for _filepath, resource_list in all_resource.items():
-            if isinstance(resource_list, list):
-                for item in resource_list:
-                    if isinstance(item, dict):
-                        resource_type_names.extend(item.keys())
-        source_has_prefix = any(name.startswith(prefix) for name in resource_type_names)
-        if not source_has_prefix:
-            click.echo(
-                click.style(
-                    f"\nERROR: Inputs appear to be from different projects. "
-                    f"Plan resources use '{prefix}' prefix but source directory "
-                    f"contains no matching resource types.\n",
-                    fg="red",
-                    bold=True,
-                )
-            )
-            sys.exit(1)
+    if all_resource and not any(
+        name.startswith(prefix) for name in _source_resource_types(all_resource)
+    ):
+        _exit_different_projects(
+            f"Plan resources use '{prefix}' prefix but source directory "
+            f"contains no matching resource types."
+        )
 
     # Check 2: First plan resource exists in graph
     graphdict = tfdata.get("graphdict", {})
-    if graphdict:
-        resource_in_graph = any(
-            first_resource in k or first_resource.split(".")[-1] in k
-            for k in graphdict.keys()
+    short_name = first_resource.split(".")[-1]
+    if graphdict and not any(first_resource in k or short_name in k for k in graphdict):
+        _exit_different_projects(
+            f"Plan resource '{first_resource}' not found in graph."
         )
-        if not resource_in_graph:
-            click.echo(
-                click.style(
-                    f"\nERROR: Inputs appear to be from different projects. "
-                    f"Plan resource '{first_resource}' not found in graph.\n",
-                    fg="red",
-                    bold=True,
-                )
-            )
-            sys.exit(1)
 
 
 def is_terragrunt_source(source: str) -> dict:

@@ -197,8 +197,8 @@ def test_minimal_example_is_clean():
             "is not drawn: aws_vpc is a container",
         ),
         (
-            {"aws_ecs_fargate.api": ["aws_ecr_repository.images"]},
-            "List it in aws_group.shared_services",
+            {"tv_aws_ecs_fargate.api": ["aws_ecr_repository.images"]},
+            "List it in tv_aws_group.shared_services",
         ),
         (
             {"google_cloud_run_v2_service.api": ["google_secret_manager_secret.s"]},
@@ -260,8 +260,8 @@ def test_warnings(graph, expected):
         {"aws_ecs_service.api": ["aws_ecr_repository.images"]},
         # A shared service already in the group has its arrows hidden on purpose
         {
-            "aws_ecs_fargate.api": ["aws_cloudwatch_log_group.logs"],
-            "aws_group.shared_services": ["aws_cloudwatch_log_group.logs"],
+            "tv_aws_ecs_fargate.api": ["aws_cloudwatch_log_group.logs"],
+            "tv_aws_group.shared_services": ["aws_cloudwatch_log_group.logs"],
         },
         # Two nodes listing each other draw one line with two arrowheads
         {
@@ -364,7 +364,7 @@ def test_patterns_are_valid_plain_single_provider_graphs(entry):
     [
         ("google_sql_instance", "google_sql_database_instance"),
         ("aws_lamda_function", "aws_lambda_function"),
-        ("aws_ecs_fargte", "aws_ecs_fargate"),
+        ("tv_aws_ecs_fargte", "tv_aws_ecs_fargate"),
         ("aws_rds_sql_server", "tv_aws_rds_sqlserver"),
     ],
 )

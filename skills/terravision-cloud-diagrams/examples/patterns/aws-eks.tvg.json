@@ -1,7 +1,4 @@
 {
-  "aws_account.eks_control_plane_main": [
-    "aws_eks_cluster.main"
-  ],
   "aws_cloudwatch_log_group.cloudwatch": [],
   "aws_ecr_repository.ecr": [],
   "aws_eip.elastic_ip": [
@@ -10,9 +7,7 @@
   "aws_eks_cluster.main": [
     "aws_ecr_repository.ecr",
     "aws_eks_node_group.main~1",
-    "aws_eks_node_group.main~2",
-    "aws_eks_node_group.main~3",
-    "aws_eks_node_group.main~4"
+    "aws_eks_node_group.main~2"
   ],
   "aws_eks_node_group.main~1": [
     "aws_eks_cluster.main"
@@ -20,25 +15,13 @@
   "aws_eks_node_group.main~2": [
     "aws_eks_cluster.main"
   ],
-  "aws_eks_node_group.main~3": [
-    "aws_eks_cluster.main"
-  ],
-  "aws_eks_node_group.main~4": [
-    "aws_eks_cluster.main"
-  ],
-  "aws_eks_service.eks": [
-    "aws_eks_cluster.main"
-  ],
-  "aws_group.shared_services": [
-    "aws_cloudwatch_log_group.cloudwatch",
-    "aws_ecr_repository.ecr",
-    "aws_eip.elastic_ip",
-    "aws_iam_group.of_services"
-  ],
   "aws_iam_role.eks_cluster": [
     "aws_eks_cluster.main"
   ],
-  "aws_iam_role.eks_nodes": [],
+  "aws_iam_role.eks_nodes": [
+    "aws_eks_node_group.main~1",
+    "aws_eks_node_group.main~2"
+  ],
   "aws_internet_gateway.igw": [
     "tv_aws_internet.internet"
   ],
@@ -59,16 +42,18 @@
     "aws_route_table_association.private~2"
   ],
   "aws_subnet.public~1": [
-    "aws_eks_node_group.main~3",
     "aws_nat_gateway.main"
   ],
   "aws_subnet.public~2": [
-    "aws_eks_node_group.main~4"
+    "tv_blank.empty~1"
   ],
   "aws_vpc.main": [
     "tv_aws_az.availability_zone_us_east_1a~1",
     "tv_aws_az.availability_zone_us_east_1b~2",
     "aws_internet_gateway.igw"
+  ],
+  "tv_aws_account.eks_control_plane_main": [
+    "aws_eks_cluster.main"
   ],
   "tv_aws_az.availability_zone_us_east_1a~1": [
     "aws_subnet.private~1",
@@ -78,5 +63,19 @@
     "aws_subnet.private~2",
     "aws_subnet.public~2"
   ],
-  "tv_aws_internet.internet": []
+  "tv_aws_eks_service.eks": [
+    "aws_eks_cluster.main"
+  ],
+  "tv_aws_group.iam_roles": [
+    "aws_iam_role.eks_cluster",
+    "aws_iam_role.eks_nodes"
+  ],
+  "tv_aws_group.shared_services": [
+    "aws_cloudwatch_log_group.cloudwatch",
+    "aws_ecr_repository.ecr",
+    "aws_eip.elastic_ip",
+    "tv_aws_iam.iam"
+  ],
+  "tv_aws_internet.internet": [],
+  "tv_blank.empty~1": []
 }

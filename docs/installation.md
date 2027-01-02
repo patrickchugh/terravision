@@ -246,7 +246,7 @@ docker run --rm -it -v "$(pwd):/project" \
 ```
 
 !!! tip "Skip credentials entirely"
-    Use `--planfile` and `--graphfile` with pre-generated Terraform plan output to bypass `terraform plan` altogether. See [Pre-Generated Plan Input](usage-guide.md#pre-generated-plan-input). For AWS and Google Cloud code, `--mockcreds` plans with placeholder credentials instead.
+    Use `--planfile` and `--graphfile` with pre-generated Terraform plan output to bypass `terraform plan` altogether. See [Pre-Generated Plan Input](usage-guide.md#pre-generated-plan-input). Or use `--mockcreds` to plan with placeholder credentials: see [Draw prod without prod access](draw-any-environment.md).
 
 #### Pinning a Terraform version
 

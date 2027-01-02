@@ -1,7 +1,7 @@
-"""Plan AWS and Google Cloud Terraform without cloud credentials (issue #300).
+"""Plan Terraform without cloud credentials (issues #300 and #307).
 
-``terraform plan`` starts each provider, and the AWS and Google providers
-check their credentials when they start. TerraVision never reads state or
+``terraform plan`` starts each provider, and the AWS, Azure and Google
+providers check their credentials when they start. TerraVision never reads state or
 calls a cloud API itself, so for code that creates resources and looks
 nothing up, placeholder credentials are enough to plan it.
 
@@ -12,33 +12,56 @@ configuration in the root module, aliases included, with placeholder keys,
 the user's profile and role assumption cleared, and every start-up check
 turned off. The file is removed after the run, as before.
 
-What placeholder credentials cannot do:
+The Azure providers sign in while they start, with no setting to skip it, so
+they are pointed at a stand-in sign-in service on this machine for the length
+of the plan (``azure_signin.py``). That works on Linux only, which includes
+Docker, most CI jobs and AI sandboxes.
 
-- answer data sources that look up existing resources (an AMI, an existing
-  VPC): those fail, and the error names them;
-- start the Azure provider, which signs in to Microsoft Entra ID while it
-  starts, with no option to skip that (an idea for later: issue #307).
+What placeholder credentials cannot do is answer data sources that look up
+existing resources (an AMI, an existing VPC): those fail, and the error names
+them.
 """
 
 import glob
 import os
 import re
-from typing import Dict, List, Set
+from typing import Any, Dict, List, Optional, Set
 
 from lark.exceptions import LarkError
 
+import modules.azure_signin as azure_signin
 import modules.helpers as helpers
 
-SUPPORTED = ("aws", "google", "google-beta")
+AZURE = ("azurerm", "azuread")
+SUPPORTED = ("aws", "google", "google-beta", *AZURE)
 
 AZURE_NEEDS_LOGIN = (
-    "Azure code needs a login to plan: the azurerm provider signs in to "
-    "Microsoft Entra ID when it starts, and has no setting to skip that. Sign "
-    "in with `az login` (read-only access is enough), or plan elsewhere and "
-    "draw with --planfile and --graphfile."
+    "Azure code needs a login to plan on this computer: the azurerm provider "
+    "signs in when it starts, and placeholder credentials for it work only on "
+    "Linux with openssl installed. Sign in with `az login` (read-only access is "
+    "enough), run TerraVision's Docker image, or plan elsewhere and draw with "
+    "--planfile and --graphfile."
 )
 
-# Messages the AWS and Google providers give when there are no usable
+# Settings that choose another way to sign in to Azure. Each is cleared when
+# the code uses it, and only then: older provider versions lack some of them.
+_AZURE_SIGN_IN_SETTINGS = (
+    "ado_pipeline_service_connection_id",
+    "auxiliary_tenant_ids",
+    "client_certificate",
+    "client_certificate_password",
+    "client_certificate_path",
+    "client_id_file_path",
+    "client_secret_file_path",
+    "oidc_request_token",
+    "oidc_request_url",
+    "oidc_token",
+    "oidc_token_file_path",
+    "resource_providers_to_register",
+    "use_aks_workload_identity",
+)
+
+# Messages the providers give when there are no usable
 # credentials, or when the ones found are invalid or expired
 _CREDENTIAL_ERRORS = re.compile(
     "|".join(
@@ -57,6 +80,12 @@ _CREDENTIAL_ERRORS = re.compile(
             r"google: could not find default credentials",
             r"Attempted to load application default credentials",
             r"oauth2: cannot fetch token",
+            r"unable to build authorizer",
+            r"could not configure \w+ Authorizer",
+            r"AADSTS\d+",
+            r"run:? [`'\"]?az login",
+            r"subscription.?id\W+is a required provider property",
+            r"subscription ID could not be determined",
         ]
     ),
     re.IGNORECASE,
@@ -77,37 +106,46 @@ def data_sources_in_error(output: str) -> List[str]:
     return sorted(set(found))
 
 
+def _lock_file(codepath: str) -> str:
+    """The provider lock file Terraform writes on init, or "" without one."""
+    try:
+        with open(
+            os.path.join(codepath, ".terraform.lock.hcl"), encoding="utf-8"
+        ) as handle:
+            return handle.read()
+    except OSError:
+        return ""
+
+
 def providers_in_lock(codepath: str) -> Set[str]:
     """Provider short names (aws, google...) in the lock file after init."""
-    path = os.path.join(codepath, ".terraform.lock.hcl")
+    return set(re.findall(r'provider\s+"[^"]*/([\w-]+)"', _lock_file(codepath)))
+
+
+def _parse_tf_file(path: str) -> Dict[str, Any]:
+    """One file's parsed HCL, or {} with a warning when it cannot be read."""
     try:
-        text = open(path, encoding="utf-8").read()
-    except OSError:
-        return set()
-    return set(re.findall(r'provider\s+"[^"]*/([\w-]+)"', text))
+        with open(path, encoding="utf-8") as handle:
+            return helpers.load_hcl(handle)
+    except (OSError, ValueError, LarkError) as err:
+        # One unreadable file must not stop the run: its provider blocks
+        # are then not overridden, and the plan says so if that matters
+        reason = str(err).splitlines()[0] if str(err) else type(err).__name__
+        print(f"  WARNING: cannot read {path} for provider blocks: {reason}")
+        return {}
 
 
-def provider_aliases(codepath: str) -> Dict[str, Set[str]]:
-    """Provider name -> its aliases ("" for the default) in the root module."""
-    found: Dict[str, Set[str]] = {}
+def provider_blocks(codepath: str) -> Dict[str, Dict[str, Dict[str, Any]]]:
+    """Provider name -> alias ("" for the default) -> its block in the code."""
+    found: Dict[str, Dict[str, Dict[str, Any]]] = {}
     for path in sorted(glob.glob(os.path.join(codepath, "*.tf"))):
         if os.path.basename(path).endswith("_override.tf"):
             continue
-        try:
-            with open(path, encoding="utf-8") as handle:
-                parsed = helpers.load_hcl(handle)
-        except (OSError, ValueError, LarkError) as err:
-            # One unreadable file must not stop the run: its provider blocks
-            # are then not overridden, and the plan says so if that matters
-            reason = str(err).splitlines()[0] if str(err) else type(err).__name__
-            print(f"  WARNING: cannot read {path} for provider blocks: {reason}")
-            continue
-        for block in parsed.get("provider", []):
+        for block in _parse_tf_file(path).get("provider", []):
             for name, config in block.items():
-                alias = (
-                    (config or {}).get("alias", "") if isinstance(config, dict) else ""
-                )
-                found.setdefault(name, set()).add(str(alias or ""))
+                config = config if isinstance(config, dict) else {}
+                alias = str(config.get("alias") or "")
+                found.setdefault(name, {})[alias] = config
     return found
 
 
@@ -150,24 +188,78 @@ def _google_block(name: str, alias: str) -> str:
     return "\n".join(lines)
 
 
-def mock_blocks(codepath: str) -> str:
-    """Override provider blocks with placeholder credentials for this code."""
+def _lock_major_version(codepath: str, name: str) -> int:
+    """Major version of a provider in the lock file; 0 when not there."""
+    found = re.search(
+        rf'provider\s+"[^"]*/{re.escape(name)}"\s*{{\s*version\s*=\s*"(\d+)',
+        _lock_file(codepath),
+    )
+    return int(found.group(1)) if found else 0
+
+
+def _azure_block(
+    name: str, alias: str, config: Optional[Dict[str, Any]], host: str, major: int
+) -> str:
+    """Placeholder credentials for one Azure provider configuration.
+
+    ``config`` is the block in the code, or None when the code has none.
+    """
+    settings = {
+        "metadata_host": f'"{host}"',
+        "tenant_id": f'"{azure_signin.TENANT}"',
+        "client_id": f'"{azure_signin.CLIENT}"',
+        "client_secret": '"mock"',
+        "use_cli": "false",
+        "use_msi": "false",
+        "use_oidc": "false",
+    }
+    if alias:
+        settings["alias"] = f'"{alias}"'
+    if name == "azurerm":
+        settings["subscription_id"] = f'"{azure_signin.SUBSCRIPTION}"'
+        # Registering resource providers calls Azure; 4.0 renamed the setting
+        if major >= 4:
+            settings["resource_provider_registrations"] = '"none"'
+        else:
+            settings["skip_provider_registration"] = "true"
+    for setting in _AZURE_SIGN_IN_SETTINGS:
+        if setting in (config or {}):
+            settings[setting] = "null"
+    lines = [f'provider "{name}" {{']
+    lines += [f"  {key} = {value}" for key, value in settings.items()]
+    if name == "azurerm" and config is None:
+        lines.append("  features {}")
+    return "\n".join(lines + ["}"])
+
+
+def mock_blocks(codepath: str, azure_host: str = "") -> str:
+    """Override provider blocks with placeholder credentials for this code.
+
+    ``azure_host`` is where the stand-in Azure sign-in service listens.
+    """
     in_use = providers_in_lock(codepath)
-    aliases = provider_aliases(codepath)
+    in_code = provider_blocks(codepath)
     blocks = []
     for name in SUPPORTED:
-        if name not in in_use and name not in aliases:
+        if name not in in_use and name not in in_code:
             continue
-        for alias in sorted(aliases.get(name, set()) | {""}):
+        configs = in_code.get(name, {})
+        for alias in sorted(set(configs) | {""}):
             if name == "aws":
                 blocks.append(_aws_block(alias))
+            elif name in AZURE:
+                major = _lock_major_version(codepath, name)
+                blocks.append(
+                    _azure_block(name, alias, configs.get(alias), azure_host, major)
+                )
             else:
                 blocks.append(_google_block(name, alias))
     return "\n\n".join(blocks) + ("\n" if blocks else "")
 
 
-def needs_azure_login(codepath: str) -> bool:
-    return "azurerm" in providers_in_lock(codepath)
+def uses_azure(codepath: str) -> bool:
+    """Whether the code uses a provider that signs in to Azure."""
+    return bool(providers_in_lock(codepath) & set(AZURE))
 
 
 def mock_env(env: Dict[str, str]) -> Dict[str, str]:
@@ -180,7 +272,7 @@ def mock_env(env: Dict[str, str]) -> Dict[str, str]:
         k: v
         for k, v in env.items()
         if not k.startswith(
-            ("AWS_PROFILE", "AWS_ACCESS_KEY", "AWS_SECRET", "AWS_SESSION")
+            ("AWS_PROFILE", "AWS_ACCESS_KEY", "AWS_SECRET", "AWS_SESSION", "ARM_")
         )
         and k not in ("GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CREDENTIALS")
     }

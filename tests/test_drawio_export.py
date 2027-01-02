@@ -114,8 +114,8 @@ def test_only_real_connections_become_arrows(tmp_path):
         if c.get("edge") == "1"
     }
     assert arrows == {
-        ("Application Gateway Gw", "Linux VM Web"),
-        ("Linux VM Web", "Mssql Server SQL"),
+        ("App Gateway Gw", "Linux VM Web"),
+        ("Linux VM Web", "Azure SQL Server"),
     }
 
 

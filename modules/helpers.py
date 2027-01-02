@@ -219,6 +219,9 @@ class time_limit:
     interruption becomes a TerravisionError naming the step that was running
     (``progress["step"]``). Off outside the main thread, where Python cannot
     interrupt, and when TV_TIMEOUT_MINUTES is 0.
+
+    A program a shell script starts with ``&`` ignores interrupts, the timer's
+    too. There, only the timer's gets through while the block runs.
     """
 
     def __init__(self, progress: Dict[str, Any]) -> None:
@@ -227,13 +230,23 @@ class time_limit:
         self.timer: Optional[Any] = None
         self.fired = False
         self.active = False
+        self.ignored_interrupts = False
+
+    def _only_ours(self, signum: int, frame: Any) -> None:
+        """Interrupt for the timer; ignore Ctrl+C, as before the block."""
+        if self.fired:
+            raise KeyboardInterrupt
 
     def __enter__(self) -> "time_limit":
+        import signal
         import threading
 
         if self.minutes > 0 and threading.current_thread() is threading.main_thread():
             self.lock = threading.Lock()
             self.active = True
+            if signal.getsignal(signal.SIGINT) is signal.SIG_IGN:
+                self.ignored_interrupts = True
+                signal.signal(signal.SIGINT, self._only_ours)
             self.timer = threading.Timer(self.minutes * 60, self._fire)
             self.timer.daemon = True
             self.timer.start()
@@ -248,11 +261,15 @@ class time_limit:
                 _thread.interrupt_main()
 
     def __exit__(self, exc_type, exc, tb) -> bool:
+        import signal
+
         if self.timer is None:
             return False
         with self.lock:
             self.active = False
         self.timer.cancel()
+        if self.ignored_interrupts:
+            signal.signal(signal.SIGINT, signal.SIG_IGN)
         if exc_type is KeyboardInterrupt and self.fired:
             minutes = f"{self.minutes:g}"
             raise TerravisionError(
@@ -303,21 +320,28 @@ def find_bidirectional_links(tfdata: dict):
     from modules.provider_detector import get_primary_provider_or_default
 
     provider = get_primary_provider_or_default(tfdata)
-    always_two_way = getattr(
-        config_loader.load_config(provider),
-        f"{provider.upper()}_BIDIRECTIONAL_NODES",
-        [],
+    config = config_loader.load_config(provider)
+    always_two_way = tuple(
+        getattr(config, f"{provider.upper()}_BIDIRECTIONAL_NODES", [])
     )
+    outbound_only = tuple(
+        getattr(config, f"{provider.upper()}_OUTBOUND_ONLY_NODES", [])
+    )
+
+    def of_type(node: str, types: Tuple[str, ...]) -> bool:
+        return get_no_module_name(node).startswith(types)
+
+    # A NAT, and the address it sends traffic out from
+    outbound = {n for n in graphdict if of_type(n, outbound_only)}
+    for node in list(outbound):
+        outbound.update(t for t in graphdict[node] if not of_type(t, always_two_way))
 
     bidirectional = mutual_pairs(graphdict)
     for node_a in graphdict:
         for node_b in graphdict[node_a]:
-            if any(
-                get_no_module_name(n).startswith(prefix)
-                for n in (node_a, node_b)
-                for prefix in always_two_way
-            ):
-                bidirectional.add(frozenset((node_a, node_b)))
+            ends = {node_a, node_b}
+            if any(of_type(n, always_two_way) for n in ends) and not ends & outbound:
+                bidirectional.add(frozenset(ends))
 
     tfdata["bidirectional_edges"] = bidirectional
     return tfdata
@@ -604,6 +628,17 @@ def connections_of(graph: Dict[str, List[str]], node: str) -> List[str]:
     if is_group(node):
         return []
     return [target for target in graph.get(node, []) if not is_group(target)]
+
+
+def attribute_at(metadata: Any, path: str) -> Any:
+    """An attribute by its dotted path; a nested block is read at its first."""
+    for name in path.split("."):
+        if isinstance(metadata, list):
+            metadata = metadata[0] if metadata else None
+        if not isinstance(metadata, dict):
+            return None
+        metadata = metadata.get(name)
+    return metadata
 
 
 def nodes_named_by(nodes: List[str], references: List[Any]) -> List[str]:
@@ -907,6 +942,30 @@ def remove_numbered_suffix(s: str) -> str:
     return re.sub(r"\[\d+\]", "", s)
 
 
+def _inside_brackets(text: str, begin: str) -> str:
+    """Text from *begin* to its closing bracket, allowing for nested ones."""
+    begin_index = text.find(begin)
+    start = begin_index + len(begin)
+    middle = text[start : text.find(")", begin_index)]
+    nested = middle.count("(")
+    if nested:
+        return text[start : find_nth(text, ")", nested + 1)]
+    return middle
+
+
+def _leading_name(text: str) -> str:
+    """The start of *text* up to the first character a name cannot have.
+
+    Only letters, ``_`` and ``~`` count as part of a name, so that variable
+    names don't get broken up (useful for extracting variable names and
+    locals).
+    """
+    for i, char in enumerate(text):
+        if not char.isalpha() and char not in "_~":
+            return text[:i]
+    return text
+
+
 def find_between(
     text: str,
     begin: str,
@@ -923,44 +982,24 @@ def find_between(
         end: Ending delimiter
         alternative: Replacement text if replace=True
         replace: Whether to replace found text
-        occurrence: Which occurrence to find
+        occurrence: Ignored; the first occurrence is always used
 
     Returns:
         Text between delimiters or modified text if replace=True
     """
     if not text:
         return
-    # Handle Nested Functions with multiple brackets in parameters
-    if begin not in text and not replace:
-        return ""
-    elif begin not in text and replace:
-        return text
+    if begin not in text:
+        return text if replace else ""
     if end == ")":
-        begin_index = text.find(begin)
-        # begin_index = find_nth(text, begin, occurrence)
-        end_index = find_nth(text, ")", occurrence)
-        end_index = text.find(")", begin_index)
-        middle = text[begin_index + len(begin) : end_index]
-        num_brackets = middle.count("(")
-        if num_brackets >= 1:
-            end_index = find_nth(text, ")", num_brackets + 1)
-            middle = text[begin_index + len(begin) : end_index]
-        return middle
-    else:
-        middle = text.split(begin, 1)[1].split(end, 1)[0]
-    # If looking for a space but no space found, terminate with any non alphanumeric char except _
-    # so that variable names don't get broken up (useful for extracting variable names and locals)
-    if (end == " " or end == "") and not middle.endswith(" "):
-        for i in range(0, len(middle)):
-            char = middle[i]
-            if not char.isalpha() and char != "_" and char != "~":
-                end = char
-                middle = text.split(begin, 1)[1].split(end, 1)[0]
-                break
+        # Handle Nested Functions with multiple brackets in parameters
+        return _inside_brackets(text, begin)
+    middle = text.split(begin, 1)[1].split(end, 1)[0]
+    if end == " ":
+        middle = _leading_name(middle)
     if replace:
         return text.replace(begin + middle, alternative, 1)
-    else:
-        return middle
+    return middle
 
 
 def remove_duplicate_words(string: str) -> str:
@@ -1288,6 +1327,24 @@ _BRAND_CASING = {
         "DocumentDB",
         "MemoryDB",
         "AgentCore",
+        "CodeArtifact",
+        "CodeCommit",
+        "CodeConnections",
+        "ExpressRoute",
+        "HDInsight",
+        "IoT",
+        "OpenShift",
+        "AlloyDB",
+        "DDoS",
+        "GitHub",
+        "NetApp",
+        "OAuth",
+        "SaaS",
+        "SageMaker",
+        "CodeBuild",
+        "CodeDeploy",
+        "CodePipeline",
+        "GuardDuty",
     )
 }
 
@@ -1386,6 +1443,229 @@ def _format_region(name: str) -> str:
     )
 
 
+def _deployed_name(name: str, metadata: Dict[str, Any]) -> Any:
+    """The ``name`` attribute the resource behind a node was given."""
+    resource_name = metadata.get(name, {}).get("name")
+    if resource_name:
+        return resource_name
+    # handle_variants() renames the node but leaves its metadata under the
+    # original key, so fall back to the name part
+    tail = name.split(".", 1)[-1]
+    for key, meta in metadata.items():
+        if key.split(".", 1)[-1] == tail:
+            return meta.get("name")
+    return resource_name
+
+
+def _deployed_group_label(name: str) -> Optional[str]:
+    """A box's caption with its deployed name, or None when that is not known.
+
+    Cluster captions keep the deployed name. shiftLabel.gvpr widens a group
+    box to whatever its label needs, so nothing can spill over, and
+    "SUBNET.apps.web (10.253.1.0/24)" reads better as a boundary caption than
+    the raw address would.
+    """
+    if _RESOURCE_ORIGINAL_META is None:
+        return None
+    resource_name = _deployed_name(name, _RESOURCE_ORIGINAL_META)
+    if not isinstance(resource_name, str) or not resource_name:
+        return None
+    service = _service_type_label(name, is_group=True)
+    squash = lambda t: re.sub(r"[^a-z0-9]", "", t.lower())
+    if not service.strip() or squash(resource_name).startswith(squash(service)):
+        return resource_name
+    return f"{service}\n{resource_name}"
+
+
+def _code_name_card(name: str) -> str:
+    """A resource card's label: what it is, then what it is called in the code.
+
+    The HCL name is shown verbatim - the whole point of the flag is to name
+    the thing you would grep for, so it gets no prettifying, only the
+    truncation needed to keep it on its row.
+    """
+    service = _service_type_label(name)
+    prov = get_provider_for_resource(name)
+    hcl = _fit_to_card(
+        _hcl_resource_name(name), max_lines=1, provider=prov, elide="middle"
+    )
+    if not service.strip():
+        return hcl
+    return f"{_fit_to_card(service, max_lines=1, provider=prov)}\n{hcl}"
+
+
+def _pseudo_node_acronyms(node_type: str) -> List[str]:
+    """The acronyms of the cloud a tv_ type is for, such as API, or none."""
+    clouds = {"tv_aws": "AWS", "tv_azure": "AZURE", "tv_gcp": "GCP"}
+    for prefix, cloud in clouds.items():
+        if node_type.startswith(prefix):
+            return getattr(load_config(cloud), f"{cloud}_ACRONYMS_LIST")
+    return []
+
+
+def _unknown_provider_label(name: str, show_title: bool) -> str:
+    """A simple formatted name, for a node that belongs to no known provider."""
+    simple_name = name.split(".")[-1]
+    # A numbered copy (~2) reads like the original
+    simple_name = simple_name.split("~", 1)[0]
+    node_type = get_no_module_name(name).split(".")[0]
+    if node_type in _REGION_TYPES:
+        return _format_region(simple_name)
+    simple_name = _title_case_dedup(
+        simple_name.replace("_", " "), _pseudo_node_acronyms(node_type), dedup=False
+    )
+    title = _PSEUDO_NODE_TITLES.get(node_type)
+    return f"{title} {simple_name}" if title and show_title else simple_name
+
+
+# Instance names that say nothing about the resource
+_PLACEHOLDER_NAMES = {"this", "resource"}
+
+# Resource types where the instance name is the only differentiator, so a
+# placeholder is replaced with the module's name (e.g.
+# aws_lambda_function.this in module.x). Not used when the resource type
+# itself is descriptive (e.g. aws_nat_gateway, aws_ecs_service).
+_GENERIC_TYPES = {
+    "lambda_function",
+    "instance",
+    "function",
+    "bucket",
+    "s3_bucket",
+    "table",
+    "queue",
+    "topic",
+    "stream",
+    "cluster",
+    "service",
+    "task_definition",
+    "subnet",
+    "route_table",
+    "route_table_association",
+    "repository",
+    "ecr_repository",
+    "db_instance",
+    "db_subnet_group",
+    "vpc",
+}
+
+# Common network-tier abbreviations, expanded for readability
+_TIER_WORDS = {
+    "pvt": "Private",
+    "pub": "Public",
+    "vpce": "VPC Endpoint",
+}
+
+
+def _named_by_module(
+    resource_type: str, instance_raw: str, innermost_module: str
+) -> bool:
+    """Whether the module's name says more than the type and a placeholder do."""
+    return (
+        instance_raw in _PLACEHOLDER_NAMES
+        and bool(innermost_module)
+        and innermost_module not in _PLACEHOLDER_NAMES
+        and resource_type in _GENERIC_TYPES
+    )
+
+
+def _module_words(module: str) -> str:
+    """A module's name as words, with its index or for_each key as one of them."""
+    # Strip for_each / count index syntax: az1_subnets["pvt-1"] -> az1_subnets_pvt_1
+    cleaned_mod = re.sub(r'\["?([^"\]]*)"?\]', r"_\1", module)
+    cleaned_mod = re.sub(r"\[(\d+)\]", r"_\1", cleaned_mod)
+    tokens = [
+        _TIER_WORDS.get(t.lower(), t) for t in re.split(r"[_\- ]+", cleaned_mod) if t
+    ]
+    return " ".join(tokens).strip()
+
+
+def _zone_label(instance_raw: str, acronyms_list: list, is_group: bool) -> str:
+    """The label of an availability zone.
+
+    A graph names a zone by its region and letter (tv_aws_az.eu_west_1a),
+    Terraform mode as availability_zone_eu_west_1a; both read "Availability
+    Zone EU West 1a".
+    """
+    if not instance_raw.startswith("availability_zone_"):
+        instance_raw = "availability_zone_" + instance_raw
+    az_label = _format_az_label(instance_raw, acronyms_list)
+    return az_label if is_group else _soft_break(az_label)
+
+
+def _provider_label(name: str, provider: str, show_title: bool, is_group: bool) -> str:
+    """The label of a known provider's resource: its type, then its own name."""
+    # Load provider-specific config
+    provider = provider.upper()
+    config_constants = load_config(provider)
+    name_replacements = getattr(config_constants, f"{provider}_NAME_REPLACEMENTS")
+    acronyms_list = getattr(config_constants, f"{provider}_ACRONYMS_LIST")
+
+    # Capture innermost module name before it is stripped
+    innermost_module = _innermost_module_name(name)
+
+    # Capture the for_each key before normalising, which throws it away. It is
+    # the only thing telling sibling instances apart - every one of the seven
+    # generic_rt route tables reduced to the same "Route Table Generic Rt"
+    # without it.
+    foreach_key = _foreach_key_words(name)
+
+    # Normalize: strip prefixes, modules, suffixes, indices
+    name = _normalize_resource_name(name)
+
+    # The instance half is whatever the author called it, so it may contain
+    # capitals (DES_keyvault_access, VPN-VNG_Instance0). Restricting it to
+    # lowercase made every such resource fall through to the raw string below,
+    # losing the "Role Assignment" / "VPN Connection" service name entirely.
+    m = re.match(r"^([a-z0-9_]+)(?:\.([A-Za-z0-9_]+))?$", name)
+    if not m:
+        return name if is_group else name[:40]
+
+    resource_type = m.group(1)
+    instance_raw = m.group(2) or ""
+
+    # Replace placeholder instance names; prefer module name when available
+    named_by_module = _named_by_module(resource_type, instance_raw, innermost_module)
+    if instance_raw in _PLACEHOLDER_NAMES:
+        instance_raw = ""
+
+    if resource_type == "az" and instance_raw:
+        return _zone_label(instance_raw, acronyms_list, is_group)
+
+    # Build left (type) and right (instance) label parts
+    if named_by_module:
+        left_part, right_part = _module_words(innermost_module), ""
+    else:
+        left_part, right_part = (
+            part.replace("_", " ").strip()
+            for part in _resolve_resource_label(
+                resource_type, instance_raw, name_replacements
+            )
+        )
+
+    # The key rides on the instance half, so show_title=False still yields the
+    # bare service type - _service_type_label() depends on that. It replaces
+    # the instance label rather than joining it: a for_each block is usually
+    # named for the type it builds ("generic_rt"), which is identical across
+    # every sibling, so keeping both spent the whole card on the half that
+    # cannot tell them apart and truncated the half that can.
+    right_part = foreach_key or right_part
+
+    type_label = _title_case_dedup(left_part, acronyms_list)
+    instance_label = (
+        _title_case_dedup(right_part, acronyms_list, dedup=False) if show_title else ""
+    )
+    final = _join_type_and_instance(type_label, instance_label)
+    if not is_group:
+        # _fit_to_card does the wrapping on its own. Breaking with _soft_break
+        # first only got in its way: that cuts at a fixed 21 characters with no
+        # idea how wide the card is, so "Route Table Rt Apps" was split after "Rt"
+        # and the pieces could not be packed back together.
+        return _fit_to_card(final, provider=provider)
+    if final.lower().startswith("group "):
+        return final[6:].strip() + " Group"
+    return final
+
+
 def pretty_name(name: str, show_title=True, is_group=False) -> str:
     """
     Generate clean, human-readable labels for Terraform resource names.
@@ -1422,43 +1702,9 @@ def pretty_name(name: str, show_title=True, is_group=False) -> str:
         )
 
     if USE_RESOURCE_NAMES:
-        # Cluster captions keep the deployed name. shiftLabel.gvpr widens a
-        # group box to whatever its label needs, so nothing can spill over, and
-        # "SUBNET.apps.web (10.253.1.0/24)" reads better as a boundary caption
-        # than the raw address would.
-        if is_group and _RESOURCE_ORIGINAL_META is not None:
-            resource_name = _RESOURCE_ORIGINAL_META.get(name, {}).get("name")
-            if not resource_name:
-                # handle_variants() renames the node but leaves its metadata
-                # under the original key, so fall back to the name part
-                tail = name.split(".", 1)[-1]
-                for key, meta in _RESOURCE_ORIGINAL_META.items():
-                    if key.split(".", 1)[-1] == tail:
-                        resource_name = meta.get("name")
-                        break
-            if isinstance(resource_name, str) and resource_name:
-                service = _service_type_label(name, is_group=True)
-                squash = lambda t: re.sub(r"[^a-z0-9]", "", t.lower())
-                if not service.strip() or squash(resource_name).startswith(
-                    squash(service)
-                ):
-                    return resource_name
-                return f"{service}\n{resource_name}"
-
-        # Resource cards: what it is, then what it is called in the code. The
-        # HCL name is shown verbatim - the whole point of the flag is to name
-        # the thing you would grep for, so it gets no prettifying, only the
-        # truncation needed to keep it on its row.
-        if not is_group:
-            service = _service_type_label(name)
-            hcl = _hcl_resource_name(name)
-            prov = get_provider_for_resource(name)
-            if not service.strip():
-                return _fit_to_card(hcl, max_lines=1, provider=prov, elide="middle")
-            return (
-                f"{_fit_to_card(service, max_lines=1, provider=prov)}\n"
-                f"{_fit_to_card(hcl, max_lines=1, provider=prov, elide='middle')}"
-            )
+        label = _deployed_group_label(name) if is_group else _code_name_card(name)
+        if label is not None:
+            return label
 
     skip_keywords = {"null_", "random", "time_sleep", "empty", "blank"}
     if any(k in name for k in skip_keywords):
@@ -1468,140 +1714,10 @@ def pretty_name(name: str, show_title=True, is_group=False) -> str:
     # the older one; both are labelled "Availability Zone <name>".
     name = re.sub(r"(^|\.)tv_aws_az\.", r"\1aws_az.", name)
 
-    # Unknown provider → simple formatted name
     provider = get_provider_for_resource(name)
     if provider == "unknown":
-        simple_name = name.split(".")[-1] if "." in name else name
-        # A numbered copy (~2) reads like the original
-        simple_name = simple_name.split("~", 1)[0]
-        node_type = get_no_module_name(name).split(".")[0]
-        if node_type in _REGION_TYPES:
-            return _format_region(simple_name)
-        simple_name = simple_name.replace("_", " ").title()
-        title = _PSEUDO_NODE_TITLES.get(node_type)
-        return f"{title} {simple_name}" if title and show_title else simple_name
-
-    # Load provider-specific config
-    provider = provider.upper()
-    config_constants = load_config(provider)
-    name_replacements = getattr(config_constants, f"{provider}_NAME_REPLACEMENTS")
-    acronyms_list = getattr(config_constants, f"{provider}_ACRONYMS_LIST")
-
-    # Capture innermost module name before it is stripped
-    innermost_module = _innermost_module_name(name)
-
-    # Capture the for_each key before normalising, which throws it away. It is
-    # the only thing telling sibling instances apart - every one of the seven
-    # generic_rt route tables reduced to the same "Route Table Generic Rt"
-    # without it.
-    foreach_key = _foreach_key_words(name)
-
-    # Normalize: strip prefixes, modules, suffixes, indices
-    name = _normalize_resource_name(name)
-
-    # The instance half is whatever the author called it, so it may contain
-    # capitals (DES_keyvault_access, VPN-VNG_Instance0). Restricting it to
-    # lowercase made every such resource fall through to the raw string below,
-    # losing the "Role Assignment" / "VPN Connection" service name entirely.
-    m = re.match(r"^([a-z0-9_]+)(?:\.([A-Za-z0-9_]+))?$", name)
-    if not m:
-        return (name or "") if is_group else (name or "")[:40]
-
-    resource_type = m.group(1) or ""
-    instance_raw = (m.group(2) or "").strip()
-
-    # Replace placeholder instance names; prefer module name when available
-    # But only use module name if the resource type is generic enough that
-    # the module name adds meaningful context (e.g. module.image_compression_lambda.aws_lambda_function.this)
-    # Don't use it when the resource type itself is descriptive (e.g. aws_nat_gateway, aws_ecs_service)
-    placeholders = {"this", "resource"}
-    use_module_as_label = False
-    if instance_raw in placeholders:
-        if innermost_module and innermost_module not in placeholders:
-            # Only use module name for generic resource types where instance name
-            # is the only differentiator (e.g. aws_lambda_function.this in module.x)
-            generic_types = {
-                "lambda_function",
-                "instance",
-                "function",
-                "bucket",
-                "s3_bucket",
-                "table",
-                "queue",
-                "topic",
-                "stream",
-                "cluster",
-                "service",
-                "task_definition",
-                "subnet",
-                "route_table",
-                "route_table_association",
-                "repository",
-                "ecr_repository",
-                "db_instance",
-                "db_subnet_group",
-                "vpc",
-            }
-            if resource_type in generic_types:
-                use_module_as_label = True
-        instance_raw = ""
-
-    # Special-case: availability zone formatting. A graph names a zone by its
-    # region and letter (tv_aws_az.eu_west_1a), Terraform mode as
-    # availability_zone_eu_west_1a; both read "Availability Zone EU West 1a".
-    if resource_type == "az" and instance_raw:
-        if not instance_raw.startswith("availability_zone_"):
-            instance_raw = "availability_zone_" + instance_raw
-        az_label = _format_az_label(instance_raw, acronyms_list)
-        return az_label if is_group else _soft_break(az_label)
-
-    # Build left (type) and right (instance) label parts
-    left_raw, instance_raw = _resolve_resource_label(
-        resource_type, instance_raw, name_replacements
-    )
-
-    if use_module_as_label:
-        # Strip for_each / count index syntax: az1_subnets["pvt-1"] -> az1_subnets_pvt_1
-        cleaned_mod = re.sub(r'\["?([^"\]]*)"?\]', r"_\1", innermost_module)
-        cleaned_mod = re.sub(r"\[(\d+)\]", r"_\1", cleaned_mod)
-        # Expand common network-tier abbreviations for readability
-        tier_words = {
-            "pvt": "Private",
-            "pub": "Public",
-            "vpce": "VPC Endpoint",
-        }
-        tokens = [
-            tier_words.get(t.lower(), t) for t in re.split(r"[_\- ]+", cleaned_mod) if t
-        ]
-        left_part = " ".join(tokens).strip()
-        right_part = ""
-    else:
-        left_part = (left_raw or "").replace("_", " ").strip()
-        right_part = (instance_raw or "").replace("_", " ").strip()
-
-    # The key rides on the instance half, so show_title=False still yields the
-    # bare service type - _service_type_label() depends on that. It replaces
-    # the instance label rather than joining it: a for_each block is usually
-    # named for the type it builds ("generic_rt"), which is identical across
-    # every sibling, so keeping both spent the whole card on the half that
-    # cannot tell them apart and truncated the half that can.
-    if foreach_key:
-        right_part = foreach_key
-
-    type_label = _title_case_dedup(left_part, acronyms_list)
-    instance_label = (
-        _title_case_dedup(right_part, acronyms_list, dedup=False) if show_title else ""
-    )
-    final = _join_type_and_instance(type_label, instance_label)
-    if is_group and final.lower().startswith("group "):
-        final = final[6:].strip() + " Group"
-    if is_group:
-        return final
-    # _fit_to_card does the wrapping on its own. Breaking with _soft_break
-    # first only got in its way: that cuts at a fixed 21 characters with no
-    # idea how wide the card is, so "Route Table Rt Apps" was split after "Rt"
-    # and the pieces could not be packed back together.
-    return _fit_to_card(final, provider=provider)
+        return _unknown_provider_label(name, show_title)
+    return _provider_label(name, provider, show_title, is_group)
 
 
 def node_label(name: str, tfdata: Dict[str, Any], is_group: bool = False) -> str:
@@ -1668,10 +1784,13 @@ _TYPE_AT = re.compile(r"(^|\.)([a-z][a-z0-9_]*)(\.)")
 def _rename_type(node: str, mapping: Dict[str, str]) -> str:
     """``node`` with its resource type renamed by ``mapping``, if listed.
 
-    The type is the part after any module path: module.x.aws_nlb.web~1.
+    The type is the part after any module path: module.x.aws_nlb.web~1. An
+    annotation's wildcard may be the type alone: aws_nlb*.
     """
     if not isinstance(node, str):
         return node
+    if node.endswith("*") and node[:-1] in mapping:
+        return mapping[node[:-1]] + "*"
     plain = get_no_module_name(node)
     if not plain or "." not in plain:
         return node
@@ -1687,8 +1806,21 @@ def public_name(node: str) -> str:
     return _rename_type(node, _renamed_types())
 
 
+def public_text(message: str) -> str:
+    """A message with the nodes it mentions under their public names."""
+    return re.sub(
+        r"(?<![\w])[a-z][a-z0-9_]*(?=\.)",
+        lambda kind: _renamed_types().get(kind.group(), kind.group()),
+        message,
+    )
+
+
 def internal_name(node: str) -> str:
     """The pipeline's name for a node a graph names with a tv_ type."""
+    from modules.config.renamed_types import RENAMED_NODES
+
+    if isinstance(node, str) and node in RENAMED_NODES:
+        return RENAMED_NODES[node]
     return _rename_type(node, {v: k for k, v in _renamed_types().items()})
 
 
@@ -1820,6 +1952,37 @@ def replace_variables(
         return replaced_vartext
 
 
+def _log_item(fname: str, item: Any) -> None:
+    """Print one parsed item beside the file it came from."""
+    click.echo(f"    {fname}: {item}".replace(";", "|"))
+
+
+def _log_parsed_items(file: str, valuelist: List[Any]) -> None:
+    """Print what one file holds of a section, a line per item."""
+    filepath = Path(file)
+    fname = filepath.parent.name + "/" + filepath.name
+    for item in valuelist:
+        if isinstance(item, dict):
+            for key in item:
+                _log_item(fname, f"{key}.{next(iter(item[key]))}")
+        else:
+            _log_item(fname, item)
+
+
+def _log_module_variables(module: str, variable: Dict[str, Any]) -> None:
+    """Print a module's variables, with long values cut short."""
+    if module == "main":
+        variable["source"] = "main"
+    click.echo(f"\n    Module: {module}")
+    for key in variable:
+        if key.startswith("source"):
+            continue
+        showval = str(variable[key])
+        if len(showval) > 60:
+            showval = showval[:60] + "..."
+        click.echo(f"      var.{key} = {showval}")
+
+
 def output_log(tfdata: Dict[str, Any]) -> None:
     """Output parsed Terraform data to console.
 
@@ -1828,35 +1991,12 @@ def output_log(tfdata: Dict[str, Any]) -> None:
     """
     for section in output_sections:
         click.echo(f"\n  {section.title()} list :")
-        if tfdata.get("all_" + section):
-            for file, valuelist in tfdata["all_" + section].items():
-                filepath = Path(file)
-                fname = filepath.parent.name + "/" + filepath.name
-                for item in valuelist:
-                    if isinstance(item, dict):
-                        for key in item:
-                            output_string = (
-                                f"    {fname}: {key}.{next(iter(item[key]))}"
-                            )
-                            output_string = output_string.replace(";", "|")
-                            click.echo(output_string)
-                    else:
-                        output_string = f"    {fname}: {item}"
-                        output_string = output_string.replace(";", "|")
-                        click.echo(output_string)
+        for file, valuelist in (tfdata.get("all_" + section) or {}).items():
+            _log_parsed_items(file, valuelist)
     if tfdata.get("variable_map"):
         click.echo("\n  Variable List:")
         for module, variable in tfdata["variable_map"].items():
-            if module == "main":
-                variable["source"] = "main"
-            click.echo(f"\n    Module: {module}")
-            for key in variable:
-                if not key.startswith("source"):
-                    showval = str(variable[key])
-                    if len(showval) > 60:
-                        showval = showval[:60] + "..."
-                    click.echo(f"      var.{key} = {showval}")
-    return
+            _log_module_variables(module, variable)
 
 
 def getvar(variable_name, all_variables_dict):
@@ -1905,18 +2045,13 @@ def find_common_elements(dict_of_lists: dict, keyword: str) -> list:
     Returns:
         list: List of tuples (key1, key2, common_element) for each shared element
     """
+    matching = [(key, items) for key, items in dict_of_lists.items() if keyword in key]
     results = []
-
-    # Compare each pair of keys in the dictionary
-    for key1, list1 in dict_of_lists.items():
-        for key2, list2 in dict_of_lists.items():
+    for key1, list1 in matching:
+        for key2, list2 in matching:
             # Skip comparing a key with itself
             if key1 != key2:
-                # Find elements that exist in both lists
-                for element in list1:
-                    if element in list2 and keyword in key1 and keyword in key2:
-                        results.append((key1, key2, element))
-
+                results.extend((key1, key2, item) for item in list1 if item in list2)
     return results
 
 
@@ -2034,6 +2169,50 @@ def remove_recursive(graphdict: Dict[str, List[str]]) -> Dict[str, List[str]]:
     return graphdict
 
 
+def _without_unset(value: Any) -> Any:
+    """Strip attributes Terraform left unset, recursively.
+
+    check_variant() does a substring search over the stringified metadata, so
+    it hits attribute *names* as readily as values. "compute_config": []
+    means EKS auto mode is switched off, yet the bare name was enough to
+    rename the cluster to its auto variant. An attribute with no value
+    carries no signal, so it should not be in the haystack at all.
+
+    The same goes for True, the plan's "known after apply" marker. AWS
+    provider 6.x computes compute_config, so a cluster without auto mode
+    plans it as True and the name alone matched again. No keyword matches
+    the text "True", so dropping a real boolean loses nothing either.
+    (`is True`, because 1 == True would drop a count of 1 too.)
+    """
+    if isinstance(value, dict):
+        return {
+            k: _without_unset(v)
+            for k, v in value.items()
+            if v is not True and v not in (None, "", [], {}, ())
+        }
+    if isinstance(value, list):
+        return [_without_unset(v) for v in value]
+    return value
+
+
+def _variant_by_attribute(
+    variants: Dict[str, Any], metadata: Dict[str, Any]
+) -> Union[str, bool]:
+    """The variant one attribute names (load_balancer_type = "gateway")."""
+    value = _attribute_value(metadata, variants["attribute"])
+    # Unset, or known only after apply: Terraform's default kind
+    value = value or variants.get("default", "")
+    return variants["values"].get(value, False)
+
+
+def _variant_by_keyword(variants: Dict[str, str], haystack: str) -> Union[str, bool]:
+    """The variant of the first keyword found in the stringified metadata."""
+    for keyword, variant in variants.items():
+        if keyword in haystack:
+            return variant
+    return False
+
+
 def check_variant(
     resource: str, metadata: Dict[str, Any], tfdata: Dict[str, Any]
 ) -> Union[str, bool]:
@@ -2055,50 +2234,17 @@ def check_variant(
     config_constants = _get_provider_config_constants(tfdata)
     NODE_VARIANTS = config_constants["NODE_VARIANTS"]
 
-    def drop_empty(value):
-        """Strip attributes Terraform left unset, recursively.
-
-        The match below is a substring search over the stringified metadata, so
-        it hits attribute *names* as readily as values. "compute_config": []
-        means EKS auto mode is switched off, yet the bare name was enough to
-        rename the cluster to its auto variant. An attribute with no value
-        carries no signal, so it should not be in the haystack at all.
-
-        The same goes for True, the plan's "known after apply" marker. AWS
-        provider 6.x computes compute_config, so a cluster without auto mode
-        plans it as True and the name alone matched again. No keyword matches
-        the text "True", so dropping a real boolean loses nothing either.
-        (`is True`, because 1 == True would drop a count of 1 too.)
-        """
-        if isinstance(value, dict):
-            return {
-                k: drop_empty(v)
-                for k, v in value.items()
-                if v is not True and v not in (None, "", [], {}, ())
-            }
-        if isinstance(value, list):
-            return [drop_empty(v) for v in value]
-        return value
-
     resource_type = get_no_module_name(resource).split(".")[0]
-    haystack = str(drop_empty(metadata))
-    for variant_service in NODE_VARIANTS:
-        variants = NODE_VARIANTS[variant_service]
+    haystack = str(_without_unset(metadata))
+    for variant_service, variants in NODE_VARIANTS.items():
         if "attribute" in variants:
-            # The precise form: one attribute says which kind it is
-            # (load_balancer_type = "gateway"), so read just that, and only
-            # for this exact type, not every type that starts with its name
+            # The precise form: one attribute says which kind it is, so read
+            # just that, and only for this exact type, not every type that
+            # starts with its name
             if resource_type == variant_service:
-                # Unset, or known only after apply: Terraform's default kind
-                value = _attribute_value(metadata, variants["attribute"])
-                value = value or variants.get("default", "")
-                return variants["values"].get(value, False)
-            continue
-        if resource.startswith(variant_service):
-            for keyword in variants:
-                if keyword in haystack and variants != resource:
-                    return variants[keyword]
-            return False
+                return _variant_by_attribute(variants, metadata)
+        elif resource.startswith(variant_service):
+            return _variant_by_keyword(variants, haystack)
     return False
 
 
@@ -2160,52 +2306,57 @@ def list_of_parent_nodes(
     return parent_list
 
 
+def is_or_copies(node: str, resource: str) -> bool:
+    """Whether a node is a resource or one of its copies.
+
+    ``web`` has the copies ``web~1`` and ``web["a"]``; ``web_b`` is another
+    resource (issue #388).
+    """
+    return node == resource or node.startswith((f"{resource}~", f"{resource}["))
+
+
+def has_name(text: str, name: str) -> bool:
+    """Whether a text has a resource's name in it, and not just a longer one.
+
+    "aws_subnet.a" is in "${aws_subnet.a.id}", and not in "aws_subnet.a_private".
+    """
+    return name in text and bool(re.search(re.escape(name) + r"(?![\w-])", text))
+
+
+def _names_target(item: Any, target: str, exactmatch: bool) -> bool:
+    """Whether a connection is *target* or, without exactmatch, a copy of it.
+
+    A target that ends at a dot is a type: every resource of it matches.
+    """
+    item_name = get_no_module_name(item)
+    target_name = get_no_module_name(target)
+    if exactmatch:
+        return item_name == target_name
+    if target_name.endswith("."):
+        return item_name.startswith(target_name)
+    return is_or_copies(item_name, target_name)
+
+
 def list_of_parents(
-    searchdict: Dict[str, Any], target: str, exactmatch=False
+    searchdict: Dict[str, List[str]], target: str, exactmatch: bool = False
 ) -> List[str]:
-    """Find all keys that reference the target in their values.
+    """Nodes that list the target, or a copy of it, among their connections.
 
     Args:
-        searchdict: Dictionary to search
-        target: Target value to find
+        searchdict: Graph dictionary
+        target: Node to find, or every node of a type: "aws_subnet.*"
+        exactmatch: Leave out the target's numbered and keyed copies
 
     Returns:
-        List of keys that reference the target
+        List of nodes that link to or hold the target
     """
-    final_list = list()
-    for key, value in searchdict.items():
-        if isinstance(value, str):
-            if target in value:
-                final_list.append(key)
-        elif isinstance(value, dict):
-            for subkey in value.keys():
-                if target in str(value[subkey]) or target in subkey:
-                    final_list.append(key)
-        elif isinstance(value, list):
-            if target in value:
-                final_list.append(key)
-            elif ".*" in target:
-                target = target.replace("*", "")
-            for item in value:
-                if not item:
-                    continue
-                if (
-                    not exactmatch
-                    and helpers.get_no_module_name(item).startswith(
-                        helpers.get_no_module_name(target)
-                    )
-                    and key not in final_list
-                ):
-                    final_list.append(key)
-                if (
-                    exactmatch
-                    and helpers.get_no_module_name(item)
-                    == helpers.get_no_module_name(target)
-                    and key not in final_list
-                ):
-                    final_list.append(key)
-
-    return final_list
+    wanted = target.replace("*", "") if ".*" in target else target
+    return [
+        node
+        for node, connections in searchdict.items()
+        if target in connections
+        or any(c and _names_target(c, wanted, exactmatch) for c in connections)
+    ]
 
 
 def any_parent_has_count(tfdata: Dict[str, Any], target_resource: str) -> bool:
@@ -2392,22 +2543,22 @@ def extract_terraform_resource(text: str) -> List[str]:
     results = []
 
     # Pattern for aws_resource.name (with or without quotes/spaces)
-    aws_pattern = r"(aws_\w+\.\w+)"
+    aws_pattern = r"(aws_\w+\.\w[\w-]*)"
     aws_matches = re.findall(aws_pattern, text)
     results.extend(aws_matches)
 
     # Pattern for Azure resources (azurerm_, azuread_, azapi_)
-    azure_pattern = r"((?:azurerm|azuread|azapi)_\w+\.\w+)"
+    azure_pattern = r"((?:azurerm|azuread|azapi)_\w+\.\w[\w-]*)"
     azure_matches = re.findall(azure_pattern, text)
     results.extend(azure_matches)
 
     # Pattern for GCP resources
-    gcp_pattern = r"(google_\w+\.\w+)"
+    gcp_pattern = r"(google_\w+\.\w[\w-]*)"
     gcp_matches = re.findall(gcp_pattern, text)
     results.extend(gcp_matches)
 
     # Pattern for module.name.resource.name[*].id
-    module_pattern = r"module\.(\w+)\.(\w+_\w+)\.(\w+)(?:\[\*?\])?(?:\.id)?"
+    module_pattern = r"module\.(\w[\w-]*)\.(\w+_\w+)\.(\w[\w-]*)(?:\[\*?\])?(?:\.id)?"
     module_matches = re.findall(module_pattern, text)
     for match in module_matches:
         results.append(f"module.{match[0]}.{match[1]}.{match[2]}")
@@ -2454,6 +2605,36 @@ def remove_terraform_functions(text: str) -> str:
     return re.sub(pattern, process_expression, text)
 
 
+# Resources that are INTENTIONALLY shared across groups (cross-group by design)
+_SHARED_BY_DESIGN = (
+    "_subnet_group",  # aws_elasticache_subnet_group, aws_db_subnet_group, etc.
+    "_route_table_association",  # Route table associations
+    "_nat_gateway",  # NAT gateways can be shared
+    "_internet_gateway",  # Internet gateways span VPC
+    "_route_table",  # Route tables can be shared
+)
+
+# Resources that are typically non-drawable (no icon/not visually rendered)
+_NON_DRAWABLE = (
+    "aws_appautoscaling_policy",
+    "aws_appautoscaling_target",
+    "aws_iam_role_policy_attachment",
+    "aws_iam_policy",
+    "aws_cloudwatch_metric_alarm",
+    "aws_route_table_association",
+)
+
+
+def _may_be_shared(connection: str, group_types: List[str]) -> bool:
+    """Whether several groups may point at *connection* without a problem."""
+    if connection.startswith(("tv_", "aws_group.")):
+        return True
+    return any(
+        part in connection
+        for part in (*group_types, *_SHARED_BY_DESIGN, *_NON_DRAWABLE)
+    )
+
+
 def validate_no_shared_connections(
     graphdict: Dict[str, List[str]], tfdata: Dict[str, Any]
 ) -> Tuple[bool, List[str]]:
@@ -2485,72 +2666,24 @@ def validate_no_shared_connections(
     config = _get_provider_config_constants(tfdata)
     GROUP_NODES = config.get("GROUP_NODES", [])
 
-    # Resources that are INTENTIONALLY shared across groups (cross-group by design)
-    INTENTIONAL_SHARED_RESOURCES = [
-        "_subnet_group",  # aws_elasticache_subnet_group, aws_db_subnet_group, etc.
-        "_route_table_association",  # Route table associations
-        "_nat_gateway",  # NAT gateways can be shared
-        "_internet_gateway",  # Internet gateways span VPC
-        "_route_table",  # Route tables can be shared
-    ]
-
-    # Resources that are typically non-drawable (no icon/not visually rendered)
-    NON_DRAWABLE_RESOURCES = [
-        "aws_appautoscaling_policy",
-        "aws_appautoscaling_target",
-        "aws_iam_role_policy_attachment",
-        "aws_iam_policy",
-        "aws_cloudwatch_metric_alarm",
-        "aws_route_table_association",
-    ]
-
-    errors = []
-
     # Build mapping of resource → list of parent groups
-    resource_to_parents = {}
-
+    resource_to_parents: Dict[str, List[str]] = {}
     for node, connections in graphdict.items():
-        # Check if this node is a group node
-        is_group = any(group_type in node for group_type in GROUP_NODES)
-        if not is_group:
+        if not any(group_type in node for group_type in GROUP_NODES):
             continue
-
-        # For each connection from this group
         for connection in connections:
-            # Skip if connection itself is a group or special node
-            if any(group_type in connection for group_type in GROUP_NODES):
-                continue
-            if connection.startswith("tv_") or connection.startswith("aws_group."):
-                continue
+            if not _may_be_shared(connection, GROUP_NODES):
+                resource_to_parents.setdefault(connection, []).append(node)
 
-            # Skip intentional shared resources (cross-group by design)
-            if any(
-                shared_type in connection
-                for shared_type in INTENTIONAL_SHARED_RESOURCES
-            ):
-                continue
-
-            # Skip non-drawable resources (not visually rendered)
-            if any(
-                non_drawable in connection for non_drawable in NON_DRAWABLE_RESOURCES
-            ):
-                continue
-
-            # Track which groups point to this connection
-            if connection not in resource_to_parents:
-                resource_to_parents[connection] = []
-            resource_to_parents[connection].append(node)
-
-    # Check for violations: any resource with multiple parent groups
-    for resource, parent_groups in resource_to_parents.items():
-        if len(parent_groups) > 1:
-            # Check if resource already has numbered instances (ends with ~N)
-            if "~" not in resource:
-                errors.append(
-                    f"SHARED CONNECTION VIOLATION: '{resource}' is connected from multiple groups: {parent_groups}. "
-                    f"This causes graphviz rendering issues. Resource should be expanded into numbered instances "
-                    f"({resource}~1, {resource}~2, etc.) to match each parent group."
-                )
+    # Check for violations: any resource with multiple parent groups that is
+    # not already a numbered instance (ends with ~N)
+    errors = [
+        f"SHARED CONNECTION VIOLATION: '{resource}' is connected from multiple groups: {parent_groups}. "
+        f"This causes graphviz rendering issues. Resource should be expanded into numbered instances "
+        f"({resource}~1, {resource}~2, etc.) to match each parent group."
+        for resource, parent_groups in resource_to_parents.items()
+        if len(parent_groups) > 1 and "~" not in resource
+    ]
 
     return (len(errors) == 0, errors)
 
@@ -3026,6 +3159,43 @@ def neato_engine_error() -> Optional[str]:
     return (result.stderr.strip().splitlines() or ["neato failed"])[0]
 
 
+def _missing_tools(needs_terraform: bool) -> List[Tuple[Dict[str, Any], List[str]]]:
+    """Each dependency with executables that are not installed, and which ones."""
+    missing: List[Tuple[Dict[str, Any], List[str]]] = []
+    for key, info in DEPENDENCIES.items():
+        if key == "terraform" and not needs_terraform:
+            continue
+        not_found = []
+        for exe in info["executables"] or [get_tf_binary()]:
+            location = shutil.which(exe) or os.path.isfile(exe)
+            if location:
+                click.echo(f"  {exe} command detected: {location}")
+            else:
+                not_found.append(exe)
+        if not_found:
+            missing.append((info, not_found))
+    return missing
+
+
+def _require_neato_engine() -> None:
+    """Exit with instructions when `neato` is installed without its engine."""
+    engine_error = neato_engine_error()
+    if not engine_error:
+        return
+    click.echo(
+        click.style(
+            f"\n  ERROR: Graphviz cannot run its neato layout engine: {engine_error}",
+            fg="red",
+            bold=True,
+        )
+    )
+    click.echo(
+        "\n  On Ubuntu 26.04+ and Debian testing it is a separate package:\n"
+        "    sudo apt install libgvplugin-neato-layout8\n"
+    )
+    exit(1)
+
+
 def check_dependencies(needs_terraform: bool = True) -> None:
     """Check if required command-line tools are available.
 
@@ -3045,37 +3215,10 @@ def check_dependencies(needs_terraform: bool = True) -> None:
     for tool, directory in TOOL_DIRS_ADDED:
         click.echo(f"  {tool} is installed but not on PATH; using {directory}")
 
-    missing: List[Tuple[Dict[str, Any], List[str]]] = []
-    for key, info in DEPENDENCIES.items():
-        if key == "terraform" and not needs_terraform:
-            continue
-        executables = info["executables"] or [get_tf_binary()]
-        not_found = []
-        for exe in executables:
-            location = shutil.which(exe) or os.path.isfile(exe)
-            if location:
-                click.echo(f"  {exe} command detected: {location}")
-            else:
-                not_found.append(exe)
-        if not_found:
-            missing.append((info, not_found))
-
+    missing = _missing_tools(needs_terraform)
     if not missing:
-        engine_error = neato_engine_error()
-        if not engine_error:
-            return
-        click.echo(
-            click.style(
-                f"\n  ERROR: Graphviz cannot run its neato layout engine: {engine_error}",
-                fg="red",
-                bold=True,
-            )
-        )
-        click.echo(
-            "\n  On Ubuntu 26.04+ and Debian testing it is a separate package:\n"
-            "    sudo apt install libgvplugin-neato-layout8\n"
-        )
-        exit(1)
+        _require_neato_engine()
+        return
 
     os_family = _get_os_family()
 

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from modules import state_reader
+from modules import redaction, state_reader
 
 ROOT = Path(__file__).resolve().parents[1]
 SECRET = "hunter2-do-not-show"
@@ -62,7 +62,7 @@ def test_show_json_state_with_sensitive_values(tmp_path):
         "aws_db_instance.main",
         'module.app["web"].aws_s3_bucket.site',
     }
-    assert state["aws_db_instance.main"]["password"] == state_reader.REDACTED
+    assert state["aws_db_instance.main"]["password"] == redaction.REDACTED
     assert state["aws_db_instance.main"]["endpoint"] == "db.example.internal:5432"
     assert state["aws_db_instance.main"]["tags"] == {"team": "data"}
 
@@ -123,9 +123,9 @@ def test_raw_state_with_keys_modules_and_sensitive_paths(tmp_path):
     assert state["aws_instance.web[1]"]["id"] == "i-1"
     cluster = state["module.db.aws_rds_cluster.main"]
     assert cluster["endpoint"] == "cluster.example"
-    assert cluster["master_password"] == state_reader.REDACTED
-    assert cluster["nested"]["value"] == state_reader.REDACTED
-    assert state['tls_private_key.k["ssh"]']["public"] == state_reader.REDACTED
+    assert cluster["master_password"] == redaction.REDACTED
+    assert cluster["nested"]["value"] == redaction.REDACTED
+    assert state['tls_private_key.k["ssh"]']["public"] == redaction.REDACTED
     assert SECRET not in json.dumps(state)
 
 
@@ -230,3 +230,115 @@ def test_every_counted_resource_in_a_replay_finds_its_state():
     deployed, only_state, _ = state_reader.match_to_diagram(state, tfdata)
     assert set(counted) <= set(deployed)
     assert only_state == []
+
+
+@pytest.mark.parametrize(
+    "value, mask, shown",
+    [
+        ({"a": SECRET, "b": "ok"}, True, "(sensitive)"),
+        ({"a": SECRET, "b": "ok"}, {"a": True}, {"a": "(sensitive)", "b": "ok"}),
+        # A list's mask may be shorter than the list, or keyed by index
+        ([SECRET, "ok", "ok"], [True], ["(sensitive)", "ok", "ok"]),
+        (["ok", {"v": SECRET}], {"1": {"v": True}}, ["ok", {"v": "(sensitive)"}]),
+        # Named like a secret: hidden at any depth, whatever its type
+        ({"x": [{"db_Password": 5}]}, False, {"x": [{"db_Password": "(sensitive)"}]}),
+        ({"tokens": [SECRET, {"id": SECRET}]}, False, {"tokens": "(sensitive)"}),
+        # ... unless it is unset, which is worth knowing
+        ({"password": None, "secret": ""}, {}, {"password": None, "secret": ""}),
+        ({"password": None}, {"password": True}, {"password": "(sensitive)"}),
+        (["-----BEGIN RSA PRIVATE KEY-----\n" + SECRET], [], ["(sensitive)"]),
+        # A mask of the wrong shape hides nothing extra and does not fail
+        ({"a": 1}, [True], {"a": 1}),
+        ([1], None, [1]),
+    ],
+)
+def test_redaction_of_awkward_values(value, mask, shown):
+    assert redaction.redact(value, mask) == shown
+
+
+@pytest.mark.parametrize("fails", [True, False])
+def test_visualise_shows_state_messages_or_stops(monkeypatch, tmp_path, fails):
+    from click.testing import CliRunner
+
+    from terravision import terravision as tv
+
+    def attach(tfdata, statefile):
+        if fails:
+            raise state_reader.StateError("no such state")
+        return [f"values from {statefile}"]
+
+    drawn = []
+    monkeypatch.setattr(tv, "preflight_check", lambda *a, **k: None)
+    monkeypatch.setattr(
+        tv,
+        "_safe_compile_tfdata",
+        lambda *a, **k: {"provider_detection": {"primary_provider": "gcp"}},
+    )
+    monkeypatch.setattr(tv.state_reader, "attach_state", attach)
+    monkeypatch.setattr(
+        tv.html_renderer, "render_html", lambda *args: drawn.append(args[2])
+    )
+    result = CliRunner().invoke(tv.cli, ["visualise", "--state", "s.json"])
+    if fails:
+        assert result.exit_code == 1 and "ERROR: no such state" in result.output
+        assert drawn == []
+    else:
+        assert result.exit_code == 0 and "values from s.json" in result.output
+        assert drawn == ["architecture-gcp"]
+
+
+def _attribute(name):
+    return {"type": "get_attr", "value": name}
+
+
+def _index(value):
+    kind = "number" if isinstance(value, int) else "string"
+    return {"type": "index", "value": {"value": value, "type": kind}}
+
+
+@pytest.mark.parametrize(
+    "paths,attributes,shown",
+    [
+        (
+            [[_attribute("triggers"), _index("conn")]],
+            {"triggers": {"conn": SECRET, "ok": "plain"}},
+            {"triggers": {"conn": "(sensitive)", "ok": "plain"}},
+        ),
+        (
+            [[_attribute("rules"), _index(1), _attribute("text")]],
+            {"rules": [{"text": "plain"}, {"text": SECRET}]},
+            {"rules": [{"text": "plain"}, {"text": "(sensitive)"}]},
+        ),
+        # An attribute that takes any type is stored beside its type
+        (
+            [[_attribute("input"), _index("text")]],
+            {"input": {"value": {"text": SECRET}, "type": ["object", {}]}},
+            {"input": {"value": {"text": "(sensitive)"}, "type": ["object", {}]}},
+        ),
+        # A step that cannot be read hides everything from there on
+        (
+            [[_attribute("rules"), {"type": "index", "value": {"value": None}}]],
+            {"rules": [SECRET], "ok": "plain"},
+            {"rules": "(sensitive)", "ok": "plain"},
+        ),
+        # The whole attribute and a part of it, in either order
+        (
+            [[_attribute("tags")], [_attribute("tags"), _index("a")]],
+            {"tags": {"a": SECRET, "b": SECRET}},
+            {"tags": "(sensitive)"},
+        ),
+        (
+            [[_attribute("tags"), _index("a")], [_attribute("tags")]],
+            {"tags": {"a": SECRET, "b": SECRET}},
+            {"tags": "(sensitive)"},
+        ),
+    ],
+)
+def test_raw_state_hides_values_inside_maps_and_lists(paths, attributes, shown):
+    resource = {
+        "mode": "managed",
+        "type": "null_resource",
+        "name": "x",
+        "instances": [{"attributes": attributes, "sensitive_attributes": paths}],
+    }
+    assert dict(state_reader._from_raw_state([resource])) == {"null_resource.x": shown}

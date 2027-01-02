@@ -531,7 +531,10 @@ def run_architecture_graph(
             simplified,
             mockcreds=mockcreds,
         )
-        graphdict = tfdata.get("graphdict", {})
+        from modules import graphmaker
+
+        # As `terravision graphdata` writes it, public tv_ names included
+        graphdict = graphmaker.innermost_listings({"graphdict": {}, **tfdata})
         provider = _provider_of(tfdata)
 
         if services_only:
@@ -737,6 +740,79 @@ def _check_attributes(attributes: Any) -> Dict[str, Dict[str, Any]]:
         raise McpServiceError(str(e)) from e
 
 
+def _check_additions(
+    flows: Any, edge_labels: Any, attributes: Any
+) -> Optional[Dict[str, List[Dict[str, str]]]]:
+    """Check what the agent adds to a graph; edge labels in connect format."""
+    if flows:
+        _check_flows(flows)
+    connect = _check_edge_labels(edge_labels) if edge_labels else None
+    if attributes:
+        _check_attributes(attributes)
+    return connect
+
+
+def _apply_flows(tfdata: Dict[str, Any], flows: Dict[str, Any]) -> List[str]:
+    """Add the agent's flows, and return warnings about steps not drawn."""
+    import modules.annotations as annotations
+
+    # The agent's flows replace any of the same name from a file.
+    merged = {**(tfdata.get("annotations") or {}).get("flows", {}), **flows}
+    tfdata.setdefault("annotations", {})["flows"] = merged
+    return annotations.flow_warnings(flows, tfdata.get("graphdict", {}))
+
+
+def _apply_edge_labels(
+    tfdata: Dict[str, Any], connect: Dict[str, List[Dict[str, str]]]
+) -> List[str]:
+    """Add the agent's edge labels, and return warnings about ones not drawn."""
+    import modules.annotations as annotations
+
+    # The agent's labels win; they are also kept in the annotations
+    # so the saved file draws them again.
+    found = annotations.apply_edge_labels(tfdata, connect)
+    saved = tfdata.setdefault("annotations", {}).setdefault("connect", {})
+    for src, entries in connect.items():
+        ours = {dst for entry in entries for dst in entry}
+        kept = [
+            e for e in saved.get(src, []) if not (isinstance(e, dict) and set(e) & ours)
+        ]
+        saved[src] = entries + kept
+    return found
+
+
+def _apply_attributes(
+    tfdata: Dict[str, Any], attributes: Dict[str, Dict[str, Any]]
+) -> List[str]:
+    """Set the agent's attributes, and return warnings about unknown nodes."""
+    import modules.annotations as annotations
+
+    # The agent's attributes win, attribute by attribute, and are
+    # kept in the annotations so the saved file sets them again.
+    found = annotations.apply_attribute_updates(tfdata, attributes)
+    saved = tfdata.setdefault("annotations", {}).setdefault("update", {})
+    for node, attrs in attributes.items():
+        saved[node] = {**(saved.get(node) or {}), **attrs}
+    return found
+
+
+def _with_overview_offer(step: Optional[str], tfdata: Dict[str, Any]) -> Optional[str]:
+    """Add an offer of the overview to a big diagram's next step.
+
+    A big diagram is hard to read (issue #314).
+    """
+    import modules.helpers as helpers
+
+    count = helpers.drawn_resource_count(tfdata)
+    if count <= helpers.SIMPLIFY_TIP_OVER:
+        return step
+    return (
+        f"{step or ''} The diagram draws {count} resources, too many to "
+        "read at a glance: also offer to draw it again with "
+        "simplified=true, an overview without networking and IAM detail."
+    ).strip()
+
+
 def _write_annotations(tfdata: Dict[str, Any], outdir: Path, name: str) -> Path:
     """Save the title, flows, edge labels and attributes as ``<name>.annotations.yml``.
 
@@ -847,7 +923,6 @@ def run_diagram(
         not drawn and attributes for nodes the graph does not have.
         ``attributes`` applies as an annotation ``update`` section does.
     """
-    import modules.annotations as annotations
     import modules.drawing as drawing
     import modules.helpers as helpers
 
@@ -863,11 +938,7 @@ def run_diagram(
         helpers.rename_nodes(x, helpers.internal_name) if x else x
         for x in (flows, edge_labels, attributes)
     )
-    if flows:
-        _check_flows(flows)
-    connect = _check_edge_labels(edge_labels) if edge_labels else None
-    if attributes:
-        _check_attributes(attributes)
+    connect = _check_additions(flows, edge_labels, attributes)
 
     with _guarded() as outdir:
         _refuse_links(outdir, name)
@@ -893,30 +964,11 @@ def run_diagram(
             tfdata.setdefault("annotations", {})["title"] = title
         found: List[str] = []
         if flows:
-            # The agent's flows replace any of the same name from a file.
-            merged = {**(tfdata.get("annotations") or {}).get("flows", {}), **flows}
-            tfdata.setdefault("annotations", {})["flows"] = merged
-            found = annotations.flow_warnings(flows, tfdata.get("graphdict", {}))
+            found += _apply_flows(tfdata, flows)
         if connect:
-            # The agent's labels win; they are also kept in the annotations
-            # so the saved file draws them again.
-            found += annotations.apply_edge_labels(tfdata, connect)
-            saved = tfdata.setdefault("annotations", {}).setdefault("connect", {})
-            for src, entries in connect.items():
-                ours = {dst for entry in entries for dst in entry}
-                kept = [
-                    e
-                    for e in saved.get(src, [])
-                    if not (isinstance(e, dict) and set(e) & ours)
-                ]
-                saved[src] = entries + kept
+            found += _apply_edge_labels(tfdata, connect)
         if attributes:
-            # The agent's attributes win, attribute by attribute, and are
-            # kept in the annotations so the saved file sets them again.
-            found += annotations.apply_attribute_updates(tfdata, attributes)
-            saved = tfdata.setdefault("annotations", {}).setdefault("update", {})
-            for node, attrs in attributes.items():
-                saved[node] = {**(saved.get(node) or {}), **attrs}
+            found += _apply_attributes(tfdata, attributes)
 
         final_name = _provider_suffixed(name, tfdata)
         files = _render_set(tfdata, final_name, fmt, source, outdir)
@@ -938,14 +990,8 @@ def run_diagram(
         step = _next_step(
             bool(flows), bool(connect), helpers.is_graph_file_source(source)
         )
-        count = helpers.drawn_resource_count(tfdata)
-        if not simplified and count > helpers.SIMPLIFY_TIP_OVER:
-            # A big diagram is hard to read: offer the overview (issue #314)
-            step = (
-                f"{step or ''} The diagram draws {count} resources, too many to "
-                "read at a glance: also offer to draw it again with "
-                "simplified=true, an overview without networking and IAM detail."
-            ).strip()
+        if not simplified:
+            step = _with_overview_offer(step, tfdata)
         if step:
             result["next_step"] = step
         if preview:
@@ -978,11 +1024,14 @@ def run_interactive_html(
     resource metadata and its own JavaScript, so it opens offline.
 
     Returns:
-        ``{"path", "provider"}``.
+        ``{"path", "provider"}``, and with ``security`` or ``statefile`` what
+        they found: ``findings``, ``differences`` and ``findings_path``, a file
+        with all of it.
     """
     import modules.drawing as drawing
     import modules.helpers as helpers
     import modules.html_renderer as html_renderer
+    import modules.review_findings as review_findings
 
     if helpers.is_graph_file_source(source):
         raise McpServiceError(helpers.VISUALISE_GRAPH_FILE_ERROR)
@@ -1028,7 +1077,7 @@ def run_interactive_html(
                 raise McpServiceError(str(e)) from e
 
         final_name = _provider_suffixed(name, tfdata)
-        html_renderer.render_html(tfdata, False, final_name, source)
+        review = html_renderer.render_html(tfdata, False, final_name, source)
 
         produced = outdir / f"{final_name}.html"
         if not produced.exists():
@@ -1041,34 +1090,84 @@ def run_interactive_html(
         result: Dict[str, Any] = {"path": str(produced), "provider": provider}
         if messages:
             result["messages"] = messages
-        step = _interactive_next_step(bool(statefile), bool(security))
+        if review:
+            findings_path = outdir / html_renderer.findings_file(final_name).name
+            _record_rendered(findings_path, outdir)
+            result["findings_path"] = str(findings_path)
+            result.update(review_findings.for_assistant(review))
+        step = _interactive_next_step(
+            bool(statefile), bool(security), _has_results(review)
+        )
         if step:
             result["next_step"] = step
         return result
 
 
-def _interactive_next_step(has_state: bool, has_security: bool) -> Optional[str]:
-    """What to offer after an interactive page: the options not yet used."""
+def _has_results(review: Optional[Dict[str, Any]]) -> bool:
+    """Whether a review found anything for a team to act on."""
+    return bool(review) and bool(
+        review.get("findings") or any((review.get("differences") or {}).values())
+    )
+
+
+def _interactive_next_step(
+    has_state: bool, has_security: bool, has_results: bool = False
+) -> Optional[str]:
+    """What to offer after an interactive page: an action list for what it
+    found, and the options not yet used."""
     offers = []
+    if has_results:
+        offers.append(
+            "write the team that owns the code a list of actions from the "
+            "findings and differences, most urgent first (findings_path has all "
+            "of them when this result is cut short)"
+        )
     if not has_state:
         offers.append(
-            "deployed values from a Terraform state file, if the user has one "
+            "make the page again with deployed values from a Terraform state file, if the user has one "
             "(statefile: its path, for example `terraform show -json` saved to a "
             "file; never open or paste the state yourself, as it can hold "
             "secrets, which TerraVision redacts on the page)"
         )
     if not has_security:
         offers.append(
-            "security findings marked on the diagram, if Checkov or Trivy is "
+            "make the page again with security findings marked on the diagram, if Checkov or Trivy is "
             "installed (security 'auto')"
         )
     if not offers:
         return None
     return (
         "Open the page with open_diagram_file. Then end your reply with one line "
-        "offering to make it again with " + " or ".join(offers) + ". Do not "
+        "offering to " + ", or to ".join(offers) + ". Do not "
         "before the user says yes."
     )
+
+
+def _check_graph(graph: Any) -> None:
+    """Raise McpServiceError unless a graph maps addresses to address lists."""
+    if not isinstance(graph, dict) or not graph:
+        raise McpServiceError(
+            "graph must be a non-empty JSON object mapping node addresses to "
+            "lists of connected node addresses."
+        )
+    for node, targets in graph.items():
+        if not isinstance(node, str) or not _NODE_ADDRESS.match(node):
+            raise McpServiceError(
+                f"Invalid node address {node!r}: expected '<type>.<name>', "
+                "e.g. 'aws_s3_bucket.assets'."
+            )
+        if not isinstance(targets, list) or not all(
+            isinstance(t, str) for t in targets
+        ):
+            raise McpServiceError(
+                f"Connections for {node!r} must be a list of node address strings."
+            )
+        for t in targets:
+            if not _NODE_ADDRESS.match(t):
+                raise McpServiceError(
+                    f"Invalid connection {t!r} from {node!r}: expected "
+                    "'<type>.<name>', e.g. 'aws_s3_bucket.assets'."
+                )
 
 
 def run_render_graph(
@@ -1103,29 +1202,7 @@ def run_render_graph(
     """
     import json
 
-    if not isinstance(graph, dict) or not graph:
-        raise McpServiceError(
-            "graph must be a non-empty JSON object mapping node addresses to "
-            "lists of connected node addresses."
-        )
-    for node, targets in graph.items():
-        if not isinstance(node, str) or not _NODE_ADDRESS.match(node):
-            raise McpServiceError(
-                f"Invalid node address {node!r}: expected '<type>.<name>', "
-                "e.g. 'aws_s3_bucket.assets'."
-            )
-        if not isinstance(targets, list) or not all(
-            isinstance(t, str) for t in targets
-        ):
-            raise McpServiceError(
-                f"Connections for {node!r} must be a list of node address strings."
-            )
-        for t in targets:
-            if not _NODE_ADDRESS.match(t):
-                raise McpServiceError(
-                    f"Invalid connection {t!r} from {node!r}: expected "
-                    "'<type>.<name>', e.g. 'aws_s3_bucket.assets'."
-                )
+    _check_graph(graph)
     found = graph_warnings(graph)
 
     # Refuse a graph that mixes providers before writing anything, so a
@@ -1144,12 +1221,7 @@ def run_render_graph(
         _check_single_provider(graph)
     except TerravisionError as e:
         raise McpServiceError(str(e)) from e
-    if flows:
-        _check_flows(flows)
-    if edge_labels:
-        _check_edge_labels(edge_labels)
-    if attributes:
-        _check_attributes(attributes)
+    _check_additions(flows, edge_labels, attributes)
 
     # Any target that has no entry of its own is a leaf; add it so the caller
     # does not have to list every node twice. Copy first so the caller's dict
@@ -1355,6 +1427,24 @@ def _x11_display() -> Optional[str]:
     return f":{found[0]}" if found else None
 
 
+def _has_display(env: Dict[str, str]) -> bool:
+    """Whether an environment names an X11 or Wayland display."""
+    return bool(env.get("DISPLAY") or env.get("WAYLAND_DISPLAY"))
+
+
+def _add_session_variables(env: Dict[str, str], runtime: Path) -> None:
+    """Fill in what the user's runtime directory says about the session."""
+    env.setdefault("XDG_RUNTIME_DIR", str(runtime))
+    for key, value in _systemd_session_env(env).items():
+        env.setdefault(key, value)
+    bus = runtime / "bus"
+    if bus.exists():
+        env.setdefault("DBUS_SESSION_BUS_ADDRESS", f"unix:path={bus}")
+    wayland = _wayland_display(runtime)
+    if wayland and not env.get("WAYLAND_DISPLAY"):
+        env["WAYLAND_DISPLAY"] = wayland
+
+
 def _linux_desktop_env() -> Optional[Dict[str, str]]:
     """Return an environment that can reach the user's desktop, or None.
 
@@ -1369,26 +1459,28 @@ def _linux_desktop_env() -> Optional[Dict[str, str]]:
     None when there is no desktop session at all, for example over SSH.
     """
     env = dict(os.environ)
-    if (env.get("DISPLAY") or env.get("WAYLAND_DISPLAY")) and env.get(
-        "XDG_CURRENT_DESKTOP"
-    ):
+    if _has_display(env) and env.get("XDG_CURRENT_DESKTOP"):
         return env
     runtime = Path(env.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
     if runtime.is_dir():
-        env.setdefault("XDG_RUNTIME_DIR", str(runtime))
-        for key, value in _systemd_session_env(env).items():
-            env.setdefault(key, value)
-        bus = runtime / "bus"
-        if bus.exists():
-            env.setdefault("DBUS_SESSION_BUS_ADDRESS", f"unix:path={bus}")
-        wayland = _wayland_display(runtime)
-        if wayland and not env.get("WAYLAND_DISPLAY"):
-            env["WAYLAND_DISPLAY"] = wayland
+        _add_session_variables(env, runtime)
     if not env.get("DISPLAY"):
         display = _x11_display()
         if display:
             env["DISPLAY"] = display
-    return env if env.get("DISPLAY") or env.get("WAYLAND_DISPLAY") else None
+    return env if _has_display(env) else None
+
+
+def _open_command(system: str, target: str, reveal: bool) -> List[str]:
+    """Command that opens ``target``, or shows it in its folder."""
+    import modules.helpers as helpers
+
+    if system == "Windows":
+        return ["explorer", f"/select,{target}"]
+    if system == "Darwin":
+        return ["open", "-R", target] if reveal else ["open", target]
+    opener = "wslview" if helpers.is_wsl() else "xdg-open"
+    return [opener, str(Path(target).parent) if reveal else target]
 
 
 def _launch(target: str, reveal: bool = False) -> None:
@@ -1403,29 +1495,21 @@ def _launch(target: str, reveal: bool = False) -> None:
     import platform
     import subprocess
 
-    import modules.helpers as helpers
-
     system = platform.system()
+    if system == "Windows" and not reveal:
+        # Opening the diagram in its default app is the point of the tool
+        os.startfile(target)  # type: ignore[attr-defined]  # noqa: S606
+        return
+    command = _open_command(system, target, reveal)
     popen_kwargs: Dict[str, Any] = {
         "stdin": subprocess.DEVNULL,
         "stdout": subprocess.DEVNULL,
         "stderr": subprocess.DEVNULL,
     }
-    if system == "Windows":
-        if not reveal:
-            # Opening the diagram in its default app is the point of the tool
-            os.startfile(target)  # type: ignore[attr-defined]  # noqa: S606
-            return
-        command = ["explorer", f"/select,{target}"]
-    else:
+    if system != "Windows":
         popen_kwargs["start_new_session"] = True
-        if system == "Darwin":
-            command = ["open", "-R", target] if reveal else ["open", target]
-        elif helpers.is_wsl():
-            command = ["wslview", str(Path(target).parent) if reveal else target]
-        else:
-            popen_kwargs["env"] = _desktop_env_for(target)
-            command = ["xdg-open", str(Path(target).parent) if reveal else target]
+    if command[0] == "xdg-open":
+        popen_kwargs["env"] = _desktop_env_for(target)
     try:
         subprocess.Popen(command, **popen_kwargs)
     except OSError as e:

@@ -34,48 +34,8 @@ update:
     label: Resource Group CDE
   tv_azurerm_users.merchants:
     label: Merchant Checkouts
-  azurerm_application_gateway.payments:
-    label: App Gateway WAF v2
-  azurerm_kubernetes_cluster.payments:
-    label: AKS Private Cluster
-  azurerm_kubernetes_cluster_node_pool.payments~1:
-    label: Payment API Pods
-  azurerm_kubernetes_cluster_node_pool.payments~2:
-    label: Payment API Pods
-  azurerm_linux_function_app.settlement:
-    label: Settlement Function
-  azurerm_key_vault_managed_hardware_security_module.tokens:
-    label: Managed HSM
-  azurerm_mssql_database.card_vault:
-    label: Token Vault (Always Encrypted)
-  azurerm_mssql_database.transactions:
-    label: Transactions DB
-  azurerm_servicebus_queue.settlement:
-    label: Settlement Queue
-  azurerm_storage_container.audit:
-    label: Audit Log (immutable)
-  azurerm_firewall.hub:
-    label: Azure Firewall
-  azurerm_firewall_policy.cde:
-    label: Firewall Policy
   tv_azurerm_internet.card_networks:
     label: Card Networks
-  azurerm_bastion_host.admin:
-    label: Azure Bastion
-  azurerm_security_center_subscription_pricing.defender:
-    label: Defender for Cloud
-  azurerm_policy_assignment.pci_dss:
-    label: PCI DSS Policy
-  azurerm_network_ddos_protection_plan.cde:
-    label: DDoS Protection
-  azurerm_container_registry.images:
-    label: Container Registry
-  azurerm_log_analytics_workspace.security:
-    label: Log Analytics
-  azurerm_private_dns_zone.privatelink:
-    label: Private DNS Zones
-  azurerm_web_application_firewall_policy.waf:
-    label: WAF Policy
 connect:
   azurerm_public_ip.egress:
   - tv_azurerm_internet.card_networks: mTLS 443
@@ -83,6 +43,17 @@ connect:
   - azurerm_key_vault_managed_hardware_security_module.tokens: Tokenisation keys
   azurerm_private_endpoint.blob:
   - azurerm_storage_container.audit: WORM
+  tv_azurerm_users.merchants:
+  - azurerm_public_ip.ingress: HTTPS 443
+  azurerm_kubernetes_cluster_node_pool.payments~1:
+  - azurerm_private_endpoint.hsm: Tokenise
+  - azurerm_private_endpoint.service_bus: Captured
+  - azurerm_firewall.hub: Authorise
+  azurerm_linux_function_app.settlement:
+  - azurerm_private_endpoint.service_bus: Batch queue
+  - azurerm_private_endpoint.blob: Audit record
+  azurerm_bastion_host.admin:
+  - azurerm_kubernetes_cluster.payments: Admin access
 flows:
   Authorise:
     description: A card payment is authorised

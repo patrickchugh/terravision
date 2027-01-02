@@ -3,6 +3,12 @@
 format: '0.3'
 title: AWS data lake and analytics platform in a VPC
 update:
+  aws_redshiftserverless_workgroup.warehouse~2:
+    label: Redshift Serverless
+  aws_redshiftserverless_workgroup.warehouse~1:
+    label: Redshift Serverless
+  aws_lakeformation_resource.lake_permissions:
+    label: Lake Formation Permissions
   aws_vpc.analytics:
     cidr_block: 10.30.0.0/16
   aws_subnet.processing~1:
@@ -33,9 +39,9 @@ connect:
   aws_vpc_endpoint.glue~2:
   - aws_glue_catalog_database.lake_catalog: Table metadata
   aws_emrserverless_application.spark~1:
-  - aws_redshiftserverless_workgroup.warehouse~1: COPY aggregates
+  - aws_redshiftserverless_workgroup.warehouse~1: COPY
   aws_emrserverless_application.spark~2:
-  - aws_redshiftserverless_workgroup.warehouse~2: COPY aggregates
+  - aws_redshiftserverless_workgroup.warehouse~2: COPY
   aws_athena_workgroup.ad_hoc:
   - aws_s3_bucket.curated_zone: Reads Parquet
 flows:

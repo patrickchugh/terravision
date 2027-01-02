@@ -218,6 +218,7 @@ AWS_OVERRIDES = {
     "aws_iam_role": "mxgraph.aws4.role",
     "aws_iam_policy": "mxgraph.aws4.identity_and_access_management",
     "aws_iam_group": "mxgraph.aws4.identity_and_access_management",
+    "tv_aws_iam": "mxgraph.aws4.identity_and_access_management",
     "aws_iam_user": "mxgraph.aws4.identity_and_access_management",
     "aws_iam_policy_attachment": "mxgraph.aws4.identity_and_access_management",
     "aws_iam_role_policy": "mxgraph.aws4.role",

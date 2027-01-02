@@ -78,7 +78,7 @@
   "tv_azurerm_users.claims_handlers": [
     "azurerm_linux_web_app.claims"
   ],
-  "azurerm_group.shared_services": [
+  "tv_azurerm_group.shared_services": [
     "azurerm_container_registry.images",
     "azurerm_key_vault.ml",
     "azurerm_application_insights.ml",

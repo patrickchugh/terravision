@@ -12,43 +12,23 @@ update:
   azurerm_subnet.private_endpoints:
     address_prefixes:
     - 10.66.10.0/24
-  azurerm_static_web_app.site:
-    label: Static Web App
-  azurerm_linux_function_app.api:
-    label: API Function App
-  azurerm_linux_function_app.contact:
-    label: Contact Function
-  azurerm_storage_container.media:
-    label: Media Blobs
-  azurerm_cosmosdb_account.content:
-    label: Cosmos DB Content
-  azurerm_servicebus_queue.contact:
-    label: Contact Queue
-  azurerm_communication_service.email:
-    label: Communication Services
-  azurerm_aadb2c_directory.customers:
-    label: Entra External ID
   tv_azurerm_internet.github:
     label: GitHub Actions
-  azurerm_user_assigned_identity.github_deploy:
-    label: Deploy Identity (OIDC)
-  azurerm_application_insights.site:
-    label: Application Insights
-  azurerm_cdn_frontdoor_firewall_policy.waf:
-    label: Front Door WAF Policy
-  azurerm_cdn_frontdoor_profile.edge:
-    label: Azure Front Door
-  azurerm_dns_zone.site:
-    label: Azure DNS
-  azurerm_log_analytics_workspace.site:
-    label: Log Analytics
-  azurerm_private_dns_zone.privatelink:
-    label: Private DNS Zones
 connect:
   azurerm_static_web_app.site:
   - azurerm_linux_function_app.api: Linked backend /api
   azurerm_private_endpoint.cosmos:
   - azurerm_cosmosdb_account.content: HTTPS 443
+  tv_azurerm_users.visitors:
+  - azurerm_dns_zone.site: DNS
+  - azurerm_aadb2c_directory.customers: Sign in
+  azurerm_cdn_frontdoor_profile.edge:
+  - azurerm_storage_container.media: Media files
+  tv_azurerm_internet.github:
+  - azurerm_static_web_app.site: Deploy site
+  - azurerm_linux_function_app.api: Deploy API
+  azurerm_linux_function_app.contact:
+  - azurerm_private_endpoint.service_bus: AMQP 5671
 flows:
   Visit:
     description: A visitor loads the site and signs in

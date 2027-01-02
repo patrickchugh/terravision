@@ -6,46 +6,6 @@ update:
   google_compute_subnetwork.functions:
     ip_cidr_range: 10.40.0.0/24
     label: Subnet Functions (Private Google Access)
-  google_bigquery_dataset.finance:
-    label: BigQuery Finance
-  google_cloud_run_v2_job.reconcile:
-    label: Cloud Run Job Reconcile
-  google_cloud_run_v2_service.approvals:
-    label: Cloud Run Approvals
-  google_cloud_scheduler_job.nightly:
-    label: Cloud Scheduler Nightly
-  google_cloudfunctions2_function.extract:
-    label: Cloud Functions Extract
-  google_cloudfunctions2_function.validate:
-    label: Cloud Functions Validate
-  google_compute_router.egress:
-    label: Cloud Router Egress
-  google_compute_router_nat.egress:
-    label: Cloud NAT Egress
-  google_document_ai_processor.invoice_parser:
-    label: Document AI Invoice Parser
-  google_eventarc_trigger.invoice_extracted:
-    label: Eventarc Invoice Extracted
-  google_eventarc_trigger.invoice_uploaded:
-    label: Eventarc Invoice Uploaded
-  google_firestore_database.invoices:
-    label: Firestore Invoices
-  google_kms_key_ring.invoices:
-    label: Cloud KMS Invoices
-  google_logging_project_sink.functions:
-    label: Log Sink Functions
-  google_pubsub_subscription.to_bigquery:
-    label: Subscription To Bigquery
-  google_pubsub_topic.invoice_dead_letter:
-    label: Pub/Sub Invoice Dead Letter
-  google_pubsub_topic.invoice_extracted:
-    label: Pub/Sub Invoice Extracted
-  google_secret_manager_secret.erp_token:
-    label: Secret Manager Erp Token
-  google_storage_bucket.invoice_uploads:
-    label: Cloud Storage Invoice Uploads
-  google_workflows_workflow.approval:
-    label: Workflows Approval
 connect:
   tv_gcp_users_icon.suppliers:
   - google_storage_bucket.invoice_uploads: Signed URL upload
@@ -53,6 +13,19 @@ connect:
   - google_pubsub_topic.invoice_dead_letter: After 5 attempts
   google_pubsub_subscription.to_bigquery:
   - google_bigquery_dataset.finance: BigQuery subscription
+  google_storage_bucket.invoice_uploads:
+  - google_eventarc_trigger.invoice_uploaded: Object finalised
+  google_cloudfunctions2_function.extract:
+  - google_document_ai_processor.invoice_parser: Parse PDF
+  - google_firestore_database.invoices: Save fields
+  google_cloudfunctions2_function.validate:
+  - google_workflows_workflow.approval: Over the limit
+  tv_gcp_users_icon.finance_team:
+  - google_cloud_run_v2_service.approvals: Approve
+  google_compute_router_nat.egress:
+  - tv_gcp_server.erp_api: HTTPS 443
+  google_cloud_scheduler_job.nightly:
+  - google_cloud_run_v2_job.reconcile: Nightly
 flows:
   Extract:
     description: A supplier's invoice is read automatically

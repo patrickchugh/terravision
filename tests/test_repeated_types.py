@@ -8,7 +8,17 @@
 
 import pytest
 
-from modules import drawing, graphmaker, helpers
+from modules import annotations, drawing, graphmaker, helpers
+from modules.config.resource_handler_configs_aws import (
+    RESOURCE_HANDLER_CONFIGS as AWS_CONFIGS,
+)
+from modules.config.resource_handler_configs_azure import (
+    RESOURCE_HANDLER_CONFIGS as AZURE_CONFIGS,
+)
+from modules.config.resource_handler_configs_gcp import (
+    RESOURCE_HANDLER_CONFIGS as GCP_CONFIGS,
+)
+from modules.resource_transformers import apply_transformation_pipeline
 
 
 @pytest.fixture
@@ -30,7 +40,7 @@ def _roles_and_functions(n):
     graph["aws_dynamodb_table.orders"] = []
     graph["aws_lambda_function.f0"].append("aws_sqs_queue.jobs")
     graph["aws_sqs_queue.jobs"] = []
-    return {"graphdict": graph, "hidden": []}
+    return {"graphdict": graph, "hidden": [], "meta_data": {}}
 
 
 def test_many_arrows_between_boxes_become_one_line(boxes):
@@ -58,6 +68,21 @@ def test_a_few_arrows_stay_as_they_are(boxes):
     tfdata = _roles_and_functions(2)
     drawing._plan_box_links(tfdata)
     assert tfdata["box_links"] == []
+
+
+@pytest.mark.parametrize("marked", ["label", "step"])
+def test_an_arrow_with_a_label_or_a_step_keeps_its_own_line(boxes, marked):
+    """One line for the whole box cannot show them: they used to vanish."""
+    tfdata = _roles_and_functions(4)
+    arrow = ("aws_lambda_function.f1", "aws_dynamodb_table.orders")
+    if marked == "label":
+        tfdata["meta_data"][arrow[0]] = {"edge_labels": [{arrow[1]: "Saves order"}]}
+    else:
+        tfdata["flow_edge_steps"] = {arrow: [1]}
+    drawing._plan_box_links(tfdata)
+    assert not drawing._in_box_link(tfdata, *arrow)
+    # The other three are still one line
+    assert ("aws_group.aws_lambda_function", arrow[1], 3) in tfdata["box_links"]
 
 
 def _simplify(graph):
@@ -238,3 +263,72 @@ def test_repeated_types_are_boxed_after_resources_are_placed():
     graph["aws_subnet.a"] = []
     tfdata = graphmaker.group_repeated_types(_aws(graph))
     assert len(tfdata["graphdict"]["aws_group.aws_sqs_queue"]) == 10
+
+
+@pytest.mark.parametrize("count,boxed", [(1, False), (2, True)])
+@pytest.mark.parametrize(
+    "configs,resource_type,box",
+    [
+        (AWS_CONFIGS["aws_"], "aws_iam_role", "aws_group.iam_roles"),
+        (AWS_CONFIGS["aws_"], "aws_iam_policy", "aws_group.iam_policies"),
+        (
+            AZURE_CONFIGS["azurerm_"],
+            "azurerm_storage_account",
+            "azurerm_group.shared_services",
+        ),
+        (
+            GCP_CONFIGS["google_"],
+            "google_secret_manager_secret",
+            "tv_gcp_logical_group.shared_services",
+        ),
+        (
+            GCP_CONFIGS["google_compute_global_forwarding_rule"],
+            "google_compute_url_map",
+            "tv_gcp_load_balancer.http_load_balancer",
+        ),
+    ],
+)
+def test_a_group_box_needs_two(configs, resource_type, box, count, boxed):
+    """A box around a single icon only adds clutter, on any cloud."""
+    nodes = [f"{resource_type}.r{i}" for i in range(count)]
+    graph = apply_transformation_pipeline(
+        {"graphdict": {n: [] for n in nodes}, "meta_data": {}},
+        configs["transformations"],
+    )["graphdict"]
+    assert graph.get(box) == (nodes if boxed else None)
+    assert set(nodes) <= set(graph)
+
+
+def test_the_iam_icon_on_its_own_is_drawn_without_a_box():
+    graph = apply_transformation_pipeline(
+        {"graphdict": {"aws_s3_bucket.b": []}, "meta_data": {}},
+        AWS_CONFIGS["aws_"]["transformations"],
+    )["graphdict"]
+    assert graph == {"aws_s3_bucket.b": [], "tv_aws_iam.iam": []}
+
+
+@pytest.mark.parametrize("name", ["tv_aws_iam.iam", "aws_iam_group.of_services"])
+def test_the_iam_icon_can_be_removed_by_its_new_or_old_name(name):
+    tfdata = {
+        "graphdict": {"aws_s3_bucket.b": []},
+        "meta_data": {},
+        "annotations": {"remove": [name]},
+    }
+    graph = apply_transformation_pipeline(
+        annotations.use_internal_names(tfdata), AWS_CONFIGS["aws_"]["transformations"]
+    )["graphdict"]
+    assert graph == {"aws_s3_bucket.b": []}
+
+
+def test_an_automatic_group_left_with_one_member_loses_its_box():
+    """The other member went to a group of the user's own."""
+    graph = {
+        "aws_group.mine": ["aws_kms_key.a", "aws_sqs_queue.q"],
+        "aws_group.shared_services": ["aws_kms_key.a", "aws_kms_key.b"],
+        **{n: [] for n in ("aws_kms_key.a", "aws_kms_key.b", "aws_sqs_queue.q")},
+    }
+    tfdata = {**_aws(graph), "annotations": {"add": {"aws_group.mine": {}}}}
+    result = graphmaker.place_annotation_groups(tfdata)["graphdict"]
+    assert "aws_group.shared_services" not in result
+    assert "aws_kms_key.b" in result
+    assert result["aws_group.mine"] == ["aws_kms_key.a", "aws_sqs_queue.q"]

@@ -25,9 +25,6 @@
   "google_sql_database.app_db": [
     "tv_google_sql_postgres.postgres"
   ],
-  "tv_google_sql_postgres.postgres": [
-    "google_compute_instance.app"
-  ],
   "google_sql_user.app_user": [
     "tv_google_sql_postgres.postgres"
   ],
@@ -35,6 +32,9 @@
     "google_compute_subnetwork.app"
   ],
   "tv_gcp_zone.us_central1_a": [
+    "google_compute_instance.app"
+  ],
+  "tv_google_sql_postgres.postgres": [
     "google_compute_instance.app"
   ]
 }

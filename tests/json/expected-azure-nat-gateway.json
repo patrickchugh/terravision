@@ -1,0 +1,46 @@
+{
+  "azurerm_linux_virtual_machine.db": [
+    "azurerm_network_interface.db"
+  ],
+  "azurerm_linux_virtual_machine.vm": [
+    "azurerm_nat_gateway.egress",
+    "azurerm_network_interface.vm"
+  ],
+  "azurerm_linux_virtual_machine_scale_set.web": [
+    "azurerm_nat_gateway.egress"
+  ],
+  "azurerm_nat_gateway.egress": [
+    "azurerm_public_ip.egress"
+  ],
+  "azurerm_network_interface.db": [
+    "azurerm_linux_virtual_machine.db"
+  ],
+  "azurerm_network_interface.vm": [
+    "azurerm_linux_virtual_machine.vm"
+  ],
+  "azurerm_public_ip.egress": [
+    "tv_azurerm_internet.internet"
+  ],
+  "azurerm_resource_group.rg": [
+    "azurerm_nat_gateway.egress",
+    "azurerm_public_ip.egress",
+    "azurerm_virtual_network.main"
+  ],
+  "azurerm_subnet.apps": [
+    "azurerm_linux_virtual_machine.vm",
+    "azurerm_network_interface.vm"
+  ],
+  "azurerm_subnet.isolated": [
+    "azurerm_linux_virtual_machine.db",
+    "azurerm_network_interface.db"
+  ],
+  "azurerm_subnet.web": [
+    "azurerm_linux_virtual_machine_scale_set.web"
+  ],
+  "azurerm_virtual_network.main": [
+    "azurerm_subnet.apps",
+    "azurerm_subnet.isolated",
+    "azurerm_subnet.web"
+  ],
+  "tv_azurerm_internet.internet": []
+}

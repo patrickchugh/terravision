@@ -1,11 +1,6 @@
 {
   "aws_cloudwatch_log_group.cloudwatch": [
-    "aws_kinesis_firehose_delivery_stream.main",
     "aws_lambda_function.transform"
-  ],
-  "aws_group.shared_services": [
-    "aws_cloudwatch_log_group.cloudwatch",
-    "aws_iam_group.of_services"
   ],
   "aws_iam_role.firehose_role": [
     "aws_iam_role_policy.firehose_lambda",
@@ -22,17 +17,31 @@
     "aws_s3_bucket.destination",
     "aws_s3_bucket.errors"
   ],
-  "aws_kinesis_firehose_delivery_stream.main": [],
+  "aws_kinesis_firehose_delivery_stream.main": [
+    "aws_cloudwatch_log_group.cloudwatch",
+    "aws_lambda_function.transform",
+    "aws_s3_bucket.destination"
+  ],
   "aws_lambda_function.transform": [
     "aws_cloudwatch_log_group.cloudwatch",
-    "aws_iam_role_policy.firehose_lambda",
-    "aws_kinesis_firehose_delivery_stream.main"
+    "aws_iam_role_policy.firehose_lambda"
   ],
   "aws_s3_bucket.destination": [
-    "aws_iam_role_policy.firehose_s3",
-    "aws_kinesis_firehose_delivery_stream.main"
+    "aws_iam_role_policy.firehose_s3"
   ],
   "aws_s3_bucket.errors": [
     "aws_iam_role_policy.firehose_s3"
+  ],
+  "tv_aws_group.iam_policies": [
+    "aws_iam_role_policy.firehose_lambda",
+    "aws_iam_role_policy.firehose_s3"
+  ],
+  "tv_aws_group.iam_roles": [
+    "aws_iam_role.firehose_role",
+    "aws_iam_role.lambda_role"
+  ],
+  "tv_aws_group.shared_services": [
+    "aws_cloudwatch_log_group.cloudwatch",
+    "tv_aws_iam.iam"
   ]
 }

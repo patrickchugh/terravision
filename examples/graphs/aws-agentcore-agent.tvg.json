@@ -3,7 +3,7 @@
     "aws_cognito_user_pool.customers",
     "aws_bedrockagentcore_workload_identity.this"
   ],
-  "aws_group.bedrock_agentcore": [
+  "tv_aws_group.bedrock_agentcore": [
     "aws_bedrockagentcore_workload_identity.this",
     "aws_bedrockagentcore_agent_runtime.assistant",
     "aws_bedrockagentcore_memory.conversations",
@@ -63,7 +63,7 @@
   "aws_bedrockagentcore_online_evaluation_config.live": [
     "aws_cloudwatch_log_group.agent_traces"
   ],
-  "aws_group.shared_services": [
+  "tv_aws_group.shared_services": [
     "aws_cloudwatch_log_group.agent_traces",
     "aws_kms_key.agent"
   ],

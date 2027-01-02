@@ -40,7 +40,8 @@
   "google_cloud_run_v2_service.api": [
     "google_redis_instance.cache",
     "google_compute_forwarding_rule.psc_cloud_sql",
-    "google_compute_global_forwarding_rule.psc_google_apis"
+    "google_compute_global_forwarding_rule.psc_google_apis",
+    "google_compute_router_nat.egress"
   ],
   "google_compute_forwarding_rule.psc_cloud_sql": [
     "google_sql_database_instance.postgres"
@@ -58,10 +59,14 @@
     "google_cloudfunctions2_function.processor"
   ],
   "google_cloudfunctions2_function.processor": [
-    "google_compute_global_forwarding_rule.psc_google_apis"
+    "google_compute_global_forwarding_rule.psc_google_apis",
+    "google_compute_router_nat.egress"
   ],
   "google_compute_router.egress": [
     "google_compute_router_nat.egress"
+  ],
+  "google_compute_router_nat.egress": [
+    "tv_gcp_internet.internet"
   ],
   "tv_gcp_logical_group.delivery": [
     "google_cloudbuildv2_repository.api",
@@ -79,5 +84,10 @@
   ],
   "google_secret_manager_secret.db_password": [],
   "google_kms_key_ring.data": [],
-  "google_logging_project_sink.api_logs": []
+  "google_logging_project_sink.api_logs": [],
+  "tv_gcp_logical_group.shared_services": [
+    "google_secret_manager_secret.db_password",
+    "google_kms_key_ring.data",
+    "google_logging_project_sink.api_logs"
+  ]
 }

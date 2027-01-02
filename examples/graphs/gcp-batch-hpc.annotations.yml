@@ -8,49 +8,23 @@ update:
     label: Subnet Compute (Private Google Access)
   google_compute_subnetwork.portal:
     ip_cidr_range: 10.100.64.0/26
-  google_compute_instance.spot_worker~1:
-    label: Spot VMs Spot Worker
-  google_compute_instance.spot_worker~2:
-    label: Spot VMs Spot Worker
-  google_compute_instance.spot_worker~3:
-    label: Spot VMs Spot Worker
-  google_artifact_registry_repository.engine:
-    label: Artifact Registry Engine
-  google_batch_job.monte_carlo:
-    label: Batch Job Monte Carlo
-  google_bigquery_dataset.risk:
-    label: BigQuery Risk
-  google_bigquery_table.market_data:
-    label: BigQuery Table Market Data
-  google_bigquery_table.risk_results:
-    label: BigQuery Table Risk Results
-  google_cloud_run_v2_service.risk_portal:
-    label: Cloud Run Risk Portal
-  google_cloud_scheduler_job.nightly_risk:
-    label: Cloud Scheduler Nightly Risk
-  google_cloudbuild_trigger.engine:
-    label: Cloud Build Engine
-  google_kms_key_ring.risk:
-    label: Cloud KMS Risk
-  google_logging_project_sink.batch:
-    label: Log Sink Batch
-  google_looker_instance.risk_reports:
-    label: Looker Risk Reports
-  google_lustre_instance.scratch:
-    label: Managed Lustre Scratch
-  google_pubsub_topic.run_status:
-    label: Pub/Sub Run Status
-  google_secret_manager_secret.market_feed:
-    label: Secret Manager Market Feed
-  google_storage_bucket.scenarios:
-    label: Cloud Storage Scenarios
-  google_workflows_workflow.risk_run:
-    label: Workflows Risk Run
 connect:
   google_compute_instance.spot_worker~1:
   - google_lustre_instance.scratch: Lustre mount
+  - google_bigquery_table.risk_results: Results
   google_bigquery_table.market_data:
   - google_storage_bucket.scenarios: Export
+  tv_gcp_users_icon.risk_analysts:
+  - google_cloud_run_v2_service.risk_portal: Ad-hoc run
+  google_cloud_scheduler_job.nightly_risk:
+  - google_workflows_workflow.risk_run: Market close
+  google_workflows_workflow.risk_run:
+  - google_batch_job.monte_carlo: Submit job
+  - google_pubsub_topic.run_status: Run status
+  google_looker_instance.risk_reports:
+  - google_bigquery_table.risk_results: SQL queries
+  google_cloudbuild_trigger.engine:
+  - google_artifact_registry_repository.engine: Push image
 flows:
   Run:
     description: The nightly risk run

@@ -26,7 +26,7 @@
   "tv_aws_internet.github": [
     "aws_codeconnections_connection.github"
   ],
-  "aws_group.release_pipeline": [
+  "tv_aws_group.release_pipeline": [
     "aws_codeconnections_connection.github",
     "aws_codepipeline.site",
     "aws_codebuild_project.build",
@@ -67,7 +67,7 @@
   "aws_chatbot_slack_channel_configuration.web_team": [
     "tv_aws_users.developers"
   ],
-  "aws_group.shared_services": [
+  "tv_aws_group.shared_services": [
     "aws_acm_certificate.site",
     "aws_kms_key.artifacts",
     "aws_cloudwatch_log_group.builds"

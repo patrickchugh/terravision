@@ -1113,3 +1113,53 @@ def test_restapi_error_keeps_what_the_server_said(monkeypatch):
     with pytest.raises(llm.requests.HTTPError) as err:
         llm._stream_restapi_text("prompt")
     assert "401" in str(err.value) and "Invalid API key" in str(err.value)
+
+
+def test_every_section_keeps_only_what_the_graph_has():
+    graph = {"aws_lambda_function.a": ["aws_s3_bucket.b"], "aws_s3_bucket.b": []}
+    a, b, users = "aws_lambda_function.a", "aws_s3_bucket.b", "tv_aws_users.users"
+    steps = [
+        {"resource": f"{users} -> {a}"},
+        {"resource": f"{b} -> {a}"},
+        {"resource": f"{a} -> aws_x.y"},
+        {"resource": "aws_x.y"},
+        {"resource": b},
+        "not a step",
+    ]
+    raw = {
+        "title": "T",
+        "add": [users, 5],
+        "connect": {a: [{b: "writes"}, "aws_x.y"], b: [a, users], "aws_x.y": [a]},
+        "disconnect": {b: [a]},
+        "update": {a: {"label": "L"}, "aws_x.y": {}},
+        "remove": ["aws_iam*", b, "aws_x.y", 7],
+        "flows": {"f": {"color": "red", "steps": steps}, "g": {"steps": [{}]}, "h": 1},
+    }
+    cleaned, warnings = llm._validate_against_graphdict(raw, graph)
+    assert cleaned == {
+        "title": "T",
+        "add": [users, 5],
+        "connect": {a: [{b: "writes"}], b: [users]},
+        "disconnect": {b: [a]},
+        "update": {a: {"label": "L"}},
+        "remove": ["aws_iam*", b],
+        "flows": {"f": {"color": "red", "steps": [steps[0], steps[4]]}},
+    }
+    assert warnings == [
+        f"AI connect: dropping unknown target 'aws_x.y' under '{a}'",
+        f"AI connect: dropping label for non-existent edge '{b}' -> '{a}' "
+        "(graphdict has no such connection)",
+        "AI connect: dropping unknown source resource 'aws_x.y'",
+        "AI update: dropping unknown source resource 'aws_x.y'",
+        "AI remove: dropping unknown node 'aws_x.y'",
+        f"AI flow 'f': dropping edge step '{b} -> {a}' "
+        "(graphdict has no such connection)",
+        f"AI flow 'f': dropping edge step with unknown endpoints '{a} -> aws_x.y'",
+        "AI flow 'f': dropping step with unknown resource 'aws_x.y'",
+        "AI flow 'g': dropping step with unknown resource ''",
+    ]
+    assert llm._summarize_validation(raw, cleaned) == (
+        "connect: 2/5 kept; disconnect: 1/1 kept; update: 1/2 kept; "
+        "remove: 2/4 kept; flows: 1/3 kept (2/7 steps); add: 2/2 kept; "
+        "title: applied"
+    )

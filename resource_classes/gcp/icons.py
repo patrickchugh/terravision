@@ -171,6 +171,12 @@ class Web3(_GCP):
     _icon = "web3.png"
 
 
+class Internet(_GCP):
+    _type = "terravision"
+    _icon_dir = "resource_images/gcp/terravision"
+    _icon = "internet.png"
+
+
 class Users(_GCP):
     _type = "terravision"
     _icon_dir = "resource_images/gcp/terravision"

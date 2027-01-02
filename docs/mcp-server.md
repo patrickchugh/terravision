@@ -252,7 +252,7 @@ has `annotations`, a YAML file holding the title and flows, so
 `terravision draw --source <name>.tvg.json --annotate <name>.annotations.yml` draws the same
 diagram, and a step that draws no badge (a missing node or arrow, a container) is listed in
 `warnings`. `edge_labels` puts a few words on arrows the graph already has, keyed by arrow:
-`{"aws_ecs_fargate.app -> tv_aws_rds_sqlserver.db": "Reads orders"}` (rule 11); a label never adds an
+`{"tv_aws_ecs_fargate.app -> tv_aws_rds_sqlserver.db": "Reads orders"}` (rule 11); a label never adds an
 arrow, and one that is not drawn is listed in `warnings`. Labels are saved in the same
 `.annotations.yml`, under `connect`. `attributes` sets attributes on nodes the graph already has,
 as an annotation file's `update` section does; use it to give networks and subnets realistic CIDR
@@ -293,8 +293,10 @@ or `generate_diagram` for those, which also write a self-contained SVG that work
 
 Two optional extras for a review:
 
-- `statefile`: the path to a Terraform state (`terraform state pull` or `terraform show -json` output). Each resource then shows its deployed values (ARNs, IDs, endpoints) beside the plan's. Secrets are replaced with `(sensitive)`. Assistants pass the path and never open the file, which holds secrets.
-- `security`: `auto`, `checkov` or `trivy`. Runs that scanner on the plan and marks its findings on the page: a warning sign with the count on each resource, a **Findings** tab, and a **Security** button listing them all. Fails with an error if the scanner is not installed.
+- `statefile`: the path to a Terraform state (`terraform state pull` or `terraform show -json` output). Each resource then shows its deployed values (ARNs, IDs, endpoints) beside the plan's. Secrets are replaced with `(sensitive)`. Assistants pass the path and never open the file, which holds secrets. The page marks and lists what differs from the code, and the result has the same in `differences`: `changed` (attribute, the code's value and the deployed one), `only_in_code` and `only_in_state`.
+- `security`: `auto`, `checkov` or `trivy`. Runs that scanner on the plan and marks its findings on the page: a warning sign with the count on each resource, a **Findings** tab, and a **Security** button listing them all. Fails with an error if the scanner is not installed. The result has them in `findings`, worst first.
+
+With either, `findings_path` is a file with everything ([its format](usage-guide.md#terravision-visualise)). The result itself carries at most 50 findings and 50 changed values, with `findings_total` and `changed_total`, so an assistant can write an action list for the team that owns the code without reading the page.
 
 ### `open_diagram_file`
 
@@ -334,7 +336,7 @@ permissions beyond writing to the clipboard.
 | `simplified` | Drop networking containers and show only services |
 | `annotate` | Path to a `terravision.yml` [annotation file](annotations.md) |
 | `upgrade` | Run `terraform init -upgrade` to refresh modules |
-| `mockcreds` | Plan AWS or Google Cloud code with placeholder credentials, for a sandbox with no cloud access (also tried automatically when a plan fails for lack of credentials) |
+| `mockcreds` | Plan with placeholder credentials, for a sandbox with no cloud access (also tried automatically when a plan fails for lack of credentials) |
 
 `generate_diagram` and `generate_interactive_html` also take `outfile`, `use_tf_names`,
 `use_resource_names`, `fontsize`, `iconsize` and `title` (overrides a title in the annotation file);

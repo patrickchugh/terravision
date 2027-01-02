@@ -107,7 +107,7 @@
   "tv_azurerm_internet.partners": [
     "azurerm_traffic_manager_profile.api"
   ],
-  "azurerm_group.shared_services": [
+  "tv_azurerm_group.shared_services": [
     "azurerm_log_analytics_workspace.global",
     "azurerm_application_insights.global",
     "azurerm_container_registry.images"

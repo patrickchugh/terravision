@@ -5,49 +5,12 @@
   "aws_alb.elb~2": [
     "tv_aws_fargate.ecs~1"
   ],
-  "aws_az.availability_zone_apse2_az1": [
-    "module.az1_subnets[\"data-1\"].aws_subnet.this",
-    "module.az1_subnets[\"data-2\"].aws_subnet.this",
-    "module.az1_subnets[\"pub-1\"].aws_subnet.this",
-    "module.az1_subnets[\"pub-2\"].aws_subnet.this",
-    "module.az1_subnets[\"pvt-1\"].aws_subnet.this",
-    "module.az1_subnets[\"pvt-2\"].aws_subnet.this",
-    "module.az1_subnets[\"vpce-1\"].aws_subnet.this",
-    "module.az1_subnets[\"vpce-2\"].aws_subnet.this"
-  ],
-  "aws_az.availability_zone_apse2_az3": [
-    "module.az2_subnets[\"data-1\"].aws_subnet.this",
-    "module.az2_subnets[\"data-2\"].aws_subnet.this",
-    "module.az2_subnets[\"pub-1\"].aws_subnet.this",
-    "module.az2_subnets[\"pub-2\"].aws_subnet.this",
-    "module.az2_subnets[\"pvt-1\"].aws_subnet.this",
-    "module.az2_subnets[\"pvt-2\"].aws_subnet.this",
-    "module.az2_subnets[\"vpce-1\"].aws_subnet.this",
-    "module.az2_subnets[\"vpce-2\"].aws_subnet.this"
-  ],
   "aws_cloudwatch_log_group.cloudwatch": [
     "module.mkhan-test_ecr_repository.aws_ecr_repository.this",
     "module.pgadmin_ecr_repository.aws_ecr_repository.this"
   ],
   "aws_default_route_table.main": [],
   "aws_ecs_cluster.ecs": [],
-  "aws_group.iam_policies": [
-    "aws_iam_role_policy.ecs_pgadmin_exec_secrets",
-    "aws_iam_role_policy.ecs_task_role_policy"
-  ],
-  "aws_group.iam_roles": [
-    "aws_iam_role.bastion",
-    "aws_iam_role.ecs_pgadmin_task_execution_role",
-    "aws_iam_role.ecs_task_role",
-    "module.mkhan-test_aws_rds.aws_iam_role.rds_enhanced_monitoring"
-  ],
-  "aws_group.shared_services": [
-    "aws_cloudwatch_log_group.cloudwatch",
-    "aws_iam_group.of_services",
-    "aws_secretsmanager_secret.secretsmanager",
-    "module.mkhan-test_ecr_repository.aws_ecr_repository.this",
-    "module.pgadmin_ecr_repository.aws_ecr_repository.this"
-  ],
   "aws_iam_instance_profile.bastion": [
     "module.ssm_bastion_host.aws_instance.bastion"
   ],
@@ -216,6 +179,7 @@
     "module.mkhan-test_s3_documents.aws_s3_bucket.this"
   ],
   "module.mkhan-test_s3_documents.aws_s3_bucket_logging.this[0]~1": [
+    "module.mkhan-test_s3_access_logs.aws_s3_bucket.this",
     "module.mkhan-test_s3_documents.aws_s3_bucket.this"
   ],
   "module.mkhan-test_s3_documents.aws_s3_bucket_policy.this[0]~1": [
@@ -238,6 +202,7 @@
     "module.mkhan-test_s3_frontend.aws_s3_bucket.this"
   ],
   "module.mkhan-test_s3_frontend.aws_s3_bucket_logging.this[0]~1": [
+    "module.mkhan-test_s3_access_logs.aws_s3_bucket.this",
     "module.mkhan-test_s3_frontend.aws_s3_bucket.this"
   ],
   "module.mkhan-test_s3_frontend.aws_s3_bucket_policy.this[0]~1": [
@@ -260,6 +225,7 @@
     "module.mkhan-test_s3_guides.aws_s3_bucket.this"
   ],
   "module.mkhan-test_s3_guides.aws_s3_bucket_logging.this[0]~1": [
+    "module.mkhan-test_s3_access_logs.aws_s3_bucket.this",
     "module.mkhan-test_s3_guides.aws_s3_bucket.this"
   ],
   "module.mkhan-test_s3_guides.aws_s3_bucket_policy.this[0]~1": [
@@ -282,6 +248,7 @@
     "module.mkhan-test_s3_images.aws_s3_bucket.this"
   ],
   "module.mkhan-test_s3_images.aws_s3_bucket_logging.this[0]~1": [
+    "module.mkhan-test_s3_access_logs.aws_s3_bucket.this",
     "module.mkhan-test_s3_images.aws_s3_bucket.this"
   ],
   "module.mkhan-test_s3_images.aws_s3_bucket_policy.this[0]~1": [
@@ -294,8 +261,8 @@
     "module.mkhan-test_s3_images.aws_s3_bucket.this"
   ],
   "module.mkhan-test_vpc.aws_vpc.this": [
-    "aws_az.availability_zone_apse2_az1",
-    "aws_az.availability_zone_apse2_az3",
+    "tv_aws_az.availability_zone_apse2_az1",
+    "tv_aws_az.availability_zone_apse2_az3",
     "aws_default_route_table.main",
     "aws_internet_gateway.igw",
     "aws_lb.elb",
@@ -339,6 +306,26 @@
   "random_password.pgadmin_task": [
     "aws_secretsmanager_secret.secretsmanager"
   ],
+  "tv_aws_az.availability_zone_apse2_az1": [
+    "module.az1_subnets[\"data-1\"].aws_subnet.this",
+    "module.az1_subnets[\"data-2\"].aws_subnet.this",
+    "module.az1_subnets[\"pub-1\"].aws_subnet.this",
+    "module.az1_subnets[\"pub-2\"].aws_subnet.this",
+    "module.az1_subnets[\"pvt-1\"].aws_subnet.this",
+    "module.az1_subnets[\"pvt-2\"].aws_subnet.this",
+    "module.az1_subnets[\"vpce-1\"].aws_subnet.this",
+    "module.az1_subnets[\"vpce-2\"].aws_subnet.this"
+  ],
+  "tv_aws_az.availability_zone_apse2_az3": [
+    "module.az2_subnets[\"data-1\"].aws_subnet.this",
+    "module.az2_subnets[\"data-2\"].aws_subnet.this",
+    "module.az2_subnets[\"pub-1\"].aws_subnet.this",
+    "module.az2_subnets[\"pub-2\"].aws_subnet.this",
+    "module.az2_subnets[\"pvt-1\"].aws_subnet.this",
+    "module.az2_subnets[\"pvt-2\"].aws_subnet.this",
+    "module.az2_subnets[\"vpce-1\"].aws_subnet.this",
+    "module.az2_subnets[\"vpce-2\"].aws_subnet.this"
+  ],
   "tv_aws_fargate.ecs~1": [
     "aws_cloudwatch_log_group.cloudwatch",
     "aws_ecs_cluster.ecs",
@@ -352,6 +339,23 @@
     "aws_secretsmanager_secret.secretsmanager",
     "module.mkhan-test_ecr_repository.aws_ecr_repository.this",
     "module.pgadmin_ecr_repository.aws_ecr_repository.this"
+  ],
+  "tv_aws_group.iam_policies": [
+    "aws_iam_role_policy.ecs_pgadmin_exec_secrets",
+    "aws_iam_role_policy.ecs_task_role_policy"
+  ],
+  "tv_aws_group.iam_roles": [
+    "aws_iam_role.bastion",
+    "aws_iam_role.ecs_pgadmin_task_execution_role",
+    "aws_iam_role.ecs_task_role",
+    "module.mkhan-test_aws_rds.aws_iam_role.rds_enhanced_monitoring"
+  ],
+  "tv_aws_group.shared_services": [
+    "aws_cloudwatch_log_group.cloudwatch",
+    "aws_secretsmanager_secret.secretsmanager",
+    "module.mkhan-test_ecr_repository.aws_ecr_repository.this",
+    "module.pgadmin_ecr_repository.aws_ecr_repository.this",
+    "tv_aws_iam.iam"
   ],
   "tv_aws_internet.internet": [],
   "tv_aws_users.users": [

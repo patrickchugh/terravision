@@ -27,7 +27,7 @@ def assert_graphs_equal_az_independent(actual: dict, expected: dict) -> None:
     The graph structure is identical — each AZ has the same shape of children —
     just the specific AZ-to-subnet binding may be rotated.
     """
-    az_prefix = "aws_az."
+    az_prefix = "tv_aws_az."
 
     actual_az = {k: sorted(v) for k, v in actual.items() if k.startswith(az_prefix)}
     actual_rest = {k: v for k, v in actual.items() if not k.startswith(az_prefix)}
@@ -177,6 +177,18 @@ def test_help() -> None:
             "firehose-lambda-tfdata.json",
             "expected-firehose-lambda.json",
         ),
+        (
+            "firehose-sources-tfdata.json",
+            "expected-firehose-sources.json",
+        ),
+        (
+            "gcp-cloud-nat-tfdata.json",
+            "expected-gcp-cloud-nat.json",
+        ),
+        (
+            "azure-nat-gateway-tfdata.json",
+            "expected-azure-nat-gateway.json",
+        ),
         # Azure patterns
         (
             "azure-vm-vmss-tfdata.json",
@@ -250,6 +262,18 @@ def test_help() -> None:
         (
             "agentcore-tfdata.json",
             "expected-agentcore.json",
+        ),
+        # The same on Azure AI Foundry and on Google Cloud (issue #336): one
+        # box for the agent platform, one-way arrows from each part to what
+        # it uses, and grants as dashed arrows. Their Terraform is in
+        # tests/fixtures (ai_foundry_agent, agent_engine).
+        (
+            "azure-ai-foundry-agent-tfdata.json",
+            "expected-azure-ai-foundry-agent.json",
+        ),
+        (
+            "gcp-agent-engine-tfdata.json",
+            "expected-gcp-agent-engine.json",
         ),
     ],
 )

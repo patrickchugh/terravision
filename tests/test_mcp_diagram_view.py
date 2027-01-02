@@ -21,9 +21,9 @@ GRAPH = {
     "tv_aws_users.users": ["aws_cloudfront_distribution.cdn"],
     "aws_cloudfront_distribution.cdn": ["aws_alb.api"],
     "aws_vpc.main": ["aws_subnet.app"],
-    "aws_subnet.app": ["aws_alb.api", "aws_ecs_fargate.api"],
-    "aws_alb.api": ["aws_ecs_fargate.api"],
-    "aws_ecs_fargate.api": ["tv_aws_rds_sqlserver.db"],
+    "aws_subnet.app": ["aws_alb.api", "tv_aws_ecs_fargate.api"],
+    "aws_alb.api": ["tv_aws_ecs_fargate.api"],
+    "tv_aws_ecs_fargate.api": ["tv_aws_rds_sqlserver.db"],
 }
 REPLAY_SOURCE = str(Path(__file__).parent / "json" / "bastion-tfdata.json")
 
@@ -692,7 +692,7 @@ def test_extension_keeps_a_chosen_folder():
         (
             "aws",
             {
-                "aws_ecs_fargate",
+                "tv_aws_ecs_fargate",
                 "aws_rds_sqlserver",
                 "aws_alb",
                 "aws_az",
@@ -1008,7 +1008,7 @@ FLOWS = {
         "steps": [
             {"resource": "tv_aws_users.users", "detail": "Customer opens the app"},
             {
-                "resource": "aws_alb.api -> aws_ecs_fargate.api",
+                "resource": "aws_alb.api -> tv_aws_ecs_fargate.api",
                 "detail": "Request -> Fargate task",
             },
             {"resource": "tv_aws_rds_sqlserver.db", "detail": "Order saved"},
@@ -1061,12 +1061,12 @@ def test_saved_flows_redraw_with_the_cli(outdir, monkeypatch):
 
 
 def test_flow_steps_without_a_badge_are_warnings(outdir):
-    flows = {"order": {"steps": [{"resource": "aws_ecs_fargate.missing"}]}}
+    flows = {"order": {"steps": [{"resource": "tv_aws_ecs_fargate.missing"}]}}
     result = mcp_service.run_render_graph(
         GRAPH, outfile="flowwarn", flows=flows, preview=False
     )
     assert result["warnings"] == [
-        "Step 1 of flow 'order' draws no badge: aws_ecs_fargate.missing is not "
+        "Step 1 of flow 'order' draws no badge: tv_aws_ecs_fargate.missing is not "
         "in the graph."
     ]
 
@@ -1108,7 +1108,7 @@ def test_render_graph_labels_arrows_and_saves_them(outdir):
         GRAPH,
         outfile="labels",
         edge_labels={
-            "aws_ecs_fargate.api -> tv_aws_rds_sqlserver.db": "Reads orders",
+            "tv_aws_ecs_fargate.api -> tv_aws_rds_sqlserver.db": "Reads orders",
             "tv_aws_rds_sqlserver.db -> tv_aws_users.users": "Nope",
         },
         preview=False,
@@ -1116,7 +1116,7 @@ def test_render_graph_labels_arrows_and_saves_them(outdir):
     assert "Reads orders" in Path(result["files"]["svg"]).read_text()
     assert "no arrow between them" in result["warnings"][0]
     saved = yaml.safe_load(Path(result["files"]["annotations"]).read_text())
-    assert saved["connect"]["aws_ecs_fargate.api"] == [
+    assert saved["connect"]["tv_aws_ecs_fargate.api"] == [
         {"tv_aws_rds_sqlserver.db": "Reads orders"}
     ]
 
@@ -1155,7 +1155,7 @@ def test_plain_result_asks_the_model_to_offer_flows(outdir):
     labelled = mcp_service.run_render_graph(
         GRAPH,
         outfile="labelled",
-        edge_labels={"aws_alb.api -> aws_ecs_fargate.api": "Routes"},
+        edge_labels={"aws_alb.api -> tv_aws_ecs_fargate.api": "Routes"},
         preview=False,
     )
     # With flows already added, only Terraform is left to offer.

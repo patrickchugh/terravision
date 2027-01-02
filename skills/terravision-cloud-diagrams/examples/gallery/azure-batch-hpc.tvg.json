@@ -67,7 +67,7 @@
   "azurerm_virtual_network_gateway.vpn": [
     "azurerm_local_network_gateway.datacenter"
   ],
-  "azurerm_group.shared_services": [
+  "tv_azurerm_group.shared_services": [
     "azurerm_container_registry.solver_images",
     "azurerm_key_vault.secrets",
     "azurerm_log_analytics_workspace.hpc",

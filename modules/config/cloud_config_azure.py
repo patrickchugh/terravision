@@ -10,13 +10,6 @@ ICON_LIBRARY = "azure"
 # Any resource names with certain prefixes are consolidated into one node
 AZURE_CONSOLIDATED_NODES = [
     {
-        "azurerm_public_ip": {
-            "resource_name": "azurerm_public_ip.public_ip",
-            "import_location": "resource_classes.azure.network",
-            "edge_service": False,
-        }
-    },
-    {
         "azurerm_application_gateway": {
             "resource_name": "azurerm_application_gateway.appgw",
             "import_location": "resource_classes.azure.network",
@@ -202,10 +195,19 @@ AZURE_AUTO_ANNOTATIONS = [
             "arrow": "forward",
         }
     },
+    # Not for the address of a NAT gateway, which points at it: nobody can
+    # come in through one
     {
-        "azurerm_public_ip": {
+        "azurerm_public_ip.": {
             "link": ["tv_azurerm_users.users"],
             "arrow": "reverse",
+            "unless_called": True,
+        }
+    },
+    {
+        "azurerm_public_ip_prefix": {
+            "link": ["tv_azurerm_internet.internet"],
+            "arrow": "forward",
         }
     },
     {
@@ -226,6 +228,66 @@ AZURE_AUTO_ANNOTATIONS = [
             "arrow": "reverse",
         }
     },
+    # Entry points: what nothing else in the diagram calls is opened by the
+    # users themselves. unless_called: these wait until the arrows have their
+    # directions, so a load balancer, gateway or app in front is the way in
+    # instead. An agent is usually called by the web app in front of it.
+    {
+        "azurerm_container_app.": {
+            "link": ["tv_azurerm_users.users"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+            "unless_called": True,
+            "only_if": {"ingress.external_enabled": [True]},
+        }
+    },
+    {
+        "azurerm_linux_web_app.": {
+            "link": ["tv_azurerm_users.users"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+            "unless_called": True,
+            "unless": {"public_network_access_enabled": [False]},
+        }
+    },
+    {
+        "azurerm_windows_web_app.": {
+            "link": ["tv_azurerm_users.users"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+            "unless_called": True,
+            "unless": {"public_network_access_enabled": [False]},
+        }
+    },
+    {
+        "azurerm_cognitive_account_project.": {
+            "link": ["tv_azurerm_users.users"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+            "unless_called": True,
+        }
+    },
+    {
+        "azurerm_ai_foundry_project.": {
+            "link": ["tv_azurerm_users.users"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+            "unless_called": True,
+        }
+    },
+]
+
+# Types whose arrow to an app says where it runs, not who calls it (see
+# unless_called in AZURE_AUTO_ANNOTATIONS)
+AZURE_NOT_CALLERS = [
+    "azurerm_ai_foundry",
+    "azurerm_app_service_plan",
+    "azurerm_cognitive_account",
+    "azurerm_container_app_environment",
+    "azurerm_container_registry",
+    "azurerm_service_plan",
+    "azurerm_user_assigned_identity",
+    "tv_azurerm_foundry",
 ]
 
 # Variant icons for the same service - matches keyword in meta data and changes resource type
@@ -233,6 +295,21 @@ AZURE_AUTO_ANNOTATIONS = [
 # concerned, so they draw as a generic server. The image publisher identifies
 # what the VM actually is; matching on it gives the appliance its real icon.
 AZURE_NODE_VARIANTS = {
+    # One Terraform type for every AI service: its kind says which
+    "azurerm_cognitive_account": {
+        "attribute": "kind",
+        "default": "",
+        "values": {
+            "aiservices": "tv_azurerm_foundry",
+            "computervision": "tv_azurerm_vision",
+            "contentsafety": "tv_azurerm_content_safety",
+            "formrecognizer": "tv_azurerm_document_intelligence",
+            "openai": "tv_azurerm_openai",
+            "speechservices": "tv_azurerm_speech",
+            "textanalytics": "tv_azurerm_language",
+            "texttranslation": "tv_azurerm_translator",
+        },
+    },
     "azurerm_linux_virtual_machine": {
         # Marketplace publisher ids - distinctive enough to match safely, since
         # check_variant() searches the whole metadata blob rather than a
@@ -289,7 +366,10 @@ AZURE_IMPLIED_CONNECTIONS = {
 # Special resources that need custom handling
 # TODO: Migrate to config-driven approach like AWS (see resource_handler_configs_azure.py)
 # For now, keeping manual dict until Azure handlers are refactored
-from modules.config.resource_handler_configs_azure import RESOURCE_HANDLER_CONFIGS
+from modules.config.resource_handler_configs_azure import (
+    AZURE_PERMISSION_LINKS,
+    RESOURCE_HANDLER_CONFIGS,
+)
 
 # Every handled pattern, from the handler configs
 AZURE_SPECIAL_RESOURCES = {
@@ -305,6 +385,9 @@ AZURE_SHARED_SERVICES = [
     "azurerm_storage_account",
 ]
 
+# Boxes that hold most of a diagram (see AWS_OUTERMOST_BOXES)
+AZURE_OUTERMOST_BOXES = ["tv_azurerm_region", "azurerm_resource_group"]
+
 AZURE_ALWAYS_DRAW_LINE = [
     "azurerm_load_balancer",
     "azurerm_application_gateway",
@@ -314,41 +397,6 @@ AZURE_ALWAYS_DRAW_LINE = [
 ]
 
 AZURE_NEVER_DRAW_LINE = ["azurerm_role_assignment"]
-
-# Resources that grant one thing access to another. Each is drawn as a dashed
-# arrow from the identity (from_attribute) to what it may use (to_attribute),
-# labelled with label_attribute's value or the fixed label, instead of as a
-# node. A principal that is a resource's own (system-assigned) identity draws
-# the arrow from that resource. Scopes that are boxes (a resource group, a
-# subscription) draw nothing: an arrow cannot end on a box.
-AZURE_PERMISSION_LINKS = [
-    {
-        "resource_type": "azurerm_role_assignment",
-        "from_attribute": "principal_id",
-        "to_attribute": "scope",
-        # A custom role is named by its azurerm_role_definition's name
-        "label_attribute": "role_definition_name",
-        "label_reference": "role_definition_id",
-    },
-    {
-        "resource_type": "azuread_group_member",
-        "from_attribute": "member_object_id",
-        "to_attribute": "group_object_id",
-        "label": "member",
-    },
-    {
-        "resource_type": "azuread_app_role_assignment",
-        "from_attribute": "principal_object_id",
-        "to_attribute": "resource_object_id",
-        "label": "app role",
-    },
-    {
-        "resource_type": "azuread_directory_role_assignment",
-        "from_attribute": "principal_object_id",
-        "to_attribute": "role_id",
-        "label": "assigned",
-    },
-]
 
 # Identities. An arrow from one of these is a permission, in a graph written
 # by hand as much as in one from Terraform: drawn dashed, and drawn even into
@@ -451,9 +499,35 @@ AZURE_ACRONYMS_LIST = [
     "rg",
     "vnet",
     "api",
+    "ai",
+    "adf",
+    "asg",
+    "ddos",
+    "dns",
+    "dps",
+    "db",
+    "er",
+    "ml",
+    "nat",
+    "vmss",
+    "waf",
+    "https",
+    "hsm",
+    "bi",
+    "cdn",
+    "crm",
+    "erp",
+    "hpc",
 ]
 
 AZURE_NAME_REPLACEMENTS = {
+    "foundry": "AI Foundry",
+    "ai_foundry": "AI Foundry Hub",
+    "ai_foundry_project": "Foundry Project",
+    "cognitive_account_project": "Foundry Project",
+    "cognitive_account_rai_policy": "Content Filter",
+    "cognitive_deployment": "Model Deployment",
+    "openai": "Azure OpenAI",
     "virtual_machine": "VM",
     "linux_virtual_machine": "Linux VM",
     "virtual_network": "VNet",
@@ -470,7 +544,81 @@ AZURE_NAME_REPLACEMENTS = {
     "app_service": "App Service",
     "function_app": "Function",
     "lb": "Load Balancer",
+    # Service names, used at the start of every type of that service
+    "eventhub": "Event Hub",
+    "eventgrid": "Event Grid",
+    "servicebus": "Service Bus",
+    "mssql": "Azure SQL",
+    "kusto": "Data Explorer",
+    "iothub": "IoT Hub",
+    "iotcentral": "IoT Central",
+    "hdinsight": "HDInsight",
+    "frontdoor": "Front Door",
+    # Whole types whose name in full leaves no room for the resource's own name
+    "active_directory_domain_service": "Entra Domain Services",
+    "application_gateway": "App Gateway",
+    "application_insights": "App Insights",
+    "cdn_frontdoor_endpoint": "Front Door Endpoint",
+    "cdn_frontdoor_firewall_policy": "Front Door WAF",
+    "cdn_frontdoor_origin_group": "Front Door Origin Group",
+    "cdn_frontdoor_profile": "Front Door",
+    "cosmosdb_account": "CosmosDB",
+    "databricks_workspace": "Databricks",
+    "express_route_circuit": "ExpressRoute",
+    "express_route_gateway": "ExpressRoute Gateway",
+    "frontdoor_firewall_policy": "Front Door WAF",
+    "function_app_flex_consumption": "Function App",
+    "kubernetes_cluster_node_pool": "AKS Node Pool",
+    "linux_function_app": "Function App",
+    "linux_virtual_machine_scale_set": "Linux VMSS",
+    "linux_web_app": "Web App",
+    "log_analytics_workspace": "Log Analytics",
+    "logic_app_standard": "Logic App",
+    "logic_app_workflow": "Logic App",
+    "monitor_diagnostic_setting": "Diagnostic Setting",
+    "kusto_cluster": "Data Explorer",
+    "mssql_database": "Azure SQL",
+    "mssql_elasticpool": "SQL Elastic Pool",
+    "mssql_managed_instance": "SQL Managed Instance",
+    "mssql_virtual_machine": "SQL Server VM",
+    "mysql_flexible_server": "MySQL Server",
+    "network_ddos_protection_plan": "DDoS Protection",
+    "network_watcher_flow_log": "Flow Log",
+    "orchestrated_virtual_machine_scale_set": "VMSS",
+    "postgresql_flexible_server": "PostgreSQL Server",
+    "private_dns_resolver": "DNS Resolver",
+    "redhat_openshift_cluster": "Red Hat OpenShift",
+    "storage_container": "Blob Container",
+    "storage_data_lake_gen2_filesystem": "Data Lake Gen2",
+    "traffic_manager_profile": "Traffic Manager",
+    "user_assigned_identity": "Managed Identity",
+    "virtual_network_gateway": "VNet Gateway",
+    "virtual_network_peering": "VNet Peering",
+    "web_application_firewall_policy": "WAF Policy",
+    "windows_function_app": "Function App",
+    "windows_virtual_machine": "Windows VM",
+    "windows_virtual_machine_scale_set": "Windows VMSS",
+    "windows_web_app": "Web App",
     "this": "",
+    "aadb2c_directory": "Entra External ID",
+    "dashboard_grafana": "Managed Grafana",
+    "digital_twins_instance": "Digital Twins",
+    "firewall": "Azure Firewall",
+    "iothub_dps": "IoT Hub DPS",
+    "key_vault_managed_hardware_security_module": "Managed HSM",
+    "monitor_action_group": "Action Group",
+    "monitor_autoscale_setting": "Autoscale Setting",
+    "netapp_volume": "NetApp Volume",
+    "powerbi_embedded": "Power BI",
+    "purview_account": "Microsoft Purview",
+    "security_center_subscription_pricing": "Defender for Cloud",
+    "sentinel_alert_rule": "Sentinel Rule",
+    "sentinel_data_connector": "Sentinel Connector",
+    "sentinel_log_analytics_workspace_onboarding": "Microsoft Sentinel",
+    "shared_image_gallery": "Compute Gallery",
+    "storage_share": "Azure Files",
+    "stream_analytics_job": "Stream Analytics",
+    "video_indexer_account": "Video Indexer",
 }
 
 # Configuration patterns for multi-instance resource detection
@@ -480,13 +628,6 @@ AZURE_NAME_REPLACEMENTS = {
 # - also_expand_attributes: Attributes containing related resources to also expand
 # - resource_pattern: Regex pattern to extract resource references from attribute values
 AZURE_MULTI_INSTANCE_PATTERNS = [
-    {
-        "resource_types": ["azurerm_public_ip"],
-        "trigger_attributes": ["zones"],
-        "also_expand_attributes": [],
-        "resource_pattern": r"^(.+)$",  # Match plain zone strings: ["1", "2", "3"]
-        "description": "Azure Load Balancer with multiple zones",
-    },
     {
         "resource_types": [
             "azurerm_linux_virtual_machine_scale_set",
@@ -538,6 +679,10 @@ AZURE_GROUP_LINKS = [
 # and a user coming in are the same line - and a site-to-site VPN tunnel is
 # bidirectional by definition.
 AZURE_BIDIRECTIONAL_NODES = ["tv_azurerm_internet", "tv_azure_onprem"]
+
+# A NAT lets traffic out and nothing in, so the arrows from it, and from its
+# public IP, to the internet are one-way
+AZURE_OUTBOUND_ONLY_NODES = ["azurerm_nat_gateway"]
 
 
 # What a type is, for the shared graph code (graphmaker._types_on_any_cloud)

@@ -98,7 +98,7 @@
     "azurerm_private_endpoint.service_bus",
     "azurerm_private_endpoint.sql"
   ],
-  "azurerm_group.shared_services": [
+  "tv_azurerm_group.shared_services": [
     "azurerm_container_registry.images",
     "azurerm_key_vault.secrets",
     "azurerm_log_analytics_workspace.saas",

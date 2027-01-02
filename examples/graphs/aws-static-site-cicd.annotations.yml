@@ -5,8 +5,6 @@ title: AWS static website on CloudFront and S3 with a CodePipeline release
 update:
   tv_aws_internet.github:
     label: GitHub repository
-  aws_lambda_function.security_headers:
-    label: Lambda@Edge Security Headers
 connect:
   aws_route53_zone.site:
   - aws_cloudfront_distribution.production: Alias record
@@ -19,7 +17,7 @@ connect:
   aws_s3_bucket.site:
   - aws_s3_bucket.site_replica: Cross-Region replication
   aws_codeconnections_connection.github:
-  - aws_codepipeline.site: Push to main
+  - aws_codepipeline.site: Push
   aws_codebuild_project.browser_tests:
   - aws_cloudfront_distribution.staging: Playwright tests
   aws_codebuild_project.deploy_production:

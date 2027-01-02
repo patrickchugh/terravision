@@ -9,7 +9,18 @@ diagram generation.
 import copy
 import functools
 import importlib
-from typing import Dict, List, Any, Tuple, Generator, Optional, Set
+import ipaddress
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Generator,
+    List,
+    Optional,
+    Set,
+    Tuple,
+    Union,
+)
 import re
 import click
 import modules.config_loader as config_loader
@@ -95,6 +106,16 @@ def _instance_count(resource: str, graphdict: Dict[str, Any]) -> int:
     )
 
 
+def _unnumbered_nodes_named(graphdict: Dict[str, Any], resource: str) -> List[str]:
+    """Nodes with this name, in any module, that are not numbered copies."""
+    return [
+        node
+        for node in graphdict
+        if "~" not in node
+        and (node == resource or helpers.get_no_module_name(node) == resource)
+    ]
+
+
 def find_matching_node_in_graphdict(
     original_resource: str,
     graphdict: Dict[str, List[str]],
@@ -114,15 +135,7 @@ def find_matching_node_in_graphdict(
     """
     # A resource still under its own name is that node alone: matching by
     # type would number every attachment when one of them spans subnets
-    exact = [
-        node
-        for node in graphdict
-        if "~" not in node
-        and (
-            node == original_resource
-            or helpers.get_no_module_name(node) == original_resource
-        )
-    ]
+    exact = _unnumbered_nodes_named(graphdict, original_resource)
     if exact:
         return exact
 
@@ -144,6 +157,29 @@ def find_matching_node_in_graphdict(
             matching_nodes.append(node)
 
     return matching_nodes
+
+
+def _resources_named_by(attribute_value: Any, pattern: str) -> Set[str]:
+    """Every resource an attribute names, one by one or in a for expression."""
+    text = str(attribute_value)
+    found = set(re.findall(pattern, text))
+    if pattern.startswith(r"\$\{"):
+        found |= set(re.findall(_FOR_IN + pattern[len(r"\$\{") :], text))
+    return found
+
+
+def _associated_references(
+    instance_data: Dict[str, Any], pattern: Dict[str, Any]
+) -> List[str]:
+    """Resources to number along with an instance, such as its security groups."""
+    references: List[str] = []
+    for attribute in pattern["also_expand_attributes"]:
+        value = instance_data.get(attribute)
+        if value:
+            references += extract_resource_references(
+                value, pattern["resource_pattern"]
+            )
+    return references
 
 
 def _check_instance_for_multi_refs(
@@ -174,23 +210,25 @@ def _check_instance_for_multi_refs(
         if count <= 1:
             continue
         if subnet_refs is not None and pattern.get("link_referenced_instances"):
-            text = str(attr_value)
-            found = set(re.findall(pattern["resource_pattern"], text))
-            if pattern["resource_pattern"].startswith(r"\$\{"):
-                loop = _FOR_IN + pattern["resource_pattern"][len(r"\$\{") :]
-                found |= set(re.findall(loop, text))
-            subnet_refs.setdefault(resource_key, set()).update(found)
+            subnet_refs.setdefault(resource_key, set()).update(
+                _resources_named_by(attr_value, pattern["resource_pattern"])
+            )
 
-        if resource_key not in resources_to_expand:
-            resources_to_expand[resource_key] = (count, set())
+        _, associated = resources_to_expand.setdefault(resource_key, (count, set()))
+        associated.update(_associated_references(instance_data, pattern))
 
-        for assoc_attr in pattern["also_expand_attributes"]:
-            assoc_value = instance_data.get(assoc_attr)
-            if assoc_value:
-                assoc_refs = extract_resource_references(
-                    assoc_value, pattern["resource_pattern"]
-                )
-                resources_to_expand[resource_key][1].update(assoc_refs)
+
+def _resource_instances(
+    all_resource: Dict[str, Any],
+) -> Generator[Tuple[str, Dict[str, Any]], None, None]:
+    """Each resource type with its instances by name, block by block."""
+    for resources in all_resource.values():
+        if not isinstance(resources, list):
+            continue
+        for resource_block in resources:
+            for resource_type, instances in resource_block.items():
+                if isinstance(instances, dict):
+                    yield resource_type, instances
 
 
 def _scan_resources_for_patterns(
@@ -213,38 +251,47 @@ def _scan_resources_for_patterns(
     if subnet_refs is None:
         subnet_refs = {}
 
-    for resources in all_resource.values():
-        if not isinstance(resources, list):
-            continue
-
-        for resource_block in resources:
-            for resource_type, instances in resource_block.items():
-                if not isinstance(instances, dict):
-                    continue
-
-                matching_patterns = [
-                    p for p in patterns if resource_type in p["resource_types"]
-                ]
-                for pattern in matching_patterns:
-                    for instance_name, instance_data in instances.items():
-                        # Inside a module the name is already the full
-                        # address (module.x.<type>.<name>), which is the
-                        # node's own name (issue #313)
-                        resource_key = (
-                            instance_name
-                            if instance_name.startswith("module.")
-                            else f"{resource_type}.{instance_name}"
-                        )
-                        _check_instance_for_multi_refs(
-                            instance_data,
-                            pattern,
-                            resource_key,
-                            resources_to_expand,
-                            graphdict,
-                            subnet_refs,
-                        )
+    for resource_type, instances in _resource_instances(all_resource):
+        for pattern in patterns:
+            if resource_type not in pattern["resource_types"]:
+                continue
+            for instance_name, instance_data in instances.items():
+                # Inside a module the name is already the full address
+                # (module.x.<type>.<name>), which is the node's own name
+                # (issue #313)
+                resource_key = (
+                    instance_name
+                    if instance_name.startswith("module.")
+                    else f"{resource_type}.{instance_name}"
+                )
+                _check_instance_for_multi_refs(
+                    instance_data,
+                    pattern,
+                    resource_key,
+                    resources_to_expand,
+                    graphdict,
+                    subnet_refs,
+                )
 
     return resources_to_expand
+
+
+def _set_missing_count(meta_data: Dict[str, Any], node: str, count: int) -> None:
+    """Give a node a count, unless it has one already."""
+    metadata = meta_data.setdefault(node, {})
+    if not metadata.get("count"):
+        metadata["count"] = count
+
+
+def _type_and_name(address: str) -> Tuple[str, str]:
+    """The first two parts of an address, the second empty if there is none."""
+    parts = address.split(".")
+    return parts[0], parts[1] if len(parts) > 1 else ""
+
+
+def _one_holds_the_other(first: str, second: str) -> bool:
+    """Whether either text contains the other."""
+    return first in second or second in first
 
 
 def _find_associated_node(
@@ -261,30 +308,17 @@ def _find_associated_node(
         meta_data: Resource metadata (mutated to set count)
         count: The count to set
     """
-    assoc_type = assoc_resource.split(".")[0]
-    assoc_base = assoc_resource.split(".")[1] if "." in assoc_resource else ""
+    assoc_type, assoc_base = _type_and_name(assoc_resource)
     if not assoc_base:
         return
 
     for node in graphdict.keys():
         if "~" in node:
             continue
-
-        node_type = node.split(".")[0]
-        node_base = node.split(".")[1] if "." in node else ""
-
-        type_matches = (
-            node_type == assoc_type
-            or node_type in assoc_type
-            or assoc_type in node_type
-        )
-        name_matches = assoc_base in node_base or node_base in assoc_base
-
-        if name_matches and type_matches:
-            if node not in meta_data:
-                meta_data[node] = {}
-            if not meta_data[node].get("count"):
-                meta_data[node]["count"] = count
+        node_type, node_base = _type_and_name(node)
+        same_name = helpers.is_or_copies(node_base, assoc_base.split("[")[0])
+        if same_name and _one_holds_the_other(assoc_type, node_type):
+            _set_missing_count(meta_data, node, count)
 
 
 def _apply_counts_to_graph(
@@ -313,13 +347,21 @@ def _apply_counts_to_graph(
         )
 
         for node in matching_nodes:
-            if node not in meta_data:
-                meta_data[node] = {}
-            if not meta_data[node].get("count"):
-                meta_data[node]["count"] = count
+            _set_missing_count(meta_data, node, count)
 
         for assoc_resource in associated_resources:
             _find_associated_node(assoc_resource, graphdict, meta_data, count)
+
+
+def _indexed_instances(graphdict: Dict[str, Any], module: str, ref: str) -> List[str]:
+    """The nodes ``ref[...]`` of one module that are not numbered yet."""
+    return [
+        n
+        for n in graphdict
+        if n.startswith(module + ref + "[")
+        and helpers.get_no_module_name(n).startswith(ref + "[")
+        and "~" not in n
+    ]
 
 
 def _link_subnets_to_spanning_resources(
@@ -334,22 +376,10 @@ def _link_subnets_to_spanning_resources(
     subnet to sit in (issue #313).
     """
     for resource, refs in subnet_refs.items():
-        nodes = [
-            n
-            for n in graphdict
-            if "~" not in n
-            and (n == resource or helpers.get_no_module_name(n) == resource)
-        ]
-        for node in nodes:
+        for node in _unnumbered_nodes_named(graphdict, resource):
             module = node[: len(node) - len(helpers.get_no_module_name(node))]
             for ref in refs:
-                instances = [
-                    n
-                    for n in graphdict
-                    if n.startswith(module + ref + "[")
-                    and helpers.get_no_module_name(n).startswith(ref + "[")
-                    and "~" not in n
-                ]
+                instances = _indexed_instances(graphdict, module, ref)
                 if any(node in graphdict[i] for i in instances):
                     continue
                 for instance in instances:
@@ -428,6 +458,20 @@ def _is_type(node: str, name: str) -> bool:
     return helpers.get_no_module_name(node).startswith(_types_on_any_cloud(name))
 
 
+def _node_type(node: str) -> str:
+    """A node's resource type, without its module and name."""
+    return helpers.get_no_module_name(node).split(".")[0]
+
+
+def _box_types(tfdata: Dict[str, Any]) -> Set[str]:
+    """The container types drawn as boxes in this diagram: the main provider's.
+
+    helpers.is_group() knows every provider's containers. In a plan that mixes
+    providers the others' are drawn as icons, so they are not boxes here.
+    """
+    return set(_load_config_constants(tfdata).get("GROUP_NODES", []))
+
+
 def _load_config_constants(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Load provider-specific configuration constants.
 
@@ -452,6 +496,63 @@ def _load_config_constants(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     return constants
 
 
+def _turn_around(tfdata: Dict[str, Any], node: str, target: str) -> None:
+    """Make an arrow from ``node`` to ``target`` point the other way."""
+    graph = tfdata["graphdict"]
+    if not graph.get(target):
+        graph[target] = list()
+    if node not in graph[target]:
+        graph[target].append(node)
+    helpers.safe_remove_connection(tfdata, node, target)
+
+
+def _first_prefix(name: str, prefixes: List[str]) -> Optional[int]:
+    """The position of the first prefix ``name`` starts with, or None."""
+    for position, prefix in enumerate(prefixes):
+        if name.startswith(prefix):
+            return position
+    return None
+
+
+def _annotated_forward(
+    node: str, target: str, auto_annotations: List[Dict[str, Any]]
+) -> bool:
+    """Whether an auto annotation drew this arrow, from a VM to its logs, say."""
+    return any(
+        node.startswith(kind) and rule["arrow"] == "forward" and target in rule["link"]
+        for entry in auto_annotations
+        for kind, rule in entry.items()
+    )
+
+
+def _unsettled(tfdata: Dict[str, Any], node: str, targets: List[str]) -> List[str]:
+    """The targets whose arrow no handler has already pointed the right way.
+
+    FORCED_DEST and FORCED_ORIGIN are for the links Terraform makes.
+    """
+    meta = tfdata.get("meta_data", {}).get(node) or {}
+    settled = meta.get("settled_arrows") or []
+    return [t for t in targets if helpers.remove_numbered_suffix(t) not in settled]
+
+
+def _starts_at_target(
+    node: str, target: str, forced_origin: List[str], auto_annotated: str
+) -> bool:
+    """Whether the arrow from ``node`` to ``target`` should start at ``target``.
+
+    When both are forced origins, the one listed first is the origin.
+    """
+    target_rank = _first_prefix(helpers.get_no_module_name(target), forced_origin)
+    if target_rank is None or _node_type(node) in auto_annotated:
+        return False
+    # Synthetic grouping nodes (tv_ prefix) are TerraVision-generated
+    # hierarchy nodes that should contain their children
+    if node.startswith("tv_"):
+        return False
+    node_rank = _first_prefix(node, forced_origin)
+    return node_rank is None or target_rank > node_rank
+
+
 def reverse_relations(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Reverse connection directions for specific resource types.
 
@@ -470,63 +571,35 @@ def reverse_relations(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     FORCED_ORIGIN = constants["FORCED_ORIGIN"]
     # Types named in an auto annotation keep the arrows it drew, unless the
     # entry asks to follow FORCED_ORIGIN like any other resource
-    AUTO_ANNOTATIONS = [
-        entry
-        for entry in constants["AUTO_ANNOTATIONS"]
-        if not any(
-            isinstance(rule, dict) and rule.get("follow_forced_origin")
-            for rule in entry.values()
-        )
-    ]
-    GROUP_NODES = constants.get("GROUP_NODES", [])
+    auto_annotated = str(
+        [
+            entry
+            for entry in constants["AUTO_ANNOTATIONS"]
+            if not any(
+                isinstance(rule, dict) and rule.get("follow_forced_origin")
+                for rule in entry.values()
+            )
+        ]
+    )
+
+    box_types = _box_types(tfdata)
 
     for n, connections in dict(tfdata["graphdict"]).items():
         node = helpers.get_no_module_name(n)
         # A container's list holds what is drawn inside it, not arrows, so
         # there is no direction to correct. Reversing it would pull a forced
         # origin (a state machine, say) out of a group the user put it in.
-        if node.split(".")[0] in GROUP_NODES:
+        if _node_type(n) in box_types:
             continue
-        reverse_dest = len([s for s in FORCED_DEST if node.startswith(s)]) > 0
+        reverse_dest = _first_prefix(node, FORCED_DEST) is not None
 
-        for c in list(connections):
-            # Reverse if node is a forced destination
-            if reverse_dest:
-                if not tfdata["graphdict"].get(c):
-                    tfdata["graphdict"][c] = list()
-                if n not in tfdata["graphdict"][c]:
-                    tfdata["graphdict"][c].append(n)
-                helpers.safe_remove_connection(tfdata, n, c)
-
-            # Reverse if connection is a forced origin
-            # Skip reversal for synthetic grouping nodes (tv_ prefix) - these are
-            # TerraVision-generated hierarchy nodes that should contain their children
-            conn_origin_matches = [
-                s
-                for s in FORCED_ORIGIN
-                if helpers.get_no_module_name(c).startswith(s)
-                and node.split(".")[0] not in str(AUTO_ANNOTATIONS)
-                and not node.startswith(
-                    "tv_"
-                )  # Don't reverse synthetic group containment
-            ]
-            reverse_origin = len(conn_origin_matches) > 0
-            # When both source and connection are FORCED_ORIGIN, use list
-            # ordering as priority: only reverse if the connection has a
-            # higher index (lower priority) than the source node
-            if reverse_origin:
-                node_origin_matches = [s for s in FORCED_ORIGIN if node.startswith(s)]
-                if node_origin_matches and conn_origin_matches:
-                    n_idx = FORCED_ORIGIN.index(node_origin_matches[0])
-                    c_idx = FORCED_ORIGIN.index(conn_origin_matches[0])
-                    if c_idx <= n_idx:
-                        reverse_origin = False
-            if reverse_origin:
-                if not tfdata["graphdict"].get(c):
-                    tfdata["graphdict"][c] = list()
-                if n not in tfdata["graphdict"][c]:
-                    tfdata["graphdict"][c].append(n)
-                helpers.safe_remove_connection(tfdata, n, c)
+        for c in _unsettled(tfdata, n, connections):
+            if reverse_dest and not _annotated_forward(
+                node, c, constants["AUTO_ANNOTATIONS"]
+            ):
+                _turn_around(tfdata, n, c)
+            if _starts_at_target(node, c, FORCED_ORIGIN, auto_annotated):
+                _turn_around(tfdata, n, c)
 
     return tfdata
 
@@ -556,6 +629,74 @@ def _find_implied_connections(
     return matching
 
 
+def _match_indexed_reference(
+    param: str, nodes: List[str], source_resource: str
+) -> List[str]:
+    """Find the resources a parameter names by count index (resource[0])."""
+    # First try the node name (without ~suffix) as a substring of param.
+    # This is naturally precise and handles non-module cases.
+    matching = list(
+        dict.fromkeys(s for s in nodes if helpers.has_name(param, s.split("~")[0]))
+    )
+    if matching:
+        return matching
+
+    # If no match found, try ref-in-node with module scoping.
+    # This handles module-prefixed nodes where the param lacks the prefix
+    # (e.g., param="${aws_route_table.public[0].id}" but node is
+    # "module.vpc.aws_route_table.public[0]~1").
+    source_base = source_resource.split("~")[0]
+    source_parts = source_base.split(".")
+    module_prefix = (
+        ".".join(source_parts[:-2]) + "."
+        if "module." in source_base and len(source_parts) > 2
+        else ""
+    )
+    for r in helpers.extract_terraform_resource(param):
+        idx_match = re.match(r"\[\d+\]", param[param.find(r) + len(r) :])
+        ref = r + idx_match.group() if idx_match else r
+        matching.extend(
+            [
+                s
+                for s in nodes
+                if helpers.has_name(s, ref)
+                and s not in matching
+                and s.startswith(module_prefix)
+            ]
+        )
+    return matching
+
+
+def _match_plain_reference(
+    param: str, nodes: List[str], source_resource: str
+) -> List[str]:
+    """Find the resources a parameter names without a count index."""
+    matching: List[str] = []
+    source_scope = helpers.module_address(source_resource)
+    for r in helpers.extract_terraform_resource(param):
+        candidates = {
+            s
+            for s in nodes
+            if (
+                helpers.has_name(s, r)
+                or helpers.has_name(s, helpers.cleanup_curlies(r))
+            )
+            and s not in matching
+        }
+        # A plain reference like aws_s3_bucket.this, written inside a module,
+        # means the resource in that same module instance. Without scoping
+        # it also matched the resource in every other call of the module
+        # (issue #294). Fall back to all candidates when the instance has
+        # none, so references passed in through a variable still resolve.
+        if source_resource and not r.startswith("module."):
+            scoped = {
+                s for s in candidates if helpers.module_address(s) == source_scope
+            }
+            candidates = scoped or candidates
+        matching.extend(candidates)
+    return matching
+
+
 def _find_matching_resources(
     param: str, nodes: List[str], source_resource: str = ""
 ) -> List[str]:
@@ -569,77 +710,12 @@ def _find_matching_resources(
     Returns:
         List of matching resource names
     """
-    matching = []
-
     # Normalize count.index references by removing the index placeholder
     # This allows ${resource.name[count.index].id} to match resource.name
     normalized_param = param.replace("[count.index]", "")
-
-    # Handle list references (e.g., resource[0])
-    if (
-        re.search(r"\[\d+\]", normalized_param)
-        and "[*]" not in normalized_param
-        and normalized_param != "[]"
-    ):
-        # First try original logic: node name (without ~suffix) as substring of param.
-        # This is naturally precise and handles non-module cases.
-        for s in nodes:
-            node_base = s.split("~")[0]
-            if node_base in normalized_param and s not in matching:
-                matching.append(s)
-
-        # If no match found, try ref-in-node with module scoping.
-        # This handles module-prefixed nodes where the param lacks the prefix
-        # (e.g., param="${aws_route_table.public[0].id}" but node is
-        # "module.vpc.aws_route_table.public[0]~1").
-        if not matching:
-            # Extract module prefix from source resource for scoping
-            source_base = source_resource.split("~")[0]
-            source_parts = source_base.split(".")
-            module_prefix = (
-                ".".join(source_parts[:-2]) + "."
-                if "module." in source_base and len(source_parts) > 2
-                else ""
-            )
-
-            extracted = helpers.extract_terraform_resource(normalized_param)
-            for r in extracted:
-                idx = normalized_param.find(r) + len(r)
-                idx_match = re.match(r"\[\d+\]", normalized_param[idx:])
-                ref = r + idx_match.group() if idx_match else r
-                matching.extend(
-                    [
-                        s
-                        for s in nodes
-                        if ref in s
-                        and s not in matching
-                        and (not module_prefix or s.startswith(module_prefix))
-                    ]
-                )
-    else:
-        # Extract Terraform resource references from parameter
-        extracted_resources_list = helpers.extract_terraform_resource(normalized_param)
-        source_scope = helpers.module_address(source_resource)
-        for r in extracted_resources_list:
-            candidates = {
-                s
-                for s in nodes
-                if (r in s or helpers.cleanup_curlies(r) in s) and s not in matching
-            }
-            # A plain reference like aws_s3_bucket.this, written inside a module,
-            # means the resource in that same module instance. Without scoping
-            # it also matched the resource in every other call of the module
-            # (issue #294). Fall back to all candidates when the instance has
-            # none, so references passed in through a variable still resolve.
-            if source_resource and not r.startswith("module."):
-                scoped = {
-                    s for s in candidates if helpers.module_address(s) == source_scope
-                }
-                if scoped:
-                    candidates = scoped
-            matching.extend(candidates)
-
-    return matching
+    if re.search(r"\[\d+\]", normalized_param) and "[*]" not in normalized_param:
+        return _match_indexed_reference(normalized_param, nodes, source_resource)
+    return _match_plain_reference(normalized_param, nodes, source_resource)
 
 
 def _should_reverse_arrow(
@@ -770,6 +846,47 @@ def _is_concrete(value: Any) -> bool:
     return bool(stripped) and stripped != "True"
 
 
+def _instances_named_in(candidates: List[str], texts: List[str]) -> List[str]:
+    """The candidates whose own address appears in one of the texts."""
+    return [
+        candidate
+        for candidate in candidates
+        if any(candidate.split("~")[0] in text for text in texts)
+    ]
+
+
+def _has_identity_in(metadata: Dict[str, Any], values: Set[str]) -> bool:
+    """Whether a resource's provider-assigned id is, or starts, one of ``values``."""
+    for attribute in ("id", "arn", "self_link"):  # most specific first
+        identity = metadata.get(attribute)
+        if _is_concrete(identity) and (
+            identity in values
+            or any(value.startswith(identity + "/") for value in values)
+        ):
+            return True
+    return False
+
+
+def _has_name_in(metadata: Dict[str, Any], values: Set[str]) -> bool:
+    """Whether a resource's name in the plan is one of ``values``."""
+    name = metadata.get("name")
+    return _is_concrete(name) and name in values
+
+
+def _key_nests_under(child_key: Optional[str], parent_key: Optional[str]) -> bool:
+    """Whether two for_each keys are equal or nested: "apps.web" under "apps"."""
+    if not child_key or not parent_key:
+        return False
+    return child_key == parent_key or child_key.startswith(
+        tuple(parent_key + separator for separator in ".-/")
+    )
+
+
+def _only(matches: List[str]) -> Optional[str]:
+    """The single match, or None when there are none or several."""
+    return matches[0] if len(matches) == 1 else None
+
+
 def _identify_instance(
     candidates: List[str],
     source_node: str,
@@ -781,31 +898,23 @@ def _identify_instance(
     Four rules, most reliable first. Each needs exactly one winner - two
     matches leaves the instance as ambiguous as none at all.
     """
-    source_metadata = _resolved_metadata(source_node, tfdata)
+    source_leaves = [
+        path[-1] for path in dict_generator(_resolved_metadata(source_node, tfdata))
+    ]
     # Every concrete string the source resolved to - the haystack for rules 2 and 3
-    source_values = {
-        path[-1] for path in dict_generator(source_metadata) if _is_concrete(path[-1])
-    }
+    source_values = {leaf for leaf in source_leaves if _is_concrete(leaf)}
     # Every string it carries, including the HCL expressions _is_concrete
     # rejects - the haystack for rule 1
-    source_text = [
-        path[-1]
-        for path in dict_generator(source_metadata)
-        if isinstance(path[-1], str)
-    ]
+    source_text = [leaf for leaf in source_leaves if isinstance(leaf, str)]
 
     # 1. A reference naming the instance's own address. "${azurerm_x.y["k"].id}"
     #    identifies its target exactly, so it outranks every inference below.
     #    It ranks first because terravision plans against empty state, so on a
     #    greenfield plan - which is most of them - this is the only evidence
     #    that exists at all.
-    by_reference = [
-        candidate
-        for candidate in candidates
-        if any(candidate.split("~")[0] in value for value in source_text)
-    ]
-    if len(by_reference) == 1:
-        return by_reference[0]
+    by_reference = _only(_instances_named_in(candidates, source_text))
+    if by_reference:
+        return by_reference
 
     # 2. Provider-assigned id, matched two ways because providers differ:
     #    - exact: AWS children carry an explicit pointer to the parent, so a
@@ -813,50 +922,27 @@ def _identify_instance(
     #    - prefix: Azure and GCP have no such pointer, but their ARM ids and
     #      self_links nest, so a subnet id of ".../virtualNetworks/vnet-sec/
     #      subnets/mgmt01" starts with its parent VNET's id.
-    by_id = []
-    for candidate in candidates:
-        metadata = _resolved_metadata(candidate, tfdata)
-        for attribute in ("id", "arn", "self_link"):  # most specific first
-            identity = metadata.get(attribute)
-            if not _is_concrete(identity):
-                continue
-            if identity in source_values or any(
-                value.startswith(identity + "/") for value in source_values
-            ):
-                by_id.append(candidate)
-                break
-    if len(by_id) == 1:
-        return by_id[0]
+    metadata = {c: _resolved_metadata(c, tfdata) for c in candidates}
+    by_id = _only(
+        [c for c in candidates if _has_identity_in(metadata[c], source_values)]
+    )
+    if by_id:
+        return by_id
 
     # 3. Resource name, as recorded in the plan. This is the rule that does
     #    most of the real work: names are usually written in the config rather
     #    than assigned by the provider, so 92% of them are concrete against
     #    21% of ids.
-    by_name = []
-    for candidate in candidates:
-        candidate_name = _resolved_metadata(candidate, tfdata).get("name")
-        if _is_concrete(candidate_name) and candidate_name in source_values:
-            by_name.append(candidate)
-    if len(by_name) == 1:
-        return by_name[0]
+    by_name = _only([c for c in candidates if _has_name_in(metadata[c], source_values)])
+    if by_name:
+        return by_name
 
     # 4. Instance key. Last resort for greenfield plans where ids and names are
     #    still unknown; relies on the convention of nesting child keys under
     #    parent keys ("apps.web" under "apps"), so it ranks below real values.
-    by_key = []
-    for candidate in candidates:
-        candidate_key = _foreach_key(candidate)
-        if not candidate_key or not source_key:
-            continue
-        # "apps.web" nests under "apps"; "prod-web" under "prod"
-        if candidate_key == source_key or any(
-            source_key.startswith(candidate_key + separator) for separator in ".-/"
-        ):
-            by_key.append(candidate)
-    if len(by_key) == 1:
-        return by_key[0]
-
-    return None
+    return _only(
+        [c for c in candidates if _key_nests_under(source_key, _foreach_key(c))]
+    )
 
 
 def _iterates_every_instance(expression: str, base: str) -> bool:
@@ -1060,6 +1146,74 @@ def check_relationship(
     return connection_pairs
 
 
+def _module_calls(
+    all_module: Dict[str, Any],
+) -> Generator[Tuple[str, Dict[str, Any]], None, None]:
+    """Each module call's name and arguments, file by file."""
+    for module_list in all_module.values():
+        if not isinstance(module_list, list):
+            continue
+        for module_dict in (m for m in module_list if isinstance(m, dict)):
+            for module_name, module_metadata in module_dict.items():
+                if isinstance(module_metadata, dict):
+                    yield module_name, module_metadata
+
+
+def _link_resources(
+    graphdict: Dict[str, List[str]], origins: List[str], targets: List[str]
+) -> None:
+    """Link each origin to each target, leaving out groups."""
+    for origin in origins:
+        if helpers.is_group(origin) or origin not in graphdict:
+            continue
+        for target in targets:
+            if not helpers.is_group(target):
+                add_connection(graphdict, origin, target)
+
+
+def _link_direct_references(
+    module_name: str,
+    module_text: str,
+    origins: List[str],
+    tfdata: Dict[str, Any],
+    graphdict: Dict[str, List[str]],
+) -> None:
+    """Link a module to resources it names (module.s3_bucket.aws_s3_bucket.this)."""
+    # Any provider resource (e.g., aws_|google_|azurerm_)
+    provider_pattern = "|".join(
+        p.replace("_", r"\_") for p in _get_provider_config(tfdata).PROVIDER_PREFIX
+    )
+    references = re.findall(
+        rf"module\.(\w+)\.({provider_pattern}\w+)\.(\w+)", module_text
+    )
+    for ref_module_name, resource_type, resource_name in set(references):
+        if ref_module_name == module_name:
+            continue
+        address = f"module.{ref_module_name}.{resource_type}.{resource_name}"
+        targets = [n for n in tfdata["node_list"] if address in n]
+        _link_resources(graphdict, origins, targets)
+
+
+def _link_output_references(
+    module_name: str,
+    module_text: str,
+    origins: List[str],
+    tfdata: Dict[str, Any],
+    graphdict: Dict[str, List[str]],
+) -> None:
+    """Link a module to what other modules' outputs hold (module.s3.bucket_id)."""
+    provider_prefixes = tuple(_get_provider_config(tfdata).PROVIDER_PREFIX)
+    references = re.findall(r"module\.(\w+)\.(\w+)", module_text)
+    for ref_module_name, output_name in set(references):
+        # A name with a provider prefix is a direct reference, linked already
+        if ref_module_name == module_name or output_name.startswith(provider_prefixes):
+            continue
+        targets = resolve_module_output_to_resources(
+            ref_module_name, output_name, tfdata
+        )
+        _link_resources(graphdict, origins, targets)
+
+
 def scan_module_relationships(
     tfdata: Dict[str, Any], graphdict: Dict[str, List[str]]
 ) -> None:
@@ -1067,85 +1221,19 @@ def scan_module_relationships(
     if not tfdata.get("all_module"):
         return
 
-    # Get provider prefixes and GROUP_NODES for multi-cloud support
-    config = _get_provider_config(tfdata)
-    constants = _load_config_constants(tfdata)
-    provider_prefixes = config.PROVIDER_PREFIX  # e.g., ["aws_", "google_", "azurerm_"]
-
-    # Build regex pattern for any provider resource (e.g., aws_|google_|azurerm_)
-    provider_pattern = "|".join([p.replace("_", r"\_") for p in provider_prefixes])
-    direct_ref_pattern = rf"module\.(\w+)\.({provider_pattern}\w+)\.(\w+)"
-
-    for filepath, module_list in tfdata["all_module"].items():
-        if not isinstance(module_list, list):
+    for module_name, module_metadata in _module_calls(tfdata["all_module"]):
+        module_resources = [
+            n for n in tfdata["node_list"] if n.startswith(f"module.{module_name}.")
+        ]
+        if not module_resources:
             continue
-        for module_dict in module_list:
-            if not isinstance(module_dict, dict):
-                continue
-            for module_name, module_metadata in module_dict.items():
-                if not isinstance(module_metadata, dict):
-                    continue
-
-                # Find resources in this module
-                module_resources = [
-                    n
-                    for n in tfdata["node_list"]
-                    if n.startswith(f"module.{module_name}.")
-                ]
-                if not module_resources:
-                    continue
-
-                metadata_str = str(module_metadata)
-
-                # Find direct resource references (e.g., module.s3_bucket.aws_s3_bucket.this)
-                direct_refs = re.findall(direct_ref_pattern, metadata_str)
-                for ref_module_name, resource_type, resource_name in set(direct_refs):
-                    if ref_module_name == module_name:
-                        continue
-                    # Find matching resources in node_list
-                    target_pattern = (
-                        f"module.{ref_module_name}.{resource_type}.{resource_name}"
-                    )
-                    target_resources = [
-                        n for n in tfdata["node_list"] if target_pattern in n
-                    ]
-                    # Create connections, excluding GROUP nodes
-                    for origin in module_resources:
-                        for dest in target_resources:
-                            if not helpers.is_group(origin) and not helpers.is_group(
-                                dest
-                            ):
-                                if (
-                                    origin in graphdict
-                                    and dest not in graphdict[origin]
-                                ):
-                                    add_connection(graphdict, origin, dest)
-
-                # Find module output references (e.g., module.s3_bucket.bucket_id)
-                module_output_refs = re.findall(r"module\.(\w+)\.(\w+)", metadata_str)
-                for ref_module_name, output_name in set(module_output_refs):
-                    if ref_module_name == module_name:
-                        continue
-                    # Skip if already handled as direct reference (starts with provider prefix)
-                    if any(
-                        output_name.startswith(prefix) for prefix in provider_prefixes
-                    ):
-                        continue
-                    # Resolve output to actual resources
-                    target_resources = resolve_module_output_to_resources(
-                        ref_module_name, output_name, tfdata
-                    )
-                    # Create connections, excluding GROUP nodes
-                    for origin in module_resources:
-                        for dest in target_resources:
-                            if not helpers.is_group(origin) and not helpers.is_group(
-                                dest
-                            ):
-                                if (
-                                    origin in graphdict
-                                    and dest not in graphdict[origin]
-                                ):
-                                    add_connection(graphdict, origin, dest)
+        module_text = str(module_metadata)
+        _link_direct_references(
+            module_name, module_text, module_resources, tfdata, graphdict
+        )
+        _link_output_references(
+            module_name, module_text, module_resources, tfdata, graphdict
+        )
 
 
 def add_connection(graphdict: Dict, origin: str, dest: str) -> None:
@@ -1273,6 +1361,34 @@ def _scan_node_relationships(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     return tfdata
 
 
+def _add_data_source_nodes(
+    tfdata: Dict[str, Any],
+    referenced: Set[str],
+    data_source_meta: Dict[str, Dict[str, Any]],
+) -> int:
+    """Add the referenced data sources to the graph; returns how many were new."""
+    new_nodes = [n for n in referenced if n not in tfdata["graphdict"]]
+    for node_name in new_nodes:
+        tfdata["graphdict"][node_name] = list()
+        tfdata["node_list"].append(node_name)
+        meta = data_source_meta[node_name]
+        meta["module"] = "main"
+        meta["_data_source"] = True
+        tfdata["meta_data"][node_name] = meta
+
+    if new_nodes:
+        click.echo(
+            click.style(
+                f"\nInjected {len(new_nodes)} data source(s) as diagram nodes",
+                fg="white",
+                bold=True,
+            )
+        )
+        for node_name in sorted(referenced):
+            click.echo(f"   {node_name}")
+    return len(new_nodes)
+
+
 def inject_data_source_nodes(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Inject data source references as synthetic graph nodes.
 
@@ -1305,39 +1421,12 @@ def inject_data_source_nodes(tfdata: Dict[str, Any]) -> Dict[str, Any]:
         EXCLUDED_DATA_SOURCE_TYPES,
     )
 
-    if not data_source_meta:
-        return tfdata
-
     # Scan all_resource for data.<type>.<name> references
     referenced = _find_referenced_data_sources(tfdata, data_source_meta)
-
     if not referenced:
         return tfdata
 
-    # Inject referenced data sources as nodes
-    injected = 0
-    for node_name in referenced:
-        if node_name not in tfdata["graphdict"]:
-            tfdata["graphdict"][node_name] = list()
-            tfdata["node_list"].append(node_name)
-            if node_name in data_source_meta:
-                meta = data_source_meta[node_name]
-                meta["module"] = "main"
-                meta["_data_source"] = True
-                tfdata["meta_data"][node_name] = meta
-            injected += 1
-
-    if injected:
-        click.echo(
-            click.style(
-                f"\nInjected {injected} data source(s) as diagram nodes",
-                fg="white",
-                bold=True,
-            )
-        )
-        for node_name in sorted(referenced):
-            if node_name in tfdata["graphdict"]:
-                click.echo(f"   {node_name}")
+    injected = _add_data_source_nodes(tfdata, referenced, data_source_meta)
 
     # Create edges from managed resources to injected data source nodes.
     # handle_metadata_vars may resolve data source refs (e.g.
@@ -1369,6 +1458,51 @@ def inject_data_source_nodes(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     return tfdata
 
 
+def _link_once(graph: Dict[str, List[str]], source: str, target: str) -> None:
+    """Link ``source`` to ``target`` unless it is linked already."""
+    if target not in graph.get(source, []):
+        graph.setdefault(source, []).append(target)
+
+
+def _injected_node(graph_name: str, data_source_nodes: Set[str]) -> Optional[str]:
+    """The injected node a terraform graph name stands for, or None.
+
+    tfgraph uses "data.<type>.<name>", graphdict uses "<type>.<name>".
+    """
+    node = graph_name.removeprefix("data.")
+    return node if node != graph_name and node in data_source_nodes else None
+
+
+def _add_data_source_edge(
+    tfdata: Dict[str, Any], head: str, tail: str, data_source_nodes: Set[str]
+) -> None:
+    """Add one terraform graph edge that has an injected data source at an end.
+
+    Edge semantics: tail depends on head, so in graphdict
+    head (dependency) → [tail (dependent)].
+    """
+    graph = tfdata["graphdict"]
+    head_ds = _injected_node(head, data_source_nodes)
+    tail_ds = _injected_node(tail, data_source_nodes)
+
+    # VPC-type data sources should NOT create direct edges to resources.
+    # VPC→resource relationships are mediated through subnets/AZs in the
+    # diagram.  A ``vpc_id = data.aws_vpc.x.id`` reference is just an ID
+    # lookup, not a parent-child relationship.
+    unlinked_types = _types_on_any_cloud("UNLINKED_DATA_SOURCE_TYPES")
+    if any(ds and ds.split(".")[0] in unlinked_types for ds in (head_ds, tail_ds)):
+        return
+
+    if head_ds:
+        # Data source is the dependency; find managed resource (tail)
+        for node in [k for k in graph if helpers.is_or_copies(k, tail)]:
+            _link_once(graph, head_ds, node)
+    if tail_ds:
+        # Data source depends on a managed resource (head)
+        for node in [k for k in graph if helpers.is_or_copies(k, head)]:
+            _link_once(graph, node, tail_ds)
+
+
 def _create_data_source_edges(
     tfdata: Dict[str, Any], data_source_nodes: Set[str]
 ) -> None:
@@ -1384,68 +1518,55 @@ def _create_data_source_edges(
         data_source_nodes: Set of injected data source node names (without
             ``data.`` prefix, e.g. ``aws_subnet.private_subnet``)
     """
-    if not data_source_nodes:
-        return
-
     tfgraph = tfdata.get("tfgraph", {})
     objects = tfgraph.get("objects", [])
     edges = tfgraph.get("edges", [])
-
     if not objects or not edges:
         return
 
-    # VPC-type data sources should NOT create direct edges to resources.
-    # VPC→resource relationships are mediated through subnets/AZs in the
-    # diagram.  A ``vpc_id = data.aws_vpc.x.id`` reference is just an ID
-    # lookup, not a parent-child relationship.
-    _SKIP_DS_TYPES = _types_on_any_cloud("UNLINKED_DATA_SOURCE_TYPES")
-
     # Build gvid → name lookup from graph objects
-    gvid_names: Dict[int, str] = {}
-    for item in objects:
-        gvid_names[item["_gvid"]] = str(item.get("name", item.get("label", "")))
-
+    gvid_names: Dict[int, str] = {
+        item["_gvid"]: str(item.get("name", item.get("label", ""))) for item in objects
+    }
     for edge in edges:
-        head_name = gvid_names.get(edge["head"], "")
-        tail_name = gvid_names.get(edge["tail"], "")
+        _add_data_source_edge(
+            tfdata,
+            gvid_names.get(edge["head"], ""),
+            gvid_names.get(edge["tail"], ""),
+            data_source_nodes,
+        )
 
-        # Identify data source nodes in the edge
-        # tfgraph uses "data.<type>.<name>", graphdict uses "<type>.<name>"
-        head_ds = None
-        tail_ds = None
-        if head_name.startswith("data."):
-            stripped = head_name[len("data.") :]
-            if stripped in data_source_nodes:
-                head_ds = stripped
-        if tail_name.startswith("data."):
-            stripped = tail_name[len("data.") :]
-            if stripped in data_source_nodes:
-                tail_ds = stripped
 
-        if not head_ds and not tail_ds:
+def _data_source_subnets_by_vpc(tfdata: Dict[str, Any]) -> Dict[str, List[str]]:
+    """The injected subnets of each vpc_id their metadata names."""
+    vpc_subnets: Dict[str, List[str]] = {}
+    for node_name, meta in tfdata.get("meta_data", {}).items():
+        if not meta.get("_data_source"):
             continue
-
-        # Skip VPC-type data sources (ID lookups, not containment)
-        if head_ds and head_ds.split(".")[0] in _SKIP_DS_TYPES:
+        vpc_id = meta.get("vpc_id", "")
+        if not vpc_id or not isinstance(vpc_id, str):
             continue
-        if tail_ds and tail_ds.split(".")[0] in _SKIP_DS_TYPES:
-            continue
+        if node_name.startswith(_types_on_any_cloud("SUBNET_TYPES")):
+            vpc_subnets.setdefault(vpc_id, []).append(node_name)
+    return vpc_subnets
 
-        # Edge semantics: tail depends on head
-        # In graphdict: head (dependency) → [tail (dependent)]
-        if head_ds:
-            # Data source is the dependency; find managed resource (tail)
-            matched = [k for k in tfdata["graphdict"] if k.startswith(tail_name)]
-            for m in matched:
-                if m not in tfdata["graphdict"].get(head_ds, []):
-                    tfdata["graphdict"].setdefault(head_ds, []).append(m)
 
-        if tail_ds:
-            # Data source depends on a managed resource (head)
-            matched = [k for k in tfdata["graphdict"] if k.startswith(head_name)]
-            for m in matched:
-                if tail_ds not in tfdata["graphdict"].get(m, []):
-                    tfdata["graphdict"].setdefault(m, []).append(tail_ds)
+def _vpc_cidr_around(subnet_cidrs: List[str]) -> Optional[str]:
+    """A VPC address range for its subnets' ranges, or None if they give none."""
+    try:
+        networks = [ipaddress.ip_network(c, strict=False) for c in subnet_cidrs]
+        if not networks:
+            return None
+        # Use the first subnet's address with a /16 as a reasonable VPC CIDR
+        first = networks[0]
+        return str(
+            ipaddress.ip_network(
+                f"{first.network_address}/{min(first.prefixlen - 8, 16)}",
+                strict=False,
+            )
+        )
+    except (ValueError, TypeError):
+        return None
 
 
 def _synthesize_vpc_from_data_sources(tfdata: Dict[str, Any]) -> None:
@@ -1458,32 +1579,12 @@ def _synthesize_vpc_from_data_sources(tfdata: Dict[str, Any]) -> None:
     Args:
         tfdata: Terraform data dictionary (modified in place)
     """
-    # Check if any aws_vpc already exists
-    existing_vpcs = [k for k in tfdata["graphdict"] if _is_type(k, "NETWORK_TYPES")]
-    if existing_vpcs:
+    if any(_is_type(k, "NETWORK_TYPES") for k in tfdata["graphdict"]):
         return
 
-    # Collect vpc_id → subnet nodes from injected data sources
-    vpc_subnets: Dict[str, List[str]] = {}
-    for node_name, meta in tfdata.get("meta_data", {}).items():
-        if not meta.get("_data_source"):
-            continue
-        vpc_id = meta.get("vpc_id", "")
-        if not vpc_id or not isinstance(vpc_id, str):
-            continue
-        if node_name.startswith(_types_on_any_cloud("SUBNET_TYPES")):
-            vpc_subnets.setdefault(vpc_id, []).append(node_name)
-
-    if not vpc_subnets:
-        return
-
-    for vpc_id, subnets in vpc_subnets.items():
+    for vpc_id, subnets in _data_source_subnets_by_vpc(tfdata).items():
         # Create synthetic VPC node named after the vpc_id
         vpc_node = f"{_types_on_any_cloud('NETWORK_TYPES')[0]}{vpc_id}"
-        if vpc_node in tfdata["graphdict"]:
-            continue
-
-        # Build VPC metadata — derive CIDR from subnets if possible
         vpc_meta: Dict[str, Any] = {
             "module": "main",
             "_data_source": True,
@@ -1492,27 +1593,10 @@ def _synthesize_vpc_from_data_sources(tfdata: Dict[str, Any]) -> None:
         }
 
         # Try to derive a VPC CIDR that encompasses all subnets
-        subnet_cidrs = []
-        for sn in subnets:
-            sn_meta = tfdata.get("meta_data", {}).get(sn, {})
-            cidr = sn_meta.get("cidr_block", "")
-            if cidr:
-                subnet_cidrs.append(cidr)
-
-        if subnet_cidrs:
-            try:
-                import ipaddress
-
-                networks = [ipaddress.ip_network(c, strict=False) for c in subnet_cidrs]
-                # Use the first subnet's address with a /16 as a reasonable VPC CIDR
-                first = networks[0]
-                vpc_network = ipaddress.ip_network(
-                    f"{first.network_address}/{min(first.prefixlen - 8, 16)}",
-                    strict=False,
-                )
-                vpc_meta["cidr_block"] = str(vpc_network)
-            except (ValueError, TypeError):
-                pass
+        subnet_cidrs = [tfdata["meta_data"][s].get("cidr_block", "") for s in subnets]
+        vpc_cidr = _vpc_cidr_around([cidr for cidr in subnet_cidrs if cidr])
+        if vpc_cidr:
+            vpc_meta["cidr_block"] = vpc_cidr
 
         tfdata["graphdict"][vpc_node] = list()
         tfdata["node_list"].append(vpc_node)
@@ -1525,6 +1609,28 @@ def _synthesize_vpc_from_data_sources(tfdata: Dict[str, Any]) -> None:
                 bold=True,
             )
         )
+
+
+def _subnets_by_id(tfdata: Dict[str, Any]) -> Dict[str, str]:
+    """The subnet node that has each subnet ID."""
+    subnet_id_map: Dict[str, str] = {}
+    for node_name in tfdata["graphdict"]:
+        if not _is_type(node_name, "SUBNET_TYPES"):
+            continue
+        sid = tfdata.get("meta_data", {}).get(node_name, {}).get("id", "")
+        if sid:
+            subnet_id_map[sid] = node_name
+    return subnet_id_map
+
+
+def _subnet_ids_in(metadata: Dict[str, Any]) -> List[str]:
+    """The subnet IDs in a resource's ``subnet_id`` and ``subnets`` attributes."""
+    subnet_id = metadata.get("subnet_id", "")
+    subnets_list = metadata.get("subnets", [])
+    found = [subnet_id] if subnet_id and isinstance(subnet_id, str) else []
+    if isinstance(subnets_list, list):
+        found.extend(s for s in subnets_list if isinstance(s, str))
+    return found
 
 
 def _place_data_sources_in_subnets(
@@ -1543,41 +1649,15 @@ def _place_data_sources_in_subnets(
         tfdata: Terraform data dictionary (modified in place)
         data_source_nodes: Set of injected data source node names
     """
-    # Build subnet_id → subnet_node lookup
-    subnet_id_map: Dict[str, str] = {}
-    for node_name in tfdata["graphdict"]:
-        if not _is_type(node_name, "SUBNET_TYPES"):
-            continue
-        meta = tfdata.get("meta_data", {}).get(node_name, {})
-        sid = meta.get("id", "")
-        if sid:
-            subnet_id_map[sid] = node_name
-
-    if not subnet_id_map:
-        return
-
+    subnet_id_map = _subnets_by_id(tfdata)
     for node_name in data_source_nodes:
-        if node_name not in tfdata["graphdict"]:
-            continue
         # Skip subnet nodes themselves
         if _is_type(node_name, "SUBNET_TYPES"):
             continue
         meta = tfdata.get("meta_data", {}).get(node_name, {})
-        # Collect candidate subnet IDs from metadata
-        candidate_ids: List[str] = []
-        subnet_id = meta.get("subnet_id", "")
-        if subnet_id and isinstance(subnet_id, str):
-            candidate_ids.append(subnet_id)
-        subnets_list = meta.get("subnets", [])
-        if isinstance(subnets_list, list):
-            candidate_ids.extend(s for s in subnets_list if isinstance(s, str))
-        # Match against known subnet nodes
-        for sid in candidate_ids:
-            if sid in subnet_id_map:
-                sn_node = subnet_id_map[sid]
-                if node_name not in tfdata["graphdict"].get(sn_node, []):
-                    tfdata["graphdict"].setdefault(sn_node, []).append(node_name)
-                break
+        known = [sid for sid in _subnet_ids_in(meta) if sid in subnet_id_map]
+        if known:
+            _link_once(tfdata["graphdict"], subnet_id_map[known[0]], node_name)
 
 
 def _collect_data_sources(
@@ -1679,6 +1759,83 @@ def add_relations(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     return tfdata
 
 
+def _metadata_to_merge(
+    resource: str, tfdata: Dict[str, Any]
+) -> Optional[Dict[str, Any]]:
+    """A resource's metadata, kept under its name with or without its index."""
+    meta_data = tfdata["meta_data"]
+    res = resource if resource in meta_data else resource.split("~")[0]
+    return meta_data.get(helpers.without_own_index(res)) or meta_data.get(resource)
+
+
+def _record_consolidated_name(
+    tfdata: Dict[str, Any], resource: str, consolidated_name: str
+) -> None:
+    """Remember which node a resource was merged into."""
+    # Track name mapping for HTML renderer (new_name → original_name)
+    name_map = tfdata.setdefault("resource_name_map", {})
+    if resource == consolidated_name:
+        return
+    name_map[consolidated_name] = resource
+    # Every name merged into the node, so annotations written
+    # against the Terraform address still find it
+    merged_into = tfdata.setdefault("consolidated_into", {})
+    merged_into[resource] = consolidated_name
+    merged_into.setdefault(resource.split("~")[0], consolidated_name)
+
+
+def _merge_into_consolidated(
+    tfdata: Dict[str, Any],
+    resource: str,
+    consolidated_name: str,
+    resdata: Dict[str, Any],
+) -> None:
+    """Move a resource's metadata and links to the node it is drawn as."""
+    graph, meta_data = tfdata["graphdict"], tfdata["meta_data"]
+    if not meta_data.get(consolidated_name):
+        graph[consolidated_name] = list()
+        meta_data[consolidated_name] = dict()
+    _record_consolidated_name(tfdata, resource, consolidated_name)
+    # Use deepcopy to avoid shared references between consolidated nodes
+    merged_data = copy.deepcopy(meta_data[consolidated_name])
+    merged_data.update(copy.deepcopy(resdata))
+    meta_data[consolidated_name] = merged_data
+    # Merge connections using set union (deduplicates automatically)
+    # BUT skip connections to resources that ALSO consolidate to the same target
+    # (these are internal links within the consolidated group, not external connections)
+    new_connections = set(graph.setdefault(consolidated_name, []))
+    new_connections.update(
+        conn
+        for conn in graph[resource]
+        if helpers.consolidated_node_check(conn, tfdata) != consolidated_name
+    )
+    graph[consolidated_name] = list(new_connections)
+    # Only delete the original resource if it differs from the consolidated name;
+    # otherwise we'd remove the node we just built.
+    if resource != consolidated_name:
+        helpers.delete_node(tfdata, resource, remove_from_connections=False)
+
+
+def _link_to_consolidated_names(tfdata: Dict[str, Any], node: str) -> None:
+    """Point a node's links at the nodes their targets are merged into.
+
+    A link that would repeat another, or point back at the node, is dropped.
+    """
+    connections = tfdata["graphdict"][node]
+    for index, connection in enumerate(connections):
+        target = helpers.consolidated_node_check(connection, tfdata)
+        if not target or target == connection:
+            continue
+        if target not in connections and node not in target:
+            connections[index] = target
+        else:
+            # "null" keeps the positions right while the list is being read
+            connections.insert(index, "null")
+            connections.remove(connection)
+    if "null" in connections:
+        tfdata["graphdict"][node] = [c for c in connections if c != "null"]
+
+
 def consolidate_nodes(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Consolidate similar resources into single nodes.
 
@@ -1695,87 +1852,85 @@ def consolidate_nodes(tfdata: Dict[str, Any]) -> Dict[str, Any]:
         if "null_resource" in resource:
             helpers.delete_node(tfdata, resource, remove_from_connections=False)
             continue
-        if resource not in tfdata["meta_data"].keys():
-            res = resource.split("~")[0]
-        else:
-            res = resource
-        res = helpers.without_own_index(res)
-        if tfdata["meta_data"].get(res):
-            resdata = copy.deepcopy(tfdata["meta_data"].get(res))
-        elif tfdata["meta_data"].get(resource):
-            resdata = copy.deepcopy(tfdata["meta_data"][resource])
-        else:
+        resdata = _metadata_to_merge(resource, tfdata)
+        if not resdata:
             continue
         consolidated_name = helpers.consolidated_node_check(resource, tfdata)
         if consolidated_name:
-            if not tfdata["meta_data"].get(consolidated_name):
-                tfdata["graphdict"][consolidated_name] = list()
-                tfdata["meta_data"][consolidated_name] = dict()
-            # Track name mapping for HTML renderer (new_name → original_name)
-            if "resource_name_map" not in tfdata:
-                tfdata["resource_name_map"] = {}
-            if resource != consolidated_name:
-                tfdata["resource_name_map"][consolidated_name] = resource
-                # Every name merged into the node, so annotations written
-                # against the Terraform address still find it
-                merged_into = tfdata.setdefault("consolidated_into", {})
-                merged_into[resource] = consolidated_name
-                merged_into.setdefault(resource.split("~")[0], consolidated_name)
-            # Use deepcopy to avoid shared references between consolidated nodes
-            merged_data = copy.deepcopy(tfdata["meta_data"][consolidated_name])
-            merged_data.update(copy.deepcopy(resdata))
-            tfdata["meta_data"][consolidated_name] = merged_data
-            # Don't over-ride count values with 0 when merging
-            if consolidated_name not in tfdata["graphdict"].keys():
-                tfdata["graphdict"][consolidated_name] = list()
-            # Merge connections using set union (deduplicates automatically)
-            # BUT skip connections to resources that ALSO consolidate to the same target
-            # (these are internal links within the consolidated group, not external connections)
-            new_connections = set(tfdata["graphdict"][consolidated_name])
-            for conn in tfdata["graphdict"][resource]:
-                # Skip internal connections - where target also consolidates to same node
-                conn_consolidates_to = helpers.consolidated_node_check(conn, tfdata)
-                if conn_consolidates_to == consolidated_name:
-                    # Both source and target consolidate to same node - skip internal link
-                    continue
-                new_connections.add(conn)
-            tfdata["graphdict"][consolidated_name] = list(new_connections)
-            # Only delete the original resource if it differs from the consolidated name;
-            # otherwise we'd remove the node we just built.
-            if resource != consolidated_name:
-                helpers.delete_node(tfdata, resource, remove_from_connections=False)
-            # del tfdata["meta_data"][res]
-            connected_resource = consolidated_name
-        else:
-            connected_resource = resource
-        for index, connection in enumerate(tfdata["graphdict"][connected_resource]):
-            if helpers.consolidated_node_check(connection, tfdata):
-                consolidated_connection = helpers.consolidated_node_check(
-                    connection, tfdata
-                )
-                if consolidated_connection and consolidated_connection != connection:
-                    if (
-                        not consolidated_connection
-                        in tfdata["graphdict"][connected_resource]
-                        and connected_resource not in consolidated_connection
-                    ):
-                        tfdata["graphdict"][connected_resource][
-                            index
-                        ] = consolidated_connection
-                    elif (
-                        connected_resource in consolidated_connection
-                        or consolidated_connection
-                        in tfdata["graphdict"][connected_resource]
-                    ):
-                        tfdata["graphdict"][connected_resource].insert(index, "null")
-                        if connection in tfdata["graphdict"][connected_resource]:
-                            tfdata["graphdict"][connected_resource].remove(connection)
-        if "null" in tfdata["graphdict"][connected_resource]:
-            tfdata["graphdict"][connected_resource] = list(
-                filter(lambda a: a != "null", tfdata["graphdict"][connected_resource])
-            )
+            _merge_into_consolidated(tfdata, resource, consolidated_name, resdata)
+        _link_to_consolidated_names(tfdata, consolidated_name or resource)
 
     return tfdata
+
+
+def _without_copy_number(node: str) -> str:
+    """Strip a trailing ~N suffix of any width (~2, ~10, ...)."""
+    if "~" in node and node.rsplit("~", 1)[1].isdigit():
+        return node.split("~")[0]
+    return node
+
+
+def _node_variant(node: str, tfdata: Dict[str, Any]) -> Union[str, bool]:
+    """The variant type a node's own metadata asks for, or False."""
+    node_name = _without_copy_number(node)
+    prefixes = tuple(_get_provider_config(tfdata).PROVIDER_PREFIX)
+    if not helpers.get_no_module_name(node_name).startswith(prefixes):
+        return False
+    # Numbered instances keep their metadata under the full node key
+    # (fw01[0]~1), so fall back to it when the stripped name has none -
+    # otherwise check_variant() sees None and no variant ever matches
+    # Both views go in: check_variant() only substring-searches the
+    # stringified dict, and either view may be the one holding the
+    # evidence. A marketplace publisher ("paloaltonetworks") is
+    # resolved in the plan but left as empty quotes in the HCL view
+    # when its variable cannot be resolved, so reading HCL alone made
+    # a firewall appliance read as a plain VM.
+    metadata = {
+        view: store.get(node_name) or store.get(node)
+        for view, store in (
+            ("plan", tfdata.get("original_metadata", {})),
+            ("hcl", tfdata.get("meta_data", {})),
+        )
+    }
+    return helpers.check_variant(node, metadata, tfdata)
+
+
+def _connection_variant(resource: str, tfdata: Dict[str, Any]) -> Union[str, bool]:
+    """The variant type the target of a link is drawn as, or False."""
+    resource_name = _without_copy_number(resource)
+    prefixes = tuple(_get_provider_config(tfdata).PROVIDER_PREFIX)
+    if (
+        not helpers.get_no_module_name(resource_name).startswith(prefixes)
+        or "." not in resource
+    ):
+        return False
+    return helpers.check_variant(
+        resource, tfdata["meta_data"].get(resource_name), tfdata
+    )
+
+
+def _keeps_shared_name(
+    resource: str, node: str, renamed_node: str, tfdata: Dict[str, Any]
+) -> bool:
+    """Whether a link from ``node`` keeps its target's name for shared services."""
+    provider = get_primary_provider_or_default(tfdata)
+    if renamed_node.startswith(f"{provider}_group.shared"):
+        return True
+    shared = tfdata["graphdict"].get(f"{provider}_group.shared_services", [])
+    return resource in shared and "~" not in node
+
+
+def _rename_link(
+    tfdata: Dict[str, Any], node: str, resource: str, variant: str
+) -> None:
+    """Point a node's link at its target's variant name, moved to the end."""
+    variant_name = variant + "." + resource.split(".")[1]
+    new_list = list(tfdata["graphdict"][node])
+    new_list.remove(resource)
+    new_list.append(variant_name)
+    tfdata["graphdict"][node] = new_list
+    if resource in tfdata["meta_data"]:
+        tfdata["meta_data"][variant_name] = copy.deepcopy(tfdata["meta_data"][resource])
 
 
 def handle_variants(tfdata: Dict[str, Any]) -> Dict[str, Any]:
@@ -1790,102 +1945,26 @@ def handle_variants(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     Returns:
         Updated tfdata with variant node names
     """
-    # Load provider-specific constants
-    constants = _load_config_constants(tfdata)
-    SPECIAL_RESOURCES = constants["SPECIAL_RESOURCES"]
-
-    # Get provider config and prefixes
-    provider = get_primary_provider_or_default(tfdata)
-    config = _get_provider_config(tfdata)
-    provider_prefixes = (
-        config.PROVIDER_PREFIX
-    )  # List of prefixes (e.g., ["azurerm_", "azuread_"])
+    SPECIAL_RESOURCES = _load_config_constants(tfdata)["SPECIAL_RESOURCES"]
 
     # Loop through all top level nodes and rename if variants exist
     for node in dict(tfdata["graphdict"]):
         node_title = helpers.get_no_module_name(node).split(".")[1]
-        # Strip a trailing ~N suffix of any width (~2, ~10, ...)
-        if "~" in node and node.rsplit("~", 1)[1].isdigit():
-            node_name = node.split("~")[0]
-        else:
-            node_name = node
-        # Check if resource belongs to current provider
-        resource_name = helpers.get_no_module_name(node_name)
-        is_provider_resource = any(
-            resource_name.startswith(prefix) for prefix in provider_prefixes
-        )
-        if is_provider_resource:
-            # Numbered instances keep their metadata under the full node key
-            # (fw01[0]~1), so fall back to it when the stripped name has none -
-            # otherwise check_variant() sees None and no variant ever matches
-            # Both views go in: check_variant() only substring-searches the
-            # stringified dict, and either view may be the one holding the
-            # evidence. A marketplace publisher ("paloaltonetworks") is
-            # resolved in the plan but left as empty quotes in the HCL view
-            # when its variable cannot be resolved, so reading HCL alone made
-            # a firewall appliance read as a plain VM.
-            metadata = {
-                view: store.get(node_name) or store.get(node)
-                for view, store in (
-                    ("plan", tfdata.get("original_metadata", {})),
-                    ("hcl", tfdata.get("meta_data", {})),
-                )
-            }
-            renamed_node = helpers.check_variant(node, metadata, tfdata)
-        else:
-            renamed_node = False
-        if (
-            renamed_node
-            and helpers.get_no_module_name(node).split(".")[0]
-            not in SPECIAL_RESOURCES.keys()
-        ):
-            renamed_node = renamed_node + "." + node_title
+        renamed_node = node
+        variant = _node_variant(node, tfdata)
+        if variant and _node_type(node) not in SPECIAL_RESOURCES:
+            renamed_node = variant + "." + node_title
             helpers.rename_node(tfdata, node, renamed_node, update_connections=False)
-        else:
-            renamed_node = node
         # Go through each connection and rename
         for resource in list(tfdata["graphdict"][renamed_node]):
-            variant_suffix = ""
-            # Strip a trailing ~N suffix of any width (~2, ~10, ...)
-            if "~" in resource and resource.rsplit("~", 1)[1].isdigit():
-                connection_resource_name = resource.split("~")[0]
-            else:
-                connection_resource_name = resource
-            # Check if connection resource belongs to current provider
-            connection_name = helpers.get_no_module_name(connection_resource_name)
-            is_provider_connection = any(
-                connection_name.startswith(prefix) for prefix in provider_prefixes
-            )
-            if is_provider_connection and "." in resource:
-                variant_suffix = helpers.check_variant(
-                    resource, tfdata["meta_data"].get(connection_resource_name), tfdata
-                )
-                variant_label = resource.split(".")[1]
-            # Build shared services group name based on provider
-            shared_group_name = f"{provider}_group.shared_services"
+            variant = _connection_variant(resource, tfdata)
             if (
-                variant_suffix
-                and helpers.get_no_module_name(resource).split(".")[0]
-                not in SPECIAL_RESOURCES.keys()
-                and not renamed_node.startswith(f"{provider}_group.shared")
-                and (
-                    shared_group_name not in tfdata["graphdict"]
-                    or resource not in tfdata["graphdict"].get(shared_group_name, [])
-                    or "~" in node
-                )
+                variant
+                and _node_type(resource) not in SPECIAL_RESOURCES
+                and not _keeps_shared_name(resource, node, renamed_node, tfdata)
                 and resource.split(".")[0] != node.split(".")[0]
             ):
-                new_list = list(tfdata["graphdict"][renamed_node])
-                if resource in new_list:
-                    new_list.remove(resource)
-                node_title = resource.split(".")[1]
-                new_variant_name = variant_suffix + "." + variant_label
-                new_list.append(new_variant_name)
-                tfdata["graphdict"][renamed_node] = new_list
-                if resource in tfdata["meta_data"]:
-                    tfdata["meta_data"][new_variant_name] = copy.deepcopy(
-                        tfdata["meta_data"][resource]
-                    )
+                _rename_link(tfdata, renamed_node, resource, variant)
     return tfdata
 
 
@@ -1905,7 +1984,6 @@ def needs_multiple(resource: str, parent: str, tfdata: Dict[str, Any]) -> bool:
     """
     # Load provider-specific constants
     constants = _load_config_constants(tfdata)
-    GROUP_NODES = constants["GROUP_NODES"]
     SPECIAL_RESOURCES = constants["SPECIAL_RESOURCES"]
     SHARED_SERVICES = constants["SHARED_SERVICES"]
 
@@ -1916,14 +1994,13 @@ def needs_multiple(resource: str, parent: str, tfdata: Dict[str, Any]) -> bool:
         else resource
     )
     any_parent_has_count = helpers.any_parent_has_count(tfdata, resource)
-    target_is_group = target_resource.split(".")[0] in GROUP_NODES
+    target_is_group = helpers.is_group(target_resource)
     count_value = tfdata["meta_data"].get(target_resource, {}).get("count")
     target_has_count = bool(count_value) and _parse_count_value(count_value) >= 1
     not_already_multiple = "~" not in target_resource
-    no_special_handler = (
-        resource.split(".")[0] not in SPECIAL_RESOURCES.keys()
-        or resource.split(".")[0] in GROUP_NODES
-    )
+    no_special_handler = resource.split(".")[
+        0
+    ] not in SPECIAL_RESOURCES.keys() or helpers.is_group(resource)
     not_shared_service = resource.split(".")[0] not in SHARED_SERVICES
     if _is_type(resource, "FIREWALL_BOX_TYPES"):
         # parent may be a synthetic/consolidated node absent from original_metadata
@@ -1979,6 +2056,25 @@ def _load_handler_configs(tfdata: Dict[str, Any]) -> Dict[str, Any]:
         raise
 
 
+def _apply_transformations(
+    tfdata: Dict[str, Any], config: Dict[str, Any]
+) -> Dict[str, Any]:
+    """Run a handler config's transformations, if it has any."""
+    if "transformations" not in config:
+        return tfdata
+    return apply_transformation_pipeline(tfdata, config["transformations"])
+
+
+def _apply_handler_function(
+    tfdata: Dict[str, Any], config: Dict[str, Any]
+) -> Dict[str, Any]:
+    """Run a handler config's additional handler function, if it has one."""
+    if "additional_handler_function" not in config:
+        return tfdata
+    handler_module = resource_handlers.get_handler_module(tfdata)
+    return getattr(handler_module, config["additional_handler_function"])(tfdata)
+
+
 def handle_special_resources(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Apply special processing for specific resource types.
 
@@ -1996,55 +2092,20 @@ def handle_special_resources(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     Returns:
         Updated tfdata after special processing
     """
-
     RESOURCE_HANDLER_CONFIGS = _load_handler_configs(tfdata)
-
     if not RESOURCE_HANDLER_CONFIGS:
         return tfdata
 
-    resource_types = list(
-        {helpers.get_no_module_name(k).split(".")[0] for k in tfdata["node_list"]}
-    )
-
+    resource_types = {_node_type(k) for k in tfdata["node_list"]}
     for resource_pattern, config in RESOURCE_HANDLER_CONFIGS.items():
-        matching = [s for s in resource_types if resource_pattern in s]
-
-        if resource_pattern in resource_types or matching:
-            # Get execution order preference (default: "after")
-            execution_order = config.get("handler_execution_order", "after")
-
-            has_transformations = "transformations" in config
-            has_handler = "additional_handler_function" in config
-
-            # Execute in configured order
-            if execution_order == "before" and has_handler:
-                # Step 1: Run handler function FIRST
-                handler_module = resource_handlers.get_handler_module(tfdata)
-                handler_func = getattr(
-                    handler_module, config["additional_handler_function"]
-                )
-                tfdata = handler_func(tfdata)
-
-                # Step 2: Apply transformations AFTER
-                if has_transformations:
-                    tfdata = apply_transformation_pipeline(
-                        tfdata, config["transformations"]
-                    )
-            else:
-                # Default: transformations first, then handler
-                # Step 1: Apply config-driven transformations if present
-                if has_transformations:
-                    tfdata = apply_transformation_pipeline(
-                        tfdata, config["transformations"]
-                    )
-
-                # Step 2: Apply additional handler function if present
-                if has_handler:
-                    handler_module = resource_handlers.get_handler_module(tfdata)
-                    handler_func = getattr(
-                        handler_module, config["additional_handler_function"]
-                    )
-                    tfdata = handler_func(tfdata)
+        if not any(resource_pattern in t for t in resource_types):
+            continue
+        if config.get("handler_execution_order", "after") == "before":
+            tfdata = _apply_handler_function(tfdata, config)
+            tfdata = _apply_transformations(tfdata, config)
+        else:
+            tfdata = _apply_transformations(tfdata, config)
+            tfdata = _apply_handler_function(tfdata, config)
 
     return tfdata
 
@@ -2121,6 +2182,99 @@ def group_repeated_types(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     )
 
 
+def _boxes_around(box: str, boxes_holding: Callable[[str], List[str]]) -> Set[str]:
+    """Every box around ``box``: the ones that hold it, those around them..."""
+    found: Set[str] = set()
+    pending = list(boxes_holding(box))
+    while pending:
+        outer = pending.pop()
+        if outer not in found:
+            found.add(outer)
+            pending.extend(boxes_holding(outer))
+    return found
+
+
+def _boxes_besides(
+    graph: Dict[str, List[str]], node: str, group: str, box_types: Set[str]
+) -> List[str]:
+    """The boxes that directly hold ``node``, other than ``group``."""
+    return sorted(
+        box
+        for box in helpers.containers_of(graph, node)
+        if box != group and _node_type(box) in box_types
+    )
+
+
+def _leave_automatic_groups(
+    tfdata: Dict[str, Any],
+    direct: Dict[str, List[str]],
+    groups: List[str],
+    logical_types: Set[str],
+) -> Set[str]:
+    """Take a user group's members out of automatic groups of the same kind.
+
+    ``direct`` lists the boxes around each member and is updated. Returns the
+    automatic groups that lost a member.
+    """
+    left: Set[str] = set()
+    for member, boxes in direct.items():
+        for box in list(boxes):
+            if _node_type(box) in logical_types and box not in groups:
+                helpers.safe_remove_connection(tfdata, box, member)
+                boxes.remove(box)
+                left.add(box)
+    return left
+
+
+def _nest_in_shared_box(
+    graph: Dict[str, List[str]],
+    group: str,
+    direct: Dict[str, List[str]],
+    box_types: Set[str],
+) -> None:
+    """Put a group in the innermost container common to all its members."""
+
+    def around(box: str) -> Set[str]:
+        return _boxes_around(box, lambda b: _boxes_besides(graph, b, group, box_types))
+
+    if _boxes_besides(graph, group, group, box_types):
+        return
+    reach = [set(boxes).union(*map(around, boxes)) for boxes in direct.values()]
+    common = set.intersection(*reach)
+    if common:
+        inner = max(sorted(common), key=lambda box: len(around(box)))
+        graph[inner].append(group)
+
+
+def _settle_members(
+    tfdata: Dict[str, Any],
+    group: str,
+    members: List[str],
+    direct: Dict[str, List[str]],
+    box_types: Set[str],
+) -> None:
+    """Leave each member in one box: the group, or one the group is not inside."""
+    graph = tfdata["graphdict"]
+    enclosing = _boxes_around(
+        group, lambda b: _boxes_besides(graph, b, group, box_types)
+    )
+    for member in members:
+        outside = [box for box in direct[member] if box not in enclosing]
+        if outside:
+            helpers.safe_remove_connection(tfdata, group, member)
+            click.echo(
+                click.style(
+                    f"  WARNING: {member} is not drawn in {group}: it sits in "
+                    f"{outside[0]}, which {group} is not inside. Put only "
+                    f"resources that share a container in one group.",
+                    fg="yellow",
+                )
+            )
+            continue
+        for box in direct[member]:
+            helpers.safe_remove_connection(tfdata, box, member)
+
+
 def place_annotation_groups(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Make logical groups declared in terravision.yml hold their members.
 
@@ -2144,82 +2298,39 @@ def place_annotation_groups(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     constants = _load_config_constants(tfdata)
     logical_types = set(constants.get("LOGICAL_GROUP_NODES", []))
     groups = _annotation_groups(tfdata, logical_types)
-    if not groups:
-        return tfdata
-    group_types = set(constants.get("GROUP_NODES", []))
     graph = tfdata["graphdict"]
-
-    def node_type(node: str) -> str:
-        return helpers.get_no_module_name(node).split(".")[0]
-
-    def containers(node: str, group: str) -> List[str]:
-        return sorted(
-            parent
-            for parent, children in graph.items()
-            if node in children and parent != group and node_type(parent) in group_types
-        )
-
-    def ancestors(container: str, group: str) -> Set[str]:
-        found: Set[str] = set()
-        pending = [container]
-        while pending:
-            for parent in containers(pending.pop(), group):
-                if parent not in found:
-                    found.add(parent)
-                    pending.append(parent)
-        return found
+    box_types = _box_types(tfdata)
 
     emptied: Set[str] = set()
     for group in groups:
         members = list(graph.get(group, []))
         if not members:
             continue
-        direct = {m: containers(m, group) for m in members}
+        direct = {m: _boxes_besides(graph, m, group, box_types) for m in members}
+        emptied |= _leave_automatic_groups(tfdata, direct, groups, logical_types)
+        _nest_in_shared_box(graph, group, direct, box_types)
+        _settle_members(tfdata, group, members, direct, box_types)
 
-        # Automatic groups of the same kind give their members up
-        for member in members:
-            for container in list(direct[member]):
-                if node_type(container) in logical_types and container not in groups:
-                    helpers.safe_remove_connection(tfdata, container, member)
-                    direct[member].remove(container)
-                    emptied.add(container)
-
-        # Nest the group in the innermost container common to all members
-        if not containers(group, group):
-            common: Optional[Set[str]] = None
-            for member in members:
-                reach = set(direct[member])
-                for container in direct[member]:
-                    reach |= ancestors(container, group)
-                common = reach if common is None else common & reach
-            if common:
-                inner = max(sorted(common), key=lambda c: len(ancestors(c, group)))
-                graph[inner].append(group)
-
-        enclosing: Set[str] = set()
-        for container in containers(group, group):
-            enclosing |= {container} | ancestors(container, group)
-        for member in members:
-            outside = [c for c in direct[member] if c not in enclosing]
-            if outside:
-                helpers.safe_remove_connection(tfdata, group, member)
-                click.echo(
-                    click.style(
-                        f"  WARNING: {member} is not drawn in {group}: it sits in "
-                        f"{outside[0]}, which {group} is not inside. Put only "
-                        f"resources that share a container in one group.",
-                        fg="yellow",
-                    )
-                )
-                continue
-            for container in direct[member]:
-                helpers.safe_remove_connection(tfdata, container, member)
-
-    # An automatic group with nothing left in it is not drawn
+    # An automatic group with nothing left in it, or one icon, is not drawn
     for container in sorted(emptied):
         if container in graph and not graph[container]:
             helpers.delete_node(tfdata, container)
+        elif container in graph:
+            _unbox_single(tfdata, container)
     return tfdata
+
+
+def _unbox_single(tfdata: Dict[str, Any], box: str) -> None:
+    """Draw the only member of an automatic group without the group's box."""
+    graph = tfdata["graphdict"]
+    members = graph.get(box, [])
+    if len(members) != 1:
+        return
+    member = members[0]
+    graph.setdefault(member, [])
+    for holder in helpers.containers_of(graph, box):
+        _link_once(graph, holder, member)
+    helpers.delete_node(tfdata, box)
 
 
 def dict_generator(
@@ -2238,19 +2349,17 @@ def dict_generator(
         List representing path to each leaf value
     """
     pre = pre[:] if pre else []
-    if isinstance(indict, dict):
-        for key, value in indict.items():
-            if isinstance(value, dict):
-                for d in dict_generator(value, pre + [key]):
-                    yield d
-            elif isinstance(value, list) or isinstance(value, tuple):
-                for v in value:
-                    for d in dict_generator(v, pre + [key]):
-                        yield d
-            else:
-                yield pre + [key, value]
-    else:
+    if not isinstance(indict, dict):
         yield pre + [indict]
+        return
+    for key, value in indict.items():
+        if isinstance(value, dict):
+            yield from dict_generator(value, pre + [key])
+        elif isinstance(value, (list, tuple)):
+            for v in value:
+                yield from dict_generator(v, pre + [key])
+        else:
+            yield pre + [key, value]
 
 
 # Loop through every connected node that has a count >0 and add suffix ~i where i is the source node suffix
@@ -2323,6 +2432,18 @@ def _give_sg_to_later_copies(graph: Dict[str, List[str]], node: str, sg: str) ->
         number += 1
 
 
+def _sg_copies_for_subnet(
+    graph: Dict[str, List[str]], sg: str, position: int, variants: List[str]
+) -> List[str]:
+    """The security group copy for the subnet at ``position``, if there is one.
+
+    Only one that exists: each holds a specific numbered resource
+    (fargate.ecs~1).
+    """
+    wanted = f"{sg}~{position + 1}"
+    return [wanted] if wanted in graph else variants[position : position + 1]
+
+
 def _number_sg_by_members(tfdata: Dict[str, Any], sg: str) -> None:
     """Replace a security group by a copy per numbered resource inside it."""
     graph = tfdata["graphdict"]
@@ -2334,21 +2455,17 @@ def _number_sg_by_members(tfdata: Dict[str, Any], sg: str) -> None:
     subnets = _unnumbered_subnets(parents)
     for node in parents:
         linked = helpers.safe_remove_connection(tfdata, node, sg)
-        if "~" in node:
-            if linked:
-                graph[node].append(f"{sg}~{node.split('~')[1]}")
-            if "~1" in node:
-                _give_sg_to_later_copies(graph, node, sg)
+        if linked and "~" in node:
+            graph[node].append(f"{sg}~{node.split('~')[1]}")
         elif linked and node in subnets:
-            # The copy at the subnet's position. Only one that exists: each
-            # holds a specific numbered resource (fargate.ecs~1)
             position = subnets.index(node)
-            wanted = f"{sg}~{position + 1}"
-            if wanted not in graph:
-                wanted = next(iter(variants[position : position + 1]), "")
-            _add_links(graph, node, [wanted] if wanted else [])
+            _add_links(
+                graph, node, _sg_copies_for_subnet(graph, sg, position, variants)
+            )
         elif linked:
             _add_links(graph, node, variants)
+        if "~1" in node:
+            _give_sg_to_later_copies(graph, node, sg)
     helpers.delete_node(tfdata, sg, remove_from_connections=False)
 
 
@@ -2365,7 +2482,7 @@ def _number_sg_by_subnets(tfdata: Dict[str, Any], sg: str) -> None:
     # A child named before it was numbered stands for its copies, one a subnet
     children, copies = [], []
     for child in graph[sg]:
-        numbered = sorted(k for k in graph if k != child and k.startswith(child))
+        numbered = sorted(k for k in graph if k.startswith(child + "~"))
         if child not in graph and numbered:
             copies.append(numbered)
         else:
@@ -2418,58 +2535,58 @@ def extend_sg_groups(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     return tfdata
 
 
+def _copy_for_parent(
+    i: int, resource: str, parent: str, graph: Dict[str, List[str]]
+) -> Optional[str]:
+    """Which numbered copy of ``resource`` goes in ``parent`` at step ``i``.
+
+    None when the parent is a subnet that gets another copy.
+    """
+    if "~" in parent:
+        return f"{resource}~{parent.split('~')[1]}"
+    if _is_type(parent, "SUBNET_TYPES"):
+        # Only add the instance matching the subnet's position
+        all_subnets = sorted(k for k in graph if _is_type(k, "SUBNET_TYPES"))
+        if all_subnets.index(parent) != i:
+            return None
+    return f"{resource}~{i + 1}"
+
+
+def _takes_copies(parent: str, meta_data: Dict[str, Any]) -> bool:
+    """Whether a parent is one resource, not several, and not shared services."""
+    base = parent.split("~")[0]
+    if base not in meta_data or parent.startswith(
+        _types_on_any_cloud("SHARED_GROUP_NAMES")
+    ):
+        return False
+    count = meta_data[base].get("count")
+    return not count or count == 1
+
+
 def add_multiples_to_parents(
     i: int, resource: str, multi_resources: list, tfdata: dict
 ):
-    parents_list = helpers.list_of_parents(tfdata["graphdict"], resource)
-    # Add numbered name to all original parents which may have been missed due to no count property
-    for parent in parents_list:
+    """Put the ``i``-th numbered copy of a resource in the nodes that link to it.
+
+    Some would be missed otherwise, having no count of their own.
+    """
+    graph = tfdata["graphdict"]
+    if _is_type(resource, "NEVER_NUMBERED_TYPES"):
+        return tfdata
+    for parent in helpers.list_of_parents(graph, resource):
         # Skip synthetic TerraVision nodes (tv_ prefix) - they represent
         # logical groupings (zones, regions) not resources to be numbered
-        if parent.startswith("tv_"):
+        if parent.startswith("tv_") or parent in multi_resources:
             continue
-        if parent not in multi_resources:
-            if "~" in parent:
-                # We have a suffix so check it matches the i count
-                existing_suffix = parent.split("~")[1]
-                if existing_suffix == str(i + 1):
-                    suffixed_name = resource + "~" + str(i + 1)
-                else:
-                    suffixed_name = resource + "~" + existing_suffix
-            else:
-                # For subnets without ~ suffix: only add the instance matching the subnet's position
-                if _is_type(parent, "SUBNET_TYPES"):
-                    # Get all subnets sorted to determine position
-                    all_subnets = sorted(
-                        [k for k in tfdata["graphdict"] if _is_type(k, "SUBNET_TYPES")]
-                    )
-                    try:
-                        subnet_position = all_subnets.index(parent) + 1
-                        # Only add if this numbered instance matches the subnet's position
-                        if subnet_position == i + 1:
-                            suffixed_name = resource + "~" + str(i + 1)
-                        else:
-                            # Skip this subnet - it should get a different numbered instance
-                            continue
-                    except (ValueError, IndexError):
-                        # Fallback: add instance to this subnet
-                        suffixed_name = resource + "~" + str(i + 1)
-                else:
-                    # Non-subnet parent: add numbered instance normally
-                    suffixed_name = resource + "~" + str(i + 1)
-            if (
-                parent.split("~")[0] in tfdata["meta_data"].keys()
-                and (
-                    not tfdata["meta_data"][parent.split("~")[0]].get("count")
-                    or tfdata["meta_data"][parent.split("~")[0]].get("count") == 1
-                )
-                and not parent.startswith(_types_on_any_cloud("SHARED_GROUP_NAMES"))
-                and not suffixed_name in tfdata["graphdict"][parent]
-                and not ("cluster" in suffixed_name and "cluster" in parent)
-                and not _is_type(resource, "NEVER_NUMBERED_TYPES")
-            ):
-                tfdata["graphdict"][parent].append(suffixed_name)
-                helpers.safe_remove_connection(tfdata, parent, resource)
+        copy_name = _copy_for_parent(i, resource, parent, graph)
+        if (
+            copy_name
+            and _takes_copies(parent, tfdata["meta_data"])
+            and copy_name not in graph[parent]
+            and not ("cluster" in copy_name and "cluster" in parent)
+        ):
+            graph[parent].append(copy_name)
+            helpers.safe_remove_connection(tfdata, parent, resource)
     return tfdata
 
 
@@ -2510,6 +2627,62 @@ def _get_instance_count(metadata: Dict[str, Any]) -> int:
     return 1
 
 
+def _is_numbered_with_others(
+    numbered_node: str, multi_resources: List[str], tfdata: Dict[str, Any]
+) -> bool:
+    """Whether a link's target is numbered only because its users are."""
+    original_name = numbered_node.split("~")[0]
+    return bool(
+        "~" in numbered_node
+        # Synthetic TerraVision nodes (tv_ prefix) represent logical
+        # groupings (zones, regions), not resources to be numbered
+        and not original_name.startswith("tv_")
+        and original_name not in multi_resources
+        and helpers.list_of_dictkeys_containing(tfdata["graphdict"], original_name)
+        and not helpers.consolidated_node_check(original_name, tfdata)
+    )
+
+
+def _add_linked_copy(
+    i: int, numbered_node: str, multi_resources: List[str], tfdata: Dict[str, Any]
+) -> None:
+    """Create the numbered node a new copy links to, with its original's links."""
+    graph = tfdata["graphdict"]
+    original_name = numbered_node.split("~")[0]
+    if i == 0:
+        if original_name in graph and original_name + "~1" not in graph:
+            graph[numbered_node] = list(graph[original_name])
+            add_multiples_to_parents(i, original_name, multi_resources, tfdata)
+            helpers.delete_node(tfdata, original_name, remove_from_connections=False)
+        return
+    previous, current = f"{original_name}~{i}", f"{original_name}~{i + 1}"
+    if previous in graph and numbered_node not in graph:
+        graph[numbered_node] = list(graph[previous])
+    elif graph.get(current):
+        graph[numbered_node] = list(graph[current])
+    add_multiples_to_parents(i, original_name, multi_resources, tfdata)
+
+
+def _add_copy(
+    i: int,
+    resource: str,
+    connections: List[str],
+    multi_resources: List[str],
+    tfdata: Dict[str, Any],
+) -> None:
+    """Create the ``i``-th numbered copy of a resource, counting from 0."""
+    copy_name = f"{resource}~{i + 1}"
+    tfdata["graphdict"][copy_name] = connections
+    tfdata["meta_data"][copy_name] = copy.deepcopy(tfdata["meta_data"][resource])
+    add_multiples_to_parents(i, resource, multi_resources, tfdata)
+
+    # Create numbered instances for connections if needed. This is the copy's
+    # own list: numbering a connection can add to it
+    for numbered_node in connections:
+        if _is_numbered_with_others(numbered_node, multi_resources, tfdata):
+            _add_linked_copy(i, numbered_node, multi_resources, tfdata)
+
+
 def handle_count_resources(
     multi_resources: List[str], tfdata: Dict[str, Any]
 ) -> Dict[str, Any]:
@@ -2537,77 +2710,30 @@ def handle_count_resources(
         "making count and for_each copies",
     )
 
-    # Process each resource with count attribute
     for resource in multi_resources:
-        # Determine number of instances to create
-        max_i = _get_instance_count(tfdata["meta_data"][resource])
-
-        # Create numbered instances
-        for i in range(max_i):
+        for i in range(_get_instance_count(tfdata["meta_data"][resource])):
             # Get connections with numbered suffixes
-            resource_i = add_number_suffix(i + 1, resource, tfdata)
-            not_shared_service = resource.split(".")[0] not in SHARED_SERVICES
-
-            if not_shared_service:
-                # Create numbered node instance
-                tfdata["graphdict"][resource + "~" + str(i + 1)] = resource_i
-                tfdata["meta_data"][resource + "~" + str(i + 1)] = copy.deepcopy(
-                    tfdata["meta_data"][resource]
-                )
-                tfdata = add_multiples_to_parents(i, resource, multi_resources, tfdata)
-
-                # Create numbered instances for connections if needed
-                for numbered_node in resource_i:
-                    original_name = numbered_node.split("~")[0]
-                    # Skip synthetic TerraVision nodes (tv_ prefix) - they represent
-                    # logical groupings (zones, regions) not resources to be numbered
-                    is_synthetic_node = original_name.startswith("tv_")
-                    if (
-                        "~" in numbered_node
-                        and helpers.list_of_dictkeys_containing(
-                            tfdata["graphdict"], original_name
-                        )
-                        and original_name not in multi_resources
-                        and not helpers.consolidated_node_check(original_name, tfdata)
-                        and not is_synthetic_node
-                    ):
-                        # Handle first instance
-                        if i == 0:
-                            if (
-                                original_name in tfdata["graphdict"].keys()
-                                and original_name + "~1"
-                                not in tfdata["graphdict"].keys()
-                            ):
-                                tfdata["graphdict"][numbered_node] = list(
-                                    tfdata["graphdict"][original_name]
-                                )
-                                tfdata = add_multiples_to_parents(
-                                    i, original_name, multi_resources, tfdata
-                                )
-                                helpers.delete_node(
-                                    tfdata,
-                                    original_name,
-                                    remove_from_connections=False,
-                                )
-                        else:
-                            if (original_name + "~" + str(i)) in tfdata[
-                                "graphdict"
-                            ] and numbered_node not in tfdata["graphdict"]:
-                                tfdata["graphdict"][numbered_node] = list(
-                                    tfdata["graphdict"][original_name + "~" + str(i)]
-                                )
-                            elif tfdata["graphdict"].get(
-                                original_name + "~" + str(i + 1)
-                            ):
-                                tfdata["graphdict"][numbered_node] = list(
-                                    tfdata["graphdict"][
-                                        original_name + "~" + str(i + 1)
-                                    ]
-                                )
-                            tfdata = add_multiples_to_parents(
-                                i, original_name, multi_resources, tfdata
-                            )
+            connections = add_number_suffix(i + 1, resource, tfdata)
+            if resource.split(".")[0] not in SHARED_SERVICES:
+                _add_copy(i, resource, connections, multi_resources, tfdata)
     return tfdata
+
+
+def _link_to_same_copy(tfdata: Dict[str, Any], node: str, target: str) -> None:
+    """Point a numbered node at the target's copy with the same number."""
+    graph = tfdata["graphdict"]
+    same_copy = f"{target}~{node.split('~')[1]}"
+    if same_copy in graph:
+        _add_links(graph, node, [same_copy])
+        helpers.safe_remove_connection(tfdata, node, target)
+
+
+def _link_to_every_copy(tfdata: Dict[str, Any], node: str, target: str) -> None:
+    """Link a node to the other copies of a numbered target."""
+    graph = tfdata["graphdict"]
+    base, number = target.split("~")[:2]
+    copies = [f"{base}~{i}" for i in range(1, int(number) + 4)]
+    _add_links(graph, node, [c for c in copies if c in graph])
 
 
 def handle_singular_references(tfdata: Dict[str, Any]) -> Dict[str, Any]:
@@ -2627,37 +2753,31 @@ def handle_singular_references(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     SKIP_SINGULAR_EXPANSION = constants.get("SKIP_SINGULAR_EXPANSION", [])
 
     for node, connections in dict(tfdata["graphdict"]).items():
+        # Subnets keep their specific numbered instances
+        links_to_every_copy = helpers.consolidated_node_check(
+            node, tfdata
+        ) and not _is_type(node, "SUBNET_TYPES")
         for c in list(connections):
-            if "~" in node and not "~" in c:
-                suffix = node.split("~")[1]
-                suffixed_node = f"{c}~{suffix}"
-                if suffixed_node in tfdata["graphdict"]:
-                    if suffixed_node not in tfdata["graphdict"][node]:
-                        tfdata["graphdict"][node].append(suffixed_node)
-                    helpers.safe_remove_connection(tfdata, node, c)
+            if "~" not in c:
+                if "~" in node:
+                    _link_to_same_copy(tfdata, node, c)
             # If consolidated node, add all connections to node
             # Skip resources that are manually matched to subnets by suffix in their handlers
-            # Also skip if node is a subnet - subnets should keep their specific numbered instances
-            if (
-                "~" in c
-                and helpers.consolidated_node_check(node, tfdata)
-                and not _is_type(node, "SUBNET_TYPES")
+            elif links_to_every_copy and not any(
+                skip_pattern in c for skip_pattern in SKIP_SINGULAR_EXPANSION
             ):
-                # Check if connection should skip automatic expansion
-                should_skip = any(
-                    skip_pattern in c for skip_pattern in SKIP_SINGULAR_EXPANSION
-                )
-                if should_skip:
-                    continue
-
-                for i in range(1, int(c.split("~")[1]) + 4):
-                    suffixed_node = f"{c.split('~')[0]}~{i}"
-                    if (
-                        suffixed_node in tfdata["graphdict"]
-                        and suffixed_node not in tfdata["graphdict"][node]
-                    ):
-                        tfdata["graphdict"][node].append(suffixed_node)
+                _link_to_every_copy(tfdata, node, c)
     return tfdata
+
+
+def _subnets_by_resource(graph: Dict[str, List[str]]) -> Dict[str, Set[str]]:
+    """The subnets that hold each resource, for the resources in one."""
+    resource_to_subnets: Dict[str, Set[str]] = {}
+    for subnet, resources in graph.items():
+        if _is_type(subnet, "SUBNET_TYPES"):
+            for resource in resources:
+                resource_to_subnets.setdefault(resource, set()).add(subnet)
+    return resource_to_subnets
 
 
 def cleanup_cross_subnet_connections(tfdata: Dict[str, Any]) -> Dict[str, Any]:
@@ -2673,45 +2793,100 @@ def cleanup_cross_subnet_connections(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     Returns:
         Updated tfdata with cross-subnet connections removed
     """
-    # Get all subnets and build a map of which resources are in which subnet
-    subnets = [n for n in tfdata["graphdict"] if _is_type(n, "SUBNET_TYPES")]
-    resource_to_subnets = {}  # Maps resource name to list of subnets containing it
+    resource_to_subnets = _subnets_by_resource(tfdata["graphdict"])
 
-    for subnet in subnets:
-        for resource in tfdata["graphdict"].get(subnet, []):
-            if resource not in resource_to_subnets:
-                resource_to_subnets[resource] = []
-            resource_to_subnets[resource].append(subnet)
-
-    # For each numbered resource, check its connections to unnumbered resources
+    # For each numbered resource in a subnet, check its connections to unnumbered resources
     for resource_name, connections in list(tfdata["graphdict"].items()):
-        if "~" not in resource_name:
-            continue  # Skip unnumbered resources
-
-        # Get the subnets this numbered resource is in
-        source_subnets = resource_to_subnets.get(resource_name, [])
-        if not source_subnets:
+        source_subnets = resource_to_subnets.get(resource_name)
+        if "~" not in resource_name or not source_subnets:
             continue
 
-        # Check each connection
         for connection in list(connections):
-            # Skip if the target is also numbered (those connections are handled elsewhere)
-            if "~" in connection:
+            # Skip if the target is also numbered (those connections are handled
+            # elsewhere) or is a special node (groups, shared services, etc.)
+            if "~" in connection or _is_type(connection, "ZONE_AND_GROUP_TYPES"):
                 continue
-
-            # Skip if the connection is a special node (groups, shared services, etc.)
-            if _is_type(connection, "ZONE_AND_GROUP_TYPES"):
-                continue
-
-            # Get the subnets the target resource is in
-            target_subnets = resource_to_subnets.get(connection, [])
-
             # If the numbered resource and unnumbered resource don't share any common subnet,
             # remove the connection
-            if target_subnets and not set(source_subnets) & set(target_subnets):
+            target_subnets = resource_to_subnets.get(connection)
+            if target_subnets and source_subnets.isdisjoint(target_subnets):
                 helpers.safe_remove_connection(tfdata, resource_name, connection)
 
     return tfdata
+
+
+# Attributes that say how many of a resource there are; target_size is a GCP
+# instance group manager's
+_COUNT_ATTRIBUTES = (
+    "count",
+    "desired_count",
+    "min_capacity",
+    "max_capacity",
+    "for_each",
+    "target_size",
+)
+
+
+def _needs_numbering(node: str, tfdata: Dict[str, Any]) -> bool:
+    """Whether a node stands for a counted resource not numbered yet."""
+    # Skip synthetic TerraVision nodes (tv_ prefix) - they represent
+    # logical groupings (zones, regions) not resources to be numbered
+    if "~" in node or node.startswith("tv_"):
+        return False
+    metadata = tfdata["meta_data"].get(node) or {}
+    return any(
+        metadata.get(attribute) for attribute in _COUNT_ATTRIBUTES
+    ) and not helpers.consolidated_node_check(node, tfdata)
+
+
+def _link_to_numbered_copies(
+    tfdata: Dict[str, Any], resource: str, copies: List[str]
+) -> None:
+    """Point every link to a resource at its numbered copies instead."""
+    graph = tfdata["graphdict"]
+    # Collect subnets that reference this resource BEFORE removing connections,
+    # so positional mapping uses only relevant subnets (not all subnets in graph)
+    referring_subnets = sorted(
+        k
+        for k in graph
+        if k != resource
+        and "_subnet" in k
+        and "association" not in k
+        and resource in graph[k]
+    )
+    for node in graph:
+        if node == resource or not helpers.safe_remove_connection(
+            tfdata, node, resource
+        ):
+            continue
+        targets = copies
+        if node in referring_subnets:
+            # Only add the instance matching this subnet's position; with no
+            # such instance, add all
+            own_copy = f"{resource}~{referring_subnets.index(node) + 1}"
+            targets = [own_copy] if own_copy in copies else copies
+        _add_links(graph, node, targets)
+
+
+def _replace_by_copies(
+    tfdata: Dict[str, Any], resource: str, shared_services: List[str]
+) -> None:
+    """Take a counted resource out of the graph, leaving its numbered copies."""
+    graph = tfdata["graphdict"]
+    numbered_instances = sorted(k for k in graph if k.startswith(resource + "~"))
+    if numbered_instances and resource in graph:
+        graph[resource] = numbered_instances
+        _link_to_numbered_copies(tfdata, resource, numbered_instances)
+    if resource.split(".")[0] not in shared_services:
+        helpers.delete_node(tfdata, resource, remove_from_connections=False)
+    if resource in graph:
+        return
+    for parent in graph:
+        if (
+            not parent.startswith(_types_on_any_cloud("SHARED_GROUP_NAMES"))
+            and "~" not in parent
+        ):
+            helpers.safe_remove_connection(tfdata, parent, resource)
 
 
 def create_multiple_resources(tfdata: Dict[str, Any]) -> Dict[str, Any]:
@@ -2730,27 +2905,7 @@ def create_multiple_resources(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     constants = _load_config_constants(tfdata)
     SHARED_SERVICES = constants["SHARED_SERVICES"]
 
-    # Identify resources with count/for_each attributes
-    # Skip synthetic TerraVision nodes (tv_ prefix) - they represent
-    # logical groupings (zones, regions) not resources to be numbered
-    multi_resources = [
-        n
-        for n in tfdata["graphdict"]
-        if (
-            "~" not in n
-            and not n.startswith("tv_")  # Skip synthetic nodes
-            and tfdata["meta_data"].get(n)
-            and (
-                tfdata["meta_data"][n].get("count")
-                or tfdata["meta_data"][n].get("desired_count")
-                or tfdata["meta_data"][n].get("min_capacity")
-                or tfdata["meta_data"][n].get("max_capacity")
-                or tfdata["meta_data"][n].get("for_each")
-                or tfdata["meta_data"][n].get("target_size")  # GCP IGM target_size
-            )
-            and not helpers.consolidated_node_check(n, tfdata)
-        )
-    ]
+    multi_resources = [n for n in tfdata["graphdict"] if _needs_numbering(n, tfdata)]
 
     # Create numbered instances
     tfdata = handle_count_resources(multi_resources, tfdata)
@@ -2763,79 +2918,7 @@ def create_multiple_resources(tfdata: Dict[str, Any]) -> Dict[str, Any]:
 
     # Clean up original resource names but preserve connections to numbered instances
     for resource in multi_resources:
-        # Find all numbered instances of this resource
-        numbered_instances = sorted(
-            [k for k in tfdata["graphdict"].keys() if k.startswith(resource + "~")]
-        )
-
-        # If numbered instances exist, update original to point to them
-        if numbered_instances and resource in tfdata["graphdict"]:
-            tfdata["graphdict"][resource] = numbered_instances
-
-            # Collect subnets that reference this resource BEFORE removing connections,
-            # so positional mapping uses only relevant subnets (not all subnets in graph)
-            referring_subnets = sorted(
-                [
-                    k
-                    for k in tfdata["graphdict"].keys()
-                    if k != resource
-                    and "_subnet" in k
-                    and "association" not in k
-                    and resource in tfdata["graphdict"].get(k, [])
-                ]
-            )
-
-            # Update any nodes that point to this resource to point to numbered instances instead
-            for node in list(tfdata["graphdict"].keys()):
-                if node != resource and helpers.safe_remove_connection(
-                    tfdata, node, resource
-                ):
-                    # For subnets: only add the numbered instance matching the subnet's position
-                    if "_subnet" in node and "association" not in node:
-                        try:
-                            # Use position among subnets that actually reference this resource
-                            subnet_position = referring_subnets.index(node) + 1
-                            # Only add the instance matching this subnet's position
-                            matching_inst = f"{resource}~{subnet_position}"
-                            if matching_inst in numbered_instances:
-                                if matching_inst not in tfdata["graphdict"][node]:
-                                    tfdata["graphdict"][node].append(matching_inst)
-                            else:
-                                # Position valid but no matching instance: add all
-                                for inst in numbered_instances:
-                                    if inst not in tfdata["graphdict"][node]:
-                                        tfdata["graphdict"][node].append(inst)
-                        except (ValueError, IndexError):
-                            # Fallback: add all instances if position can't be determined
-                            for inst in numbered_instances:
-                                if inst not in tfdata["graphdict"][node]:
-                                    tfdata["graphdict"][node].append(inst)
-                    else:
-                        # For non-subnet nodes: add all numbered instances
-                        for inst in numbered_instances:
-                            if inst not in tfdata["graphdict"][node]:
-                                tfdata["graphdict"][node].append(inst)
-
-            # Delete the original resource after updating references
-            if resource.split(".")[0] not in SHARED_SERVICES:
-                helpers.delete_node(tfdata, resource, remove_from_connections=False)
-
-        # Remove original resource if not shared service and no numbered instances to link to
-        elif (
-            helpers.list_of_dictkeys_containing(tfdata["graphdict"], resource)
-            and resource.split(".")[0] not in SHARED_SERVICES
-        ):
-            helpers.delete_node(tfdata, resource, remove_from_connections=False)
-
-        # Remove from parent connections
-        if resource not in tfdata["graphdict"]:
-            parents_list = helpers.list_of_parents(tfdata["graphdict"], resource)
-            for parent in parents_list:
-                if (
-                    not parent.startswith(_types_on_any_cloud("SHARED_GROUP_NAMES"))
-                    and "~" not in parent
-                ):
-                    helpers.safe_remove_connection(tfdata, parent, resource)
+        _replace_by_copies(tfdata, resource, SHARED_SERVICES)
 
     # Clean up original security group nodes
     security_group_list = [
@@ -2851,6 +2934,144 @@ def create_multiple_resources(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     tfdata = extend_sg_groups(tfdata)
 
     return tfdata
+
+
+def _kept_successors(
+    graphdict: Dict[str, List[str]],
+    node: str,
+    remove_types: Set[str],
+    visited: Optional[Set[str]] = None,
+) -> List[str]:
+    """Follow connections through removable nodes to find kept endpoints."""
+    visited = set() if visited is None else visited
+    if node in visited:
+        return []
+    visited.add(node)
+    result: List[str] = []
+    for successor in graphdict.get(node, []):
+        if _node_type(successor) in remove_types:
+            result.extend(_kept_successors(graphdict, successor, remove_types, visited))
+        else:
+            result.append(successor)
+    return result
+
+
+def _links_past_removed(
+    graphdict: Dict[str, List[str]],
+    node: str,
+    remove_types: Set[str],
+    box_types: Set[str],
+    grant_types: Set[str],
+) -> List[str]:
+    """A kept node's links, each removed target replaced by what it leads to.
+
+    A kept box takes over a removed member's links only when that member
+    is itself a box (a subnet or security group): its links are its
+    contents. A removed leaf's links are where it points, not contents,
+    so a box of IAM role policies must not fill up with whatever the
+    policies grant access to (issue #318).
+
+    Nor does a link lead on from a policy that names the node itself: the
+    node is what the policy gives access to, not what uses it, and has
+    nothing to do with whatever else the policy names (issue #394).
+    """
+    node_is_group = _node_type(node) in box_types
+    links: List[str] = []
+    for target in graphdict[node]:
+        if _node_type(target) in grant_types and node in graphdict.get(target, []):
+            continue
+        if _node_type(target) not in remove_types:
+            links.append(target)
+        elif not node_is_group or _node_type(target) in box_types:
+            links.extend(_kept_successors(graphdict, target, remove_types))
+    return list(dict.fromkeys(links))
+
+
+def _remove_types(
+    graphdict: Dict[str, List[str]],
+    remove_types: Set[str],
+    box_types: Set[str],
+    grant_types: Set[str],
+) -> None:
+    """Take every node of these types out, joining up what they connected."""
+    had_members = {node for node, links in graphdict.items() if links}
+    removed = [node for node in graphdict if _node_type(node) in remove_types]
+    for node in graphdict:
+        if _node_type(node) not in remove_types:
+            graphdict[node] = _links_past_removed(
+                graphdict, node, remove_types, box_types, grant_types
+            )
+    for node in removed:
+        del graphdict[node]
+
+    # A kept box whose members were all removed has nothing left to hold
+    emptied = [
+        node
+        for node, links in graphdict.items()
+        if not links and node in had_members and _node_type(node) in box_types
+    ]
+    for node in emptied:
+        del graphdict[node]
+        for links in graphdict.values():
+            if node in links:
+                links.remove(node)
+
+
+def _merge_copies(graphdict: Dict[str, List[str]]) -> None:
+    """Collapse numbered instances into a single resource.
+
+    Strips both ~N (terravision suffix) and [N] (terraform count index), e.g.
+    aws_nat_gateway.this[0]~1, aws_nat_gateway.this[1]~2 -> aws_nat_gateway.this
+    """
+    copies: Dict[str, List[str]] = {}
+    for node in graphdict:
+        copies.setdefault(_base_resource(node), []).append(node)
+
+    for base, instances in copies.items():
+        links = [link for instance in instances for link in graphdict[instance]]
+        for instance in instances:
+            if instance != base:
+                del graphdict[instance]
+        targets = dict.fromkeys(_base_resource(link) for link in links)
+        targets.pop(base, None)
+        graphdict[base] = list(targets)
+
+
+def _link_compute_to_gateways(
+    graphdict: Dict[str, List[str]], constants: Dict[str, Any]
+) -> None:
+    """Connect compute resources to gateway resources in the simplified graph.
+
+    When networking groups (VPC/subnets) are removed, the implied relationship
+    between compute (e.g. Fargate in private subnet) and gateways (e.g. NAT in
+    public subnet) is lost. Restore it by directly connecting compute -> gateway.
+    """
+    gateway_types = constants.get("SIMPLIFIED_GATEWAY_TYPES", [])
+    compute_types = constants.get("SIMPLIFIED_COMPUTE_TYPES", [])
+    gateways = [node for node in graphdict if _node_type(node) in gateway_types]
+    for node in graphdict:
+        if _node_type(node) in compute_types:
+            _add_links(graphdict, node, gateways)
+
+
+def _tidy_shared_services(tfdata: Dict[str, Any], constants: Dict[str, Any]) -> None:
+    """Leave only shared services in their box, one icon per type.
+
+    Connection bridging may have replaced removed children (e.g. EIP) with
+    their successors (e.g. IGW, NAT gateway). Remove any children that were
+    themselves removed or that aren't shared service types.
+    """
+    graphdict = tfdata.get("graphdict", {})
+    shared_group = f"{get_primary_provider_or_default(tfdata)}_group.shared_services"
+    if shared_group not in graphdict:
+        return
+    shared_types = set(constants.get("SHARED_SERVICES", [])) - set(
+        constants["SIMPLIFIED_REMOVE_NODES"]
+    )
+    graphdict[shared_group] = [
+        child for child in graphdict[shared_group] if _node_type(child) in shared_types
+    ]
+    _collapse_box_by_type(tfdata, shared_group)
 
 
 def simplify_graphdict(tfdata: Dict[str, Any]) -> None:
@@ -2870,182 +3091,48 @@ def simplify_graphdict(tfdata: Dict[str, Any]) -> None:
     if not remove_types:
         return
     graphdict = tfdata.get("graphdict", {})
+    box_types = _box_types(tfdata)
 
-    def _should_remove(resource_name: str) -> bool:
-        base_name = helpers.get_no_module_name(resource_name)
-        if not base_name:
-            return False
-        return base_name.split(".")[0] in remove_types
-
-    def _resolve_successors(node, visited=None):
-        """Follow connections through removable nodes to find kept endpoints."""
-        if visited is None:
-            visited = set()
-        if node in visited:
-            return []
-        visited.add(node)
-        result = []
-        for successor in graphdict.get(node, []):
-            if _should_remove(successor):
-                result.extend(_resolve_successors(successor, visited))
-            else:
-                result.append(successor)
-        return result
-
+    # Read from the full graph, before anything is removed from it
     summaries = _count_summaries(graphdict, constants.get("SIMPLIFIED_SUMMARY", []))
-    nodes_to_remove = {k for k in graphdict if _should_remove(k)}
-    gateway_types = set(constants.get("SIMPLIFIED_GATEWAY_TYPES", []))
+    summary_links = _summary_links(graphdict, summaries, remove_types | box_types)
+    summary_links += _internet_gateway_links(graphdict, constants)
 
-    def _is_gateway(resource_name: str) -> bool:
-        base_name = helpers.get_no_module_name(resource_name)
-        if not base_name:
-            return False
-        return base_name.split(".")[0] in gateway_types
-
-    compute_types = set(constants.get("SIMPLIFIED_COMPUTE_TYPES", []))
-
-    def _is_compute(resource_name: str) -> bool:
-        base_name = helpers.get_no_module_name(resource_name)
-        if not base_name:
-            return False
-        return base_name.split(".")[0] in compute_types
-
-    group_types = set(constants.get("GROUP_NODES", []))
-    had_members = {k for k, v in graphdict.items() if v}
-
-    def _is_group(resource_name: str) -> bool:
-        base_name = helpers.get_no_module_name(resource_name)
-        return bool(base_name) and base_name.split(".")[0] in group_types
-
-    summary_links = _summary_links(graphdict, summaries, nodes_to_remove, _is_group)
-    summary_links += _internet_gateway_links(
-        graphdict,
-        set(constants.get("SIMPLIFIED_INTERNET_GATEWAY_TYPES", [])),
-        gateway_types,
-        _is_group,
-        _is_compute,
-    )
-
-    # Bridge connections: for kept nodes pointing to a removed node,
-    # replace with the removed node's resolved (non-removed) successors.
-    # A kept box takes over a removed member's links only when that member
-    # is itself a box (a subnet or security group): its links are its
-    # contents. A removed leaf's links are where it points, not contents,
-    # so a box of IAM role policies must not fill up with whatever the
-    # policies grant access to (issue #318).
-    for key in graphdict:
-        if key in nodes_to_remove:
-            continue
-        key_is_group = _is_group(key)
-        new_connections = []
-        for conn in graphdict[key]:
-            if _should_remove(conn):
-                if key_is_group and not _is_group(conn):
-                    continue
-                for resolved in _resolve_successors(conn):
-                    if resolved not in new_connections:
-                        new_connections.append(resolved)
-            else:
-                if conn not in new_connections:
-                    new_connections.append(conn)
-        graphdict[key] = new_connections
-
-    # Remove the group nodes themselves
-    for node in nodes_to_remove:
-        del graphdict[node]
-
-    # A kept box whose members were all removed has nothing left to hold
-    for node in [k for k, v in graphdict.items() if not v and _is_group(k)]:
-        if node in had_members:
-            del graphdict[node]
-            for links in graphdict.values():
-                if node in links:
-                    links.remove(node)
-
-    # Collapse numbered instances into a single resource.
-    # Strip both ~N (terravision suffix) and [N] (terraform count index).
-    # e.g. aws_nat_gateway.this[0]~1, aws_nat_gateway.this[1]~2 -> aws_nat_gateway.this
-    def _base_name(name: str) -> str:
-        """Strip [N] terraform indices and ~N terravision suffixes."""
-        name = name.split("~")[0]
-        return re.sub(r"\[\d+\]", "", name)
-
-    # Group all keys by their simplified base name
-    base_groups: Dict[str, list] = {}
-    for node in list(graphdict.keys()):
-        base = _base_name(node)
-        base_groups.setdefault(base, []).append(node)
-
-    for base, instances in base_groups.items():
-        if len(instances) == 1 and instances[0] == base:
-            continue  # Already a clean base name, nothing to collapse
-        # Merge all connections from instances into the base
-        merged_connections: list = []
-        for inst in instances:
-            for conn in graphdict.get(inst, []):
-                conn_base = _base_name(conn)
-                if conn_base not in merged_connections:
-                    merged_connections.append(conn_base)
-            if inst != base:
-                del graphdict[inst]
-        merged_connections = [c for c in merged_connections if c != base]
-        graphdict[base] = merged_connections
-
-    # Update all connection lists to use base names
-    for key in list(graphdict.keys()):
-        graphdict[key] = list(
-            dict.fromkeys(_base_name(conn) for conn in graphdict[key])
-        )
-        graphdict[key] = [c for c in graphdict[key] if c != key]
-
-    # Connect compute resources to gateway resources in the final simplified graph.
-    # When networking groups (VPC/subnets) are removed, the implied relationship
-    # between compute (e.g. Fargate in private subnet) and gateways (e.g. NAT in
-    # public subnet) is lost. Restore it by directly connecting compute -> gateway.
-    if gateway_types and compute_types:
-        all_gateways = [k for k in graphdict if _is_gateway(k)]
-        if all_gateways:
-            for node in graphdict:
-                if _is_compute(node):
-                    for gw in all_gateways:
-                        if gw not in graphdict[node]:
-                            graphdict[node].append(gw)
-
-    # Clean up shared_services group: connection bridging may have replaced removed
-    # children (e.g. EIP) with their successors (e.g. IGW, NAT gateway). Remove
-    # any children that were themselves removed or that aren't shared service types.
-    provider = get_primary_provider_or_default(tfdata)
-    shared_group = f"{provider}_group.shared_services"
-    if shared_group in graphdict:
-        shared_types = set(constants.get("SHARED_SERVICES", []))
-
-        def _is_shared_service(name: str) -> bool:
-            base = helpers.get_no_module_name(name)
-            if not base:
-                return False
-            return base.split(".")[0] in shared_types
-
-        graphdict[shared_group] = [
-            child
-            for child in graphdict[shared_group]
-            if not _should_remove(child) and _is_shared_service(child)
-        ]
-        _collapse_box_by_type(tfdata, shared_group)
+    grant_types = set(constants.get("SIMPLIFIED_GRANT_TYPES", []))
+    _remove_types(graphdict, remove_types, box_types, grant_types)
+    _merge_copies(graphdict)
+    _link_compute_to_gateways(graphdict, constants)
+    _tidy_shared_services(tfdata, constants)
 
     _add_summaries(tfdata, summaries)
+    # Counting leaves many of these boxes with one icon
+    shared_box = f"{get_primary_provider_or_default(tfdata)}_group.shared_services"
+    for box in dict.fromkeys([shared_box, *(s.get("box", "") for s, _ in summaries)]):
+        _unbox_single(tfdata, box)
     for source, target in summary_links:
         source, target = _base_resource(source), _base_resource(target)
         if source in graphdict and target in graphdict:
-            if target not in graphdict[source]:
-                graphdict[source].append(target)
+            _link_once(graphdict, source, target)
+
+
+def _everything_inside(
+    graphdict: Dict[str, List[str]], children: List[str], box_types: Set[str]
+) -> Set[str]:
+    """These nodes and, for each that is a box, everything it holds."""
+    inside: Set[str] = set()
+    queue = list(children)
+    while queue:
+        node = queue.pop()
+        if node in inside:
+            continue
+        inside.add(node)
+        if _node_type(node) in box_types:
+            queue.extend(graphdict.get(node, []))
+    return inside
 
 
 def _internet_gateway_links(
-    graphdict: Dict[str, List[str]],
-    igw_types: set,
-    nat_types: set,
-    is_group,
-    is_compute,
+    graphdict: Dict[str, List[str]], constants: Dict[str, Any]
 ) -> List[Tuple[str, str]]:
     """Compute -> internet gateway lines for networks drawn without boxes.
 
@@ -3055,27 +3142,20 @@ def _internet_gateway_links(
     nothing but the internet. Only for networks without a NAT gateway: those
     reach the internet through the NAT, linked by SIMPLIFIED_GATEWAY_TYPES.
     """
-
-    def kind(node: str) -> str:
-        return helpers.get_no_module_name(node).split(".")[0]
-
+    igw_types = constants.get("SIMPLIFIED_INTERNET_GATEWAY_TYPES", [])
+    nat_types = constants.get("SIMPLIFIED_GATEWAY_TYPES", [])
+    box_types = set(constants.get("GROUP_NODES", []))
+    compute_types = set(constants.get("SIMPLIFIED_COMPUTE_TYPES", [])) - box_types
     links: List[Tuple[str, str]] = []
-    for network, children in graphdict.items():
-        gateways = [c for c in children if kind(c) in igw_types]
+    for children in graphdict.values():
+        gateways = [c for c in children if _node_type(c) in igw_types]
         if not gateways:
             continue
-        inside, queue = set(), list(children)
-        while queue:
-            node = queue.pop()
-            if node in inside:
-                continue
-            inside.add(node)
-            if is_group(node):
-                queue.extend(graphdict.get(node, []))
-        if any(kind(n) in nat_types for n in inside):
+        inside = _everything_inside(graphdict, children, box_types)
+        if any(_node_type(n) in nat_types for n in inside):
             continue
         for node in sorted(inside):
-            if is_compute(node) and not is_group(node):
+            if _node_type(node) in compute_types:
                 links.extend((node, gateway) for gateway in gateways)
     return links
 
@@ -3085,11 +3165,42 @@ def _summary_node(summary: Dict[str, Any]) -> str:
     return summary.get("node") or f"{summary['types'][0]}.summary"
 
 
+# The summary that counts a resource, with its place in the list of summaries
+_Owner = Tuple[int, Dict[str, Any]]
+
+
+def _summary_owners(
+    graphdict: Dict[str, List[str]], summaries: List[Tuple[Dict[str, Any], int]]
+) -> Dict[str, _Owner]:
+    """The summary each summarised resource is counted in."""
+    owners: Dict[str, _Owner] = {}
+    for position, (summary, _) in enumerate(summaries):
+        types = set(summary.get("types", []))
+        for node in graphdict:
+            if _node_type(node) in types:
+                owners[node] = (position, summary)
+    return owners
+
+
+def _summary_link(
+    node: str, other: str, owners: Dict[str, _Owner], unlinked_types: Set[str]
+) -> Optional[Tuple[str, str]]:
+    """The line a summarised node's link to ``other`` is drawn as, if any."""
+    if node not in owners:
+        return None
+    if other in owners:
+        first, second = sorted((owners[node], owners[other]), key=lambda o: o[0])
+        return _summary_node(first[1]), _summary_node(second[1])
+    summary = owners[node][1]
+    if summary.get("link_users") and _node_type(other) not in unlinked_types:
+        return _summary_node(summary), other
+    return None
+
+
 def _summary_links(
     graphdict: Dict[str, List[str]],
     summaries: List[Tuple[Dict[str, Any], int]],
-    removed: set,
-    is_group,
+    unlinked_types: Set[str],
 ) -> List[Tuple[str, str]]:
     """Lines to keep when simplified mode draws a type as one counted icon.
 
@@ -3097,35 +3208,18 @@ def _summary_links(
     (IAM roles -> IAM policies), and a summary marked ``link_users`` points
     at every kept resource linked to one of its members (the resources that
     assume the roles). Without them the counted icons float unconnected.
+    ``unlinked_types`` are the types that get no such line: boxes, and what
+    simplified mode removes.
     """
-    owner = {}
-    for summary, _ in summaries:
-        types = set(summary.get("types", []))
-        for node in graphdict:
-            if helpers.get_no_module_name(node).split(".")[0] in types:
-                owner[node] = summary
-    links: List[Tuple[str, str]] = []
-
-    def add(link: Tuple[str, str]) -> None:
-        if link[0] != link[1] and link not in links:
-            links.append(link)
-
-    order = [id(summary) for summary, _ in summaries]
+    owners = _summary_owners(graphdict, summaries)
+    links: Dict[Tuple[str, str], None] = {}
     for source, targets in graphdict.items():
         for target in targets:
-            for a, b in ((source, target), (target, source)):
-                if a not in owner:
-                    continue
-                if b in owner:
-                    first, second = sorted(
-                        (owner[a], owner[b]), key=lambda s: order.index(id(s))
-                    )
-                    add((_summary_node(first), _summary_node(second)))
-                elif (
-                    owner[a].get("link_users") and b not in removed and not is_group(b)
-                ):
-                    add((_summary_node(owner[a]), b))
-    return links
+            for node, other in ((source, target), (target, source)):
+                link = _summary_link(node, other, owners, unlinked_types)
+                if link and link[0] != link[1]:
+                    links[link] = None
+    return list(links)
 
 
 def _base_resource(name: str) -> str:
@@ -3182,14 +3276,27 @@ def _add_summaries(
             tfdata.setdefault("meta_data", {}).setdefault(box, {})
 
 
+def _replace_members(
+    graphdict: Dict[str, List[str]], members: List[str], node: str
+) -> None:
+    """Draw several nodes as one, with the links to and from all of them."""
+    graphdict[node] = []
+    for member in members:
+        _add_links(graphdict, node, graphdict.pop(member, []))
+    for source, links in graphdict.items():
+        if any(m in links for m in members):
+            kept = [t for t in links if t not in members]
+            if node not in kept and source != node:
+                kept.append(node)
+            graphdict[source] = kept
+
+
 def _collapse_box_by_type(tfdata: Dict[str, Any], box: str) -> None:
     """Draw several members of one type in a box as one icon with a count."""
     graphdict = tfdata["graphdict"]
     by_type: Dict[str, List[str]] = {}
     for member in graphdict.get(box, []):
-        by_type.setdefault(helpers.get_no_module_name(member).split(".")[0], []).append(
-            member
-        )
+        by_type.setdefault(_node_type(member), []).append(member)
     for resource_type, members in by_type.items():
         distinct = {_base_resource(m) for m in members}
         if len(distinct) < 2:
@@ -3197,17 +3304,7 @@ def _collapse_box_by_type(tfdata: Dict[str, Any], box: str) -> None:
         node = f"{resource_type}.summary"
         label = helpers._service_type_label(f"{resource_type}.x")
         _set_label(tfdata, node, f"{label} ×{len(distinct)}")
-        graphdict[node] = []
-        for member in members:
-            graphdict[node].extend(
-                t for t in graphdict.pop(member, []) if t not in graphdict[node]
-            )
-        for source, links in graphdict.items():
-            if any(m in links for m in members):
-                kept = [t for t in links if t not in members]
-                if node not in kept and source != node:
-                    kept.append(node)
-                graphdict[source] = kept
+        _replace_members(graphdict, members, node)
 
 
 def innermost_listings(tfdata: Dict[str, Any]) -> Dict[str, List[str]]:
@@ -3224,31 +3321,21 @@ def innermost_listings(tfdata: Dict[str, Any]) -> Dict[str, List[str]]:
         A copy of tfdata["graphdict"]
     """
     graph = {node: list(links) for node, links in tfdata["graphdict"].items()}
-    group_types = set(_load_config_constants(tfdata).get("GROUP_NODES", []))
 
-    def is_group(node: str) -> bool:
-        return helpers.get_no_module_name(node).split(".")[0] in group_types
-
+    box_types = _box_types(tfdata)
+    # The boxes holding each node, looked up once for all of them
     parents: Dict[str, List[str]] = {}
-    for src, targets in graph.items():
-        if is_group(src):
-            for target in targets:
-                parents.setdefault(target, []).append(src)
-
-    def boxes_around(box: str) -> Set[str]:
-        seen: Set[str] = set()
-        pending = list(parents.get(box, []))
-        while pending:
-            outer = pending.pop()
-            if outer not in seen:
-                seen.add(outer)
-                pending.extend(parents.get(outer, []))
-        return seen
+    for box in [node for node in graph if _node_type(node) in box_types]:
+        for child in graph[box]:
+            parents.setdefault(child, []).append(box)
 
     for node, boxes in parents.items():
         if len(boxes) < 2:
             continue
-        outer = [b for b in boxes if any(b in boxes_around(o) for o in boxes)]
+        around: Set[str] = set()
+        for box in boxes:
+            around |= _boxes_around(box, lambda b: parents.get(b, []))
+        outer = [b for b in boxes if b in around]
         if len(outer) < len(boxes):
             for box in outer:
                 graph[box] = [link for link in graph[box] if link != node]

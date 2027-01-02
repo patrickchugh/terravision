@@ -3,6 +3,10 @@
 format: '0.3'
 title: Azure security monitoring with Microsoft Sentinel, Defender for Cloud and automated response
 update:
+  azurerm_monitor_diagnostic_setting.activity_log:
+    label: Diagnostic Setting Activity
+  azurerm_local_network_gateway.datacenter:
+    label: Local Network Gateway
   azurerm_virtual_network.hub:
     address_space:
     - 10.0.0.0/22
@@ -23,51 +27,31 @@ update:
     label: Firewalls and Proxies
   tv_azurerm_server.domain_controllers:
     label: Domain Controllers
-  azurerm_local_network_gateway.datacenter:
-    label: VPN Device
-  azurerm_virtual_network_gateway.vpn:
-    label: VPN Gateway
-  azurerm_firewall.hub:
-    label: Azure Firewall
-  azurerm_firewall_policy.hub:
-    label: Firewall Policy
-  azurerm_linux_virtual_machine_scale_set.syslog_forwarders:
-    label: Syslog Forwarders (AMA)
-  azurerm_monitor_diagnostic_setting.firewall:
-    label: Firewall Diagnostics
-  azurerm_network_watcher_flow_log.vnets:
-    label: VNet Flow Logs
-  azurerm_storage_container.flow_logs:
-    label: Flow Log Storage
-  azurerm_sentinel_log_analytics_workspace_onboarding.soc:
-    label: Microsoft Sentinel
   azurerm_sentinel_data_connector.entra_id:
-    label: Entra ID Connector
+    label: Sentinel Entra Connector
   azurerm_sentinel_data_connector.defender:
-    label: Defender Connector
-  azurerm_monitor_diagnostic_setting.activity_log:
-    label: Activity Log Export
-  azurerm_security_center_subscription_pricing.defender:
-    label: Defender for Cloud
-  azurerm_sentinel_alert_rule.impossible_travel:
-    label: Analytics Rule
-  azurerm_logic_app_workflow.contain:
-    label: Containment Playbook
-  azurerm_storage_container.archive:
-    label: Long-term Archive
+    label: Sentinel Defender Connector
   tv_azurerm_internet.teams:
     label: Microsoft Teams
   tv_azurerm_users.soc_analysts:
     label: SOC Analysts
-  azurerm_log_analytics_workspace.sentinel:
-    label: Log Analytics (Sentinel)
-  azurerm_policy_assignment.diagnostics:
-    label: Diagnostics Policy
 connect:
   azurerm_virtual_network_gateway.vpn:
   - azurerm_linux_virtual_machine_scale_set.syslog_forwarders: Syslog TCP 514
   azurerm_logic_app_workflow.contain:
   - azurerm_firewall_policy.hub: Block IP
+  - tv_azurerm_internet.teams: Post incident
+  tv_azurerm_server.firewalls:
+  - azurerm_local_network_gateway.datacenter: Syslog
+  azurerm_local_network_gateway.datacenter:
+  - azurerm_virtual_network_gateway.vpn: IPsec VPN
+  azurerm_sentinel_log_analytics_workspace_onboarding.soc:
+  - azurerm_sentinel_alert_rule.impossible_travel: Analytics rule
+  - azurerm_storage_container.archive: Data export
+  azurerm_sentinel_alert_rule.impossible_travel:
+  - azurerm_logic_app_workflow.contain: Run playbook
+  tv_azurerm_users.soc_analysts:
+  - azurerm_sentinel_log_analytics_workspace_onboarding.soc: Investigate
 flows:
   Collect:
     description: Signals from Azure and the data centre reach Sentinel

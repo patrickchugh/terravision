@@ -16,6 +16,7 @@ connect:
   - google_redis_instance.cache: Redis 6379
   - google_compute_forwarding_rule.psc_cloud_sql: SQL queries
   - google_compute_global_forwarding_rule.psc_google_apis: Publishes events
+  - google_compute_router_nat.egress: Outbound only
   google_compute_forwarding_rule.psc_cloud_sql:
   - google_sql_database_instance.postgres: PostgreSQL 5432
   google_pubsub_topic.events:
@@ -37,12 +38,11 @@ connect:
   - google_cloudfunctions2_function.processor: CloudEvent
   google_cloudfunctions2_function.processor:
   - google_compute_global_forwarding_rule.psc_google_apis: Writes results
+  - google_compute_router_nat.egress: Outbound only
   google_cloudbuildv2_repository.api:
   - google_cloudbuild_trigger.deploy: Push to main
   google_cloudbuild_trigger.deploy:
   - google_artifact_registry_repository.images: Pushes image
-  google_compute_router.egress:
-  - google_compute_router_nat.egress: Outbound only
 flows:
   API request:
     description: A client calls the API

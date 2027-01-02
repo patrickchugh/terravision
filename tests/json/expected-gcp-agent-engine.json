@@ -1,0 +1,58 @@
+{
+  "google_cloud_run_v2_service.orders": [],
+  "google_cloud_run_v2_service.web": [
+    "google_vertex_ai_reasoning_engine.support"
+  ],
+  "google_dialogflow_cx_agent.phone": [
+    "google_dialogflow_cx_flow.returns",
+    "google_dialogflow_cx_playbook.triage",
+    "google_dialogflow_cx_tool.knowledge",
+    "google_dialogflow_cx_webhook.orders"
+  ],
+  "google_dialogflow_cx_flow.returns": [],
+  "google_dialogflow_cx_playbook.triage": [
+    "google_dialogflow_cx_tool.knowledge"
+  ],
+  "google_dialogflow_cx_tool.knowledge": [
+    "google_discovery_engine_data_store.manuals"
+  ],
+  "google_dialogflow_cx_webhook.orders": [
+    "google_cloud_run_v2_service.orders"
+  ],
+  "google_discovery_engine_data_store.manuals": [],
+  "google_discovery_engine_search_engine.knowledge": [
+    "google_discovery_engine_data_store.manuals"
+  ],
+  "google_firestore_database.sessions": [],
+  "google_secret_manager_secret.crm": [],
+  "google_service_account.agent": [
+    "google_cloud_run_v2_service.orders"
+  ],
+  "google_storage_bucket.agent_package": [],
+  "google_storage_bucket.manuals": [],
+  "google_vertex_ai_endpoint_with_model_garden_deployment.reranker": [],
+  "google_vertex_ai_reasoning_engine.support": [
+    "google_cloud_run_v2_service.orders",
+    "google_discovery_engine_search_engine.knowledge",
+    "google_firestore_database.sessions",
+    "google_secret_manager_secret.crm",
+    "google_service_account.agent",
+    "google_storage_bucket.agent_package",
+    "google_vertex_ai_endpoint_with_model_garden_deployment.reranker"
+  ],
+  "tv_gcp_logical_group.agent_platform": [
+    "google_dialogflow_cx_agent.phone",
+    "google_dialogflow_cx_flow.returns",
+    "google_dialogflow_cx_playbook.triage",
+    "google_dialogflow_cx_tool.knowledge",
+    "google_dialogflow_cx_webhook.orders",
+    "google_discovery_engine_data_store.manuals",
+    "google_discovery_engine_search_engine.knowledge",
+    "google_vertex_ai_endpoint_with_model_garden_deployment.reranker",
+    "google_vertex_ai_reasoning_engine.support"
+  ],
+  "tv_gcp_users_icon.users": [
+    "google_cloud_run_v2_service.web",
+    "google_dialogflow_cx_agent.phone"
+  ]
+}

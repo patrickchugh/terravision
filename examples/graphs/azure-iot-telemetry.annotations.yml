@@ -18,42 +18,26 @@ update:
     label: OPC UA Server (PLCs)
   tv_azurerm_iot_device.edge_gateway:
     label: IoT Edge Gateway
-  azurerm_iothub_dps.provisioning:
-    label: Device Provisioning
-  azurerm_iothub.telemetry:
-    label: IoT Hub
-  azurerm_storage_container.telemetry_archive:
-    label: Telemetry Archive
-  azurerm_kusto_cluster.telemetry:
-    label: Data Explorer
-  azurerm_eventhub.anomalies:
-    label: Event Hub Anomalies
-  azurerm_digital_twins_instance.factory:
-    label: Digital Twins
-  azurerm_dashboard_grafana.operations:
-    label: Managed Grafana
-  azurerm_monitor_action_group.maintenance:
-    label: Maintenance Alerts
-  azurerm_stream_analytics_job.anomalies:
-    label: Stream Analytics
-  azurerm_linux_function_app.twin_sync:
-    label: Twin Sync Function
-  azurerm_linux_function_app.alerting:
-    label: Alerting Function
   tv_azurerm_users.engineers:
     label: Plant Engineers
-  azurerm_application_insights.functions:
-    label: Application Insights
-  azurerm_log_analytics_workspace.platform:
-    label: Log Analytics
-  azurerm_private_dns_zone.privatelink:
-    label: Private DNS Zones
 connect:
   tv_azurerm_iot_device.edge_gateway:
   - azurerm_iothub.telemetry: MQTT 8883
+  - azurerm_iothub_dps.provisioning: First boot
   azurerm_iothub.telemetry:
   - azurerm_storage_container.telemetry_archive: Route, Avro
   - azurerm_kusto_cluster.telemetry: Data connection
+  tv_azurerm_server.opc_ua:
+  - tv_azurerm_iot_device.edge_gateway: OPC UA 4840
+  azurerm_stream_analytics_job.anomalies:
+  - azurerm_private_endpoint.iothub: Read stream
+  - azurerm_private_endpoint.event_hubs: Anomalies
+  azurerm_linux_function_app.twin_sync:
+  - azurerm_private_endpoint.digital_twins: Update twin
+  azurerm_linux_function_app.alerting:
+  - azurerm_monitor_action_group.maintenance: Alert
+  azurerm_dashboard_grafana.operations:
+  - azurerm_kusto_cluster.telemetry: KQL queries
 flows:
   Telemetry:
     description: Machine readings reach the cloud

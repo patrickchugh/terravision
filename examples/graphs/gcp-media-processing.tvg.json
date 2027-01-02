@@ -72,5 +72,10 @@
   ],
   "google_secret_manager_secret.cdn_signing_key": [],
   "google_kms_key_ring.media": [],
-  "google_logging_project_sink.media": []
+  "google_logging_project_sink.media": [],
+  "tv_gcp_logical_group.shared_services": [
+    "google_secret_manager_secret.cdn_signing_key",
+    "google_kms_key_ring.media",
+    "google_logging_project_sink.media"
+  ]
 }

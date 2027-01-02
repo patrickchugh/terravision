@@ -59,20 +59,22 @@ def _extract_resource_names(all_resources: Any) -> List[str]:
     Returns:
         Flat list of resource names (e.g., ["aws_instance.web", "azurerm_vm.app"])
     """
-    resource_names = []
-    if isinstance(all_resources, dict):
-        for _file_path, resource_list in all_resources.items():
-            if isinstance(resource_list, list):
-                for resource_item in resource_list:
-                    if isinstance(resource_item, dict):
-                        # Resource item is a dict like {"aws_instance": {...}}
-                        resource_names.extend(resource_item.keys())
-                    elif isinstance(resource_item, str):
-                        # Sometimes might be a simple string
-                        resource_names.append(resource_item)
-    elif isinstance(all_resources, list):
+    if isinstance(all_resources, list):
         # Backward compatibility: handle flat list format
-        resource_names = all_resources
+        return all_resources
+    resource_names: List[str] = []
+    if not isinstance(all_resources, dict):
+        return resource_names
+    for resource_list in all_resources.values():
+        if not isinstance(resource_list, list):
+            continue
+        for resource_item in resource_list:
+            if isinstance(resource_item, dict):
+                # Resource item is a dict like {"aws_instance": {...}}
+                resource_names.extend(resource_item.keys())
+            elif isinstance(resource_item, str):
+                # Sometimes might be a simple string
+                resource_names.append(resource_item)
     return resource_names
 
 

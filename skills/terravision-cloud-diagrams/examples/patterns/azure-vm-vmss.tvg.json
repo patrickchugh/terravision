@@ -14,19 +14,13 @@
     "azurerm_linux_virtual_machine.main"
   ],
   "azurerm_network_security_group.main": [],
-  "azurerm_public_ip.public_ip": [
+  "azurerm_public_ip.lb": [
     "azurerm_lb.main",
     "tv_azurerm_internet.internet"
   ],
   "azurerm_resource_group.main": [
     "azurerm_lb.main",
-    "azurerm_linux_virtual_machine.main",
-    "azurerm_linux_virtual_machine_scale_set.main~1",
-    "azurerm_linux_virtual_machine_scale_set.main~2",
-    "azurerm_linux_virtual_machine_scale_set.main~3",
-    "azurerm_network_interface.vm",
-    "azurerm_network_security_group.main",
-    "azurerm_public_ip.public_ip",
+    "azurerm_public_ip.lb",
     "azurerm_virtual_network.main"
   ],
   "azurerm_subnet.main": [
@@ -43,7 +37,7 @@
   ],
   "tv_azurerm_internet.internet": [],
   "tv_azurerm_users.users": [
-    "azurerm_public_ip.public_ip"
+    "azurerm_public_ip.lb"
   ],
   "tv_azurerm_zone.zone_1": [
     "azurerm_linux_virtual_machine_scale_set.main~1"

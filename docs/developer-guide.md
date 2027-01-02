@@ -295,7 +295,7 @@ Each `cloud_config_*.py` defines these provider-specific constants:
 - `FORCED_DEST/FORCED_ORIGIN`: Resources with fixed connection direction
 - `SHARED_SERVICES`: Resources shared across modules (IAM roles, etc.)
 - `EDGE_NODES`: Resources at diagram boundaries
-- `AUTO_ANNOTATIONS`: Auto-applied labels
+- `AUTO_ANNOTATIONS`: Nodes and links the infrastructure implies. A rule can depend on the plan's values (`only_if`, `unless`) and on nothing else calling the node (`unless_called`, which ignores the types in `NOT_CALLERS`: what an app runs in)
 
 ## Testing Philosophy
 

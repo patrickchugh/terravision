@@ -23,12 +23,15 @@ connect:
   google_compute_instance.gke_node~1:
   - google_compute_forwarding_rule.psc_cloud_sql: PostgreSQL 5432
   - google_compute_global_forwarding_rule.psc_google_apis: Pub/Sub API
+  - google_compute_router_nat.egress: Outbound only
   google_compute_instance.gke_node~2:
   - google_compute_forwarding_rule.psc_cloud_sql: PostgreSQL 5432
   - google_compute_global_forwarding_rule.psc_google_apis: Pub/Sub API
+  - google_compute_router_nat.egress: Outbound only
   google_compute_instance.gke_node~3:
   - google_compute_forwarding_rule.psc_cloud_sql: PostgreSQL 5432
   - google_compute_global_forwarding_rule.psc_google_apis: Pub/Sub API
+  - google_compute_router_nat.egress: Outbound only
   google_compute_forwarding_rule.psc_cloud_sql:
   - google_sql_database_instance.orders: Service attachment
   google_compute_global_forwarding_rule.psc_google_apis:
@@ -38,8 +41,6 @@ connect:
   - google_bigquery_dataset.sales: BigQuery subscription
   google_cloud_run_v2_service.fulfilment:
   - google_firestore_database.shipments: Records shipment
-  google_compute_router.egress:
-  - google_compute_router_nat.egress: Outbound only
 flows:
   Customer order:
     description: A customer places an order

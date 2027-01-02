@@ -99,7 +99,7 @@ def render(names: set) -> str:
         out.append(", ".join(f"`{t}`" for t in types) + "\n")
     out.append(
         "\n## Renamed types\n\n"
-        "These variants are not Terraform resource types, so their names start "
+        "These variants and boxes are not Terraform resource types, so their names start "
         "with `tv_` like the other pseudo-nodes. The old names still draw the "
         "same; the validator suggests the new one.\n\n"
         "| Old name | Name |\n|---|---|\n"

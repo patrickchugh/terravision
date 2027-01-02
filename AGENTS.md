@@ -181,12 +181,13 @@ Phase 3: Graph Enrichment (_enrich_graph_data)
 19. match_resources() → Match resources across providers/sources
 20. handle_numbered_resources() → Run the configs' `numbered_transformations` (Azure zone boxes)
 21. drop_links_to_unnumbered_names() → Remove links to a name that became `~1`, `~2`
-22. group_repeated_types() → Box any type with 10+ icons outside a network box (QR-007)
-23. place_annotation_groups() → Fill logical groups declared in terravision.yml (user groups beat automatic ones)
+22. add_entry_points()    → Draw who opens what nothing else calls (AUTO_ANNOTATIONS marked `unless_called`)
+23. group_repeated_types() → Box any type with 10+ icons outside a network box (QR-007)
+24. place_annotation_groups() → Fill logical groups declared in terravision.yml (user groups beat automatic ones)
 
 Phase 4: Output (draw command only)
-24. (Optional) generate_ai_annotations() → Write terravision.ai.yml with AI-suggested labels, titles, flows (--ai-annotate flag)
-25. render_diagram()  → Generate Graphviz output
+25. (Optional) generate_ai_annotations() → Write terravision.ai.yml with AI-suggested labels, titles, flows (--ai-annotate flag)
+26. render_diagram()  → Generate Graphviz output
 ```
 
 ### Key Modules
@@ -205,9 +206,11 @@ Phase 4: Output (draw command only)
 
 **drawing.py**: Renders final Graphviz diagram. Uses provider-specific icon libraries, applies styling, handles subgraphs (VPCs, availability zones).
 
+**arrow_labels.py**: Runs on the laid-out DOT where a provider sets `<PROVIDER>_EDGE_LABEL_COLORS` (Google Cloud): takes the white ground off arrow labels, colours each by the box it lies on and moves it off box edges.
+
 **annotations.py**: Processes custom YAML annotations (`terravision.yml`) to add/remove/update nodes and connections.
 
-**helpers.py**: Utility functions for node manipulation, JSON extraction, resource matching. To ask what a node is inside or connects to, use `is_group()`, `containers_of()`, `parent_of()`, `children_of()` and `connections_of()`; `list_of_parents()` also matches names that only start the same.
+**helpers.py**: Utility functions for node manipulation, JSON extraction, resource matching. To ask what a node is inside or connects to, use `is_group()`, `containers_of()`, `parent_of()`, `children_of()` and `connections_of()`; `list_of_parents()` also finds what holds a numbered copy (`web~1`, `web["a"]`). To find a name in a text or another name, use `has_name()` or `is_or_copies()`, never `in` or `startswith`: `web` is also in `web_private`.
 
 **mcp_service.py / mcp_server.py**: MCP server exposing TerraVision to AI agents (`terravision mcp`). `mcp_server.py` registers one tool per command — `generate_architecture_graph`, `generate_diagram`, `generate_interactive_html` — as thin wrappers over `mcp_service.py`, which reuses `compile_tfdata()`, `drawing.render_diagram()` and `html_renderer.render_html()` so tool output stays identical to the equivalent command.
 
@@ -307,39 +310,38 @@ TerraVision uses a **config-driven resource handler architecture** per constitut
 - **CO-010**: A new transformer is justified when 2+ handlers do a similar operation that existing transformers (or a new parameter on one) do not cover; it replaces the code in those handlers
 - **CO-011**: Configurations MUST include descriptive `description` field
 - **CO-012**: Parameters ending in `_function` or `_generator` auto-resolve to function references
-- **CO-013**: Transformer library SHOULD stay small (~30 operations, currently 17) and not grow per provider
+- **CO-013**: Transformer library SHOULD stay small (~30 operations, currently 19) and not grow per provider
 
 #### Handler Types
 
 **Decision Hierarchy** (attempt in order):
 1. Pure Config-Driven (preferred)
-2. Hybrid (common)
+2. Hybrid
 3. Pure Function (only when necessary)
 
 **Current AWS Handler Distribution**:
-- **Pure Config-Driven**: ~7% (e.g., `aws_eks_node_group`, `aws_elasticache_replication_group`)
-- **Hybrid**: ~79% (e.g., `aws_subnet`, `aws_cloudfront_distribution`, `aws_api_gateway_rest_api`)
-- **Pure Function**: ~14% (e.g., `aws_security_group`, `aws_lb`, `aws_sfn_state_machine`)
+- **Pure Config-Driven**: 23 of 32 (e.g., `aws_eks_node_group`, `aws_elasticache_replication_group`)
+- **Hybrid**: 4 of 32 (e.g., `aws_appautoscaling_target`, `aws_efs_file_system`, `aws_s3_bucket`)
+- **Pure Function**: 5 of 32 (e.g., `aws_security_group`, `aws_lb`, `aws_eks`)
 
 **1. Pure Config-Driven** (Preferred)
-- Uses only declarative transformation building blocks (17 available transformers)
+- Uses only declarative transformation building blocks (19 available transformers)
 - Defined in `modules/config/resource_handler_configs_aws.py`
 - Example: `aws_elasticache_replication_group` (expansion + suffix matching)
 - **When to use**: Pattern matches existing transformers exactly
 
-**2. Hybrid** (Most Common)
+**2. Hybrid**
 - Uses transformations + custom Python function
 - Transformations run first (or last via `handler_execution_order`)
 - Examples:
-  - `aws_subnet` (metadata prep + insert_intermediate_node transformer)
-  - `aws_cloudfront_distribution` (link transformers + origin parsing)
-  - `aws_api_gateway_rest_api` (consolidation + integration URI parsing)
+  - `aws_s3_bucket` (region boxes by transformer + an arrow for each replication rule)
+  - `aws_efs_file_system` (links by transformer + mount target handling)
 - **When to use**: Generic operations + unique parsing/matching logic
 
 **3. Pure Function** (Complex Logic Only)
 - Uses only custom Python code
 - Defined in `resource_handlers_aws.py`, referenced in config
-- Examples: `aws_security_group`, `aws_sfn_state_machine` (JSON parsing)
+- Examples: `aws_security_group`, `aws_eks`
 - **When to use**: Complex conditional logic with multiple branches that transformers cannot express declaratively
 
 #### Configuration Location
@@ -524,8 +526,10 @@ GitHub Actions workflow (`.github/workflows/lint-and-test.yml`) runs on push/PR 
 - `IMPLIED_CONNECTIONS`: Keywords that imply connections
 - `REVERSE_ARROW_LIST`: Resources requiring reversed arrow direction
 - `FORCED_DEST/FORCED_ORIGIN`: Resources with fixed connection direction
-- `SHARED_SERVICES`: Resources shared across modules (IAM roles, etc.)
-- `AUTO_ANNOTATIONS`: Auto-applied labels
+- `SHARED_SERVICES`: Resources shared across modules (IAM roles, etc.). Arrows to them are left out, unless an icon would then float with no box and no arrow
+- `OUTERMOST_BOXES`: Boxes that hold most of a diagram (a resource group, a region), which do not count as a box for that
+- `EDGE_LABEL_COLORS`: Colours arrow labels may take when drawn without their white ground; unset keeps the ground
+- `AUTO_ANNOTATIONS`: Nodes and links the infrastructure implies. A rule can depend on the plan's values (`only_if`, `unless`) and on nothing else calling the node (`unless_called`, which ignores the types in `NOT_CALLERS`: what an app runs in)
 
 **Deprecated (Legacy)**:
 - `SPECIAL_RESOURCES`: Replaced by `RESOURCE_HANDLER_CONFIGS` in handler config files

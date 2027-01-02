@@ -22,7 +22,7 @@
   "aws_cloudwatch_event_rule.new_upload": [
     "aws_sfn_state_machine.transcode"
   ],
-  "aws_group.processing_workflow": [
+  "tv_aws_group.processing_workflow": [
     "aws_cloudwatch_event_rule.new_upload",
     "aws_sfn_state_machine.transcode",
     "aws_lambda_function.probe",
@@ -55,7 +55,7 @@
   "aws_cloudfront_distribution.video": [
     "aws_s3_bucket.renditions"
   ],
-  "aws_group.shared_services": [
+  "tv_aws_group.shared_services": [
     "aws_kms_key.media",
     "aws_cloudwatch_log_group.media",
     "aws_acm_certificate.video"

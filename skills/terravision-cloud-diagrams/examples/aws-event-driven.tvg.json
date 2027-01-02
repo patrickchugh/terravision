@@ -81,7 +81,7 @@
   "aws_dynamodb_table.orders": [
     "aws_kinesis_stream.order_changes"
   ],
-  "aws_group.order_archive": [
+  "tv_aws_group.order_archive": [
     "aws_kinesis_stream.order_changes",
     "aws_kinesis_firehose_delivery_stream.archive",
     "aws_s3_bucket.order_archive",
@@ -102,7 +102,7 @@
   "aws_athena_workgroup.analytics": [
     "aws_glue_catalog_database.orders_lake"
   ],
-  "aws_group.shared_services": [
+  "tv_aws_group.shared_services": [
     "aws_cloudwatch_log_group.functions",
     "aws_kms_key.orders",
     "aws_xray_group.tracing"
