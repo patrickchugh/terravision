@@ -10,7 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from modules import helpers
+from modules import annotations, helpers
+from modules.config.renamed_types import RENAMED_TYPES
 from modules.config_loader import load_config
 
 # Checked against `terraform providers schema -json` (aws 6.75, azurerm 5.16,
@@ -81,6 +82,39 @@ def test_old_names_still_mean_the_same_node():
         old = new[len("tv_") :]
         assert helpers.internal_name(new) == helpers.internal_name(old) == old
         assert helpers.public_name(old) == helpers.public_name(new) == new
+
+
+def _annotation_file(kind):
+    """Every section of an annotation file, naming one type throughout."""
+    return {
+        "format": "0.1",
+        "title": "Orders",
+        "add": {f"{kind}.new": {"label": "New"}},
+        "connect": {"aws_sqs_queue.q": [{f"{kind}.x": "sends"}, f"{kind}.y~1"]},
+        "disconnect": {f"{kind}.x": ["aws_sqs_queue.q"]},
+        "remove": [f"module.app.{kind}.x"],
+        "update": {f"{kind}*": {"label": "All"}, f"{kind}.a*": {"label": "Some"}},
+        "flows": {"f": {"steps": [{f"{kind}.x -> aws_sqs_queue.q": "sends"}]}},
+    }
+
+
+@pytest.mark.parametrize("old", sorted(RENAMED_TYPES))
+def test_annotations_of_terraform_take_old_and_new_names(old):
+    for kind in (old, RENAMED_TYPES[old]):
+        tfdata = {"annotations": _annotation_file(kind)}
+        annotations.use_internal_names(tfdata)
+        assert tfdata["annotations"] == _annotation_file(old)
+
+
+@pytest.mark.parametrize("group", ["aws_group", "tv_aws_group"])
+def test_a_replay_is_annotated_by_either_name(group, tmp_path):
+    from terravision.terravision import compile_tfdata
+
+    notes = tmp_path / "notes.yml"
+    notes.write_text(f"format: 0.1\nadd:\n  {group}.mine: {{}}\n")
+    source = Path(__file__).parent / "json" / "wordpress-tfdata.json"
+    graph = compile_tfdata(str(source), [], "", False, str(notes))["graphdict"]
+    assert [node for node in graph if "mine" in node] == ["aws_group.mine"]
 
 
 def test_expected_graphs_use_public_names():

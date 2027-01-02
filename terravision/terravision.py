@@ -165,6 +165,7 @@ def _enrich_graph_data(
         Enriched tfdata dictionary
     """
     steps = [
+        annotations.use_internal_names,
         interpreter.prefix_module_names,
         lambda t: interpreter.resolve_all_variables(t, debug, already_processed),
         resource_handlers.handle_special_cases,

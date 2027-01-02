@@ -1720,10 +1720,13 @@ _TYPE_AT = re.compile(r"(^|\.)([a-z][a-z0-9_]*)(\.)")
 def _rename_type(node: str, mapping: Dict[str, str]) -> str:
     """``node`` with its resource type renamed by ``mapping``, if listed.
 
-    The type is the part after any module path: module.x.aws_nlb.web~1.
+    The type is the part after any module path: module.x.aws_nlb.web~1. An
+    annotation's wildcard may be the type alone: aws_nlb*.
     """
     if not isinstance(node, str):
         return node
+    if node.endswith("*") and node[:-1] in mapping:
+        return mapping[node[:-1]] + "*"
     plain = get_no_module_name(node)
     if not plain or "." not in plain:
         return node

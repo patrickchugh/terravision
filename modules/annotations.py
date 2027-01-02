@@ -357,6 +357,19 @@ def _apply_auto_annotation(
             tfdata["meta_data"][annotation_node] = dict()
 
 
+def use_internal_names(tfdata: Dict[str, Any]) -> Dict[str, Any]:
+    """Accept the tv_ names of invented types in annotations of Terraform code.
+
+    TerraVision writes tv_aws_group where the pipeline uses aws_group; an
+    annotation file may use either.
+    """
+    if tfdata.get("annotations"):
+        tfdata["annotations"] = helpers.rename_nodes(
+            tfdata["annotations"], helpers.internal_name
+        )
+    return tfdata
+
+
 def add_annotations(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Apply automatic and user-defined annotations to the Terraform graph.
 
