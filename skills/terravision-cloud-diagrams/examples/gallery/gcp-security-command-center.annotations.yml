@@ -11,8 +11,6 @@ update:
     label: Workload Project
   google_project.security:
     label: Security Project
-  tv_gcp_external_3p.internet:
-    label: Internet
 connect:
   google_compute_instance.web~1:
   - google_network_security_firewall_endpoint.ips: Inspected

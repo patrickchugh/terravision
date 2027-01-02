@@ -35,10 +35,7 @@
     "google_compute_router_nat.egress"
   ],
   "google_compute_router_nat.egress": [
-    "tv_gcp_server.internet_services"
-  ],
-  "tv_gcp_external_3p.internet": [
-    "tv_gcp_server.internet_services"
+    "tv_gcp_internet.internet"
   ],
   "google_data_loss_prevention_job_trigger.uploads": [
     "google_storage_bucket.customer_uploads"

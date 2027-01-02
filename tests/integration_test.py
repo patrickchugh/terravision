@@ -185,6 +185,10 @@ def test_help() -> None:
             "gcp-cloud-nat-tfdata.json",
             "expected-gcp-cloud-nat.json",
         ),
+        (
+            "azure-nat-gateway-tfdata.json",
+            "expected-azure-nat-gateway.json",
+        ),
         # Azure patterns
         (
             "azure-vm-vmss-tfdata.json",

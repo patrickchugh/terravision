@@ -146,6 +146,9 @@
   "aws_nat_gateway.egress~2": [
     "aws_internet_gateway.igw"
   ],
+  "aws_internet_gateway.igw": [
+    "tv_aws_internet.internet"
+  ],
   "aws_subnet.staging": [
     "aws_instance.mgn_replication"
   ],

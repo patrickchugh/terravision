@@ -22,7 +22,8 @@
     "google_compute_router_nat.egress"
   ],
   "google_compute_router_nat.egress": [
-    "google_compute_router.egress"
+    "google_compute_router.egress",
+    "tv_gcp_internet.internet"
   ],
   "google_compute_subnetwork.apps": [
     "google_cloud_run_v2_service.api",
@@ -41,6 +42,7 @@
   ],
   "google_container_registry.gcr": [],
   "google_logging_project_sink.logging": [],
+  "tv_gcp_internet.internet": [],
   "tv_gcp_region.europe_west2": [
     "google_compute_subnetwork.apps",
     "google_container_cluster.gke"

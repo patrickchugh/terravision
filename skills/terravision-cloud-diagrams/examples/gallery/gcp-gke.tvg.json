@@ -52,6 +52,9 @@
   "google_compute_router.egress": [
     "google_compute_router_nat.egress"
   ],
+  "google_compute_router_nat.egress": [
+    "tv_gcp_internet.internet"
+  ],
   "google_artifact_registry_repository.images": [],
   "google_secret_manager_secret.db_password": [],
   "google_logging_project_sink.cluster_logs": [],

@@ -348,6 +348,8 @@ google_workstations_workstation_cluster: category/developer-tools
 google_workstations_workstation_config: category/developer-tools
 tv_gcp_client: onprem/client/client
 tv_gcp_database: generic/database/sql
+# TerraVision's own icon: Google's pack has none for the internet
+tv_gcp_internet: terravision/internet
 tv_gcp_iot_device: aws/iot/iot-sensor
 # TerraVision pseudo-node: a GKE workload drawn as an icon
 tv_gcp_k8s_workload: category/containers

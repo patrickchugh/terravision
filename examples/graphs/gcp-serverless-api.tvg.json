@@ -65,6 +65,9 @@
   "google_compute_router.egress": [
     "google_compute_router_nat.egress"
   ],
+  "google_compute_router_nat.egress": [
+    "tv_gcp_internet.internet"
+  ],
   "tv_gcp_logical_group.delivery": [
     "google_cloudbuildv2_repository.api",
     "google_cloudbuild_trigger.deploy",

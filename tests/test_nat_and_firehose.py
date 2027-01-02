@@ -1,4 +1,4 @@
-"""Cloud NAT and Data Firehose arrows (issues #391 and #392)."""
+"""NAT and Data Firehose arrows, and the way out to the internet."""
 
 import copy
 import json
@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from modules import graphmaker, helpers
+from modules import annotations, graphmaker, helpers
 from modules.config.cloud_config_gcp import GCP_NAT_LABEL
 from modules.resource_handlers_gcp import gcp_link_workloads_to_nat
 from modules.resource_transformers import point_along_references
@@ -115,6 +115,64 @@ def test_from_a_plan_the_nat_is_in_its_network_and_serves_the_private_workloads(
     assert NAT in graph[NETWORK]
     served = [n for n in graph if NAT in graph[n] and n not in (NETWORK, ROUTER)]
     assert served == [RUN, "google_compute_instance.private"]
+
+
+INTERNET = "tv_gcp_internet.internet"
+
+
+@pytest.mark.parametrize(
+    "node, plan, arrows",
+    [
+        (NAT, {"type": "PUBLIC"}, [INTERNET]),
+        (NAT, {"type": "PRIVATE"}, []),
+        ("google_compute_address.a", {"address_type": "EXTERNAL"}, [INTERNET]),
+        ("google_compute_address.a", {"address_type": "INTERNAL"}, []),
+        # Only exchanges routes: no traffic passes through it
+        (ROUTER, {}, []),
+    ],
+)
+def test_what_faces_the_internet_on_google_points_at_it(node, plan, arrows):
+    tfdata = {
+        "graphdict": {node: []},
+        "meta_data": {node: {}},
+        "original_metadata": {node: plan},
+        "provider_detection": {"primary_provider": "gcp"},
+    }
+    assert annotations.add_annotations(tfdata)["graphdict"][node] == arrows
+
+
+@pytest.mark.parametrize(
+    "provider, nat, address, internet",
+    [
+        ("gcp", NAT, "google_compute_address.a", INTERNET),
+        (
+            "azure",
+            "azurerm_nat_gateway.egress",
+            "azurerm_public_ip.a",
+            "tv_azurerm_internet.internet",
+        ),
+    ],
+)
+def test_a_nat_reaches_the_internet_one_way(provider, nat, address, internet):
+    tfdata = {
+        "graphdict": {nat: [internet], address: [internet], internet: []},
+        "provider_detection": {"primary_provider": provider},
+    }
+    two_way = helpers.find_bidirectional_links(tfdata)["bidirectional_edges"]
+    assert two_way == {frozenset((address, internet))}
+
+
+def test_azure_workloads_go_out_through_the_nat_of_their_subnet():
+    """A VM by its network interface, a scale set by its own subnet_id."""
+    graph = json.loads((JSON_DIR / "expected-azure-nat-gateway.json").read_text())
+    nat = "azurerm_nat_gateway.egress"
+    served = [n for n in graph if nat in graph[n] and not helpers.is_group(n)]
+    assert served == [
+        "azurerm_linux_virtual_machine.vm",
+        "azurerm_linux_virtual_machine_scale_set.web",
+    ]
+    assert graph[nat] == ["tv_azurerm_internet.internet"]
+    assert not any("association" in node for node in graph)
 
 
 STREAM, BUCKET = "aws_kinesis_firehose_delivery_stream.s", "aws_s3_bucket.b"

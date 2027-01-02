@@ -133,10 +133,10 @@
     "width": 1400
   },
   "aws-vm-lift-and-shift": {
-    "height": 2277,
+    "height": 2179,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/aws-vm-lift-and-shift.png",
-    "source_sha256": "7b782be1555b9de09ea437c19d5dd493dbd7e45f697efe125316b35afb281984",
+    "source_sha256": "589a5c1ebc1cd5a2cd58024460a7a96a0681ba4f39bd7ab6fe9fd874be2068ae",
     "width": 1400
   },
   "azure-aks": {
@@ -301,10 +301,10 @@
     "width": 1400
   },
   "gcp-gke": {
-    "height": 2623,
+    "height": 2285,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/gcp-gke.png",
-    "source_sha256": "0e29e2d72fb36acce505162a98e36851b0cf85b11e1d36c8a4c566c348d2f3cb",
+    "source_sha256": "549dd66e1f8c2d6e4a0b46a6dd5bcfa5d8d5e65c90a21faa19339c4ff217588e",
     "width": 1400
   },
   "gcp-hybrid-interconnect": {
@@ -350,17 +350,17 @@
     "width": 1400
   },
   "gcp-security-command-center": {
-    "height": 1723,
+    "height": 1692,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/gcp-security-command-center.png",
-    "source_sha256": "6555eb56be5cacdf3046fc5f88ea6f9677dabbf48b4ed94bd8105239c5db6e89",
+    "source_sha256": "8abe71231aaa041830128bfc1d4c0f9f2ff48f5dfb8c7baad8a3fe7c3a0a89fe",
     "width": 1400
   },
   "gcp-serverless-api": {
-    "height": 1724,
+    "height": 1522,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/gcp-serverless-api.png",
-    "source_sha256": "68acc3c14f2f71e10fb632e6a7771ec560414be89155325219f5970cffbfa647",
+    "source_sha256": "2a7ec7303ec32ff64f2741c652c812160880e833da7ce9a8e52504b11bd5f007",
     "width": 1400
   },
   "gcp-shared-vpc-landing-zone": {
@@ -385,10 +385,10 @@
     "width": 1400
   },
   "gcp-three-tier": {
-    "height": 1298,
+    "height": 1397,
     "settings": "trim-margin40-w1400-q85-webp",
     "source": "examples/graphs/gcp-three-tier.png",
-    "source_sha256": "899b73400588ad99fe9cc8bf403d736d71c9fad218f09555e9b882257f3f88d1",
+    "source_sha256": "8e8bd6adf5c569a2bc7f239c69d0cd74e35e5d115c953ba322c96ec12b6cda2b",
     "width": 1400
   },
   "gcp-vertex-mlops": {

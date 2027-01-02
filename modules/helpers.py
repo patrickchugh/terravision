@@ -320,19 +320,20 @@ def find_bidirectional_links(tfdata: dict):
     from modules.provider_detector import get_primary_provider_or_default
 
     provider = get_primary_provider_or_default(tfdata)
-    always_two_way = getattr(
-        config_loader.load_config(provider),
-        f"{provider.upper()}_BIDIRECTIONAL_NODES",
-        [],
+    config = config_loader.load_config(provider)
+    always_two_way = tuple(
+        getattr(config, f"{provider.upper()}_BIDIRECTIONAL_NODES", [])
+    )
+    outbound_only = tuple(
+        getattr(config, f"{provider.upper()}_OUTBOUND_ONLY_NODES", [])
     )
 
     bidirectional = mutual_pairs(graphdict)
     for node_a in graphdict:
         for node_b in graphdict[node_a]:
-            if any(
-                get_no_module_name(n).startswith(prefix)
-                for n in (node_a, node_b)
-                for prefix in always_two_way
+            types = [get_no_module_name(n) for n in (node_a, node_b)]
+            if any(t.startswith(always_two_way) for t in types) and not any(
+                t.startswith(outbound_only) for t in types
             ):
                 bidirectional.add(frozenset((node_a, node_b)))
 

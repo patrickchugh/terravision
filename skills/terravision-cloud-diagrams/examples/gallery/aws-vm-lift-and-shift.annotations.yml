@@ -41,7 +41,7 @@ connect:
   aws_customer_gateway.datacentre_router:
   - aws_vpn_connection.migration: IPsec with BGP
   aws_instance.mgn_replication:
-  - aws_instance.web~1: Cutover launch
+  - aws_instance.app~1: Cutover launch
   aws_ssm_maintenance_window.patching:
   - aws_ssm_patch_baseline.windows: Patch Tuesday
   aws_alb.app_internal~1:
@@ -67,10 +67,10 @@ flows:
     - resource: aws_vpn_connection.migration -> aws_vpn_gateway.erp
       xlabel: Gateway
       detail: to the VPC's virtual private gateway
-    - resource: aws_vpn_gateway.erp -> aws_instance.mgn_replication
+    - resource: aws_instance.mgn_replication
       xlabel: Stage
       detail: and a replication server in the staging subnet, which keeps the copies on EBS
-    - resource: aws_instance.mgn_replication -> aws_instance.web~1
+    - resource: aws_instance.mgn_replication -> aws_instance.app~1
       xlabel: Cut over
       detail: At cutover, MGN launches the web and app tiers as EC2 instances in their Auto Scaling groups
   Customer request:

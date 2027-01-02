@@ -209,6 +209,12 @@ AZURE_AUTO_ANNOTATIONS = [
         }
     },
     {
+        "azurerm_nat_gateway.": {
+            "link": ["tv_azurerm_internet.internet"],
+            "arrow": "forward",
+        }
+    },
+    {
         "tv_azurerm_internet.internet": {
             "link": ["tv_azurerm_users.users"],
             "arrow": "reverse",
@@ -684,6 +690,9 @@ AZURE_GROUP_LINKS = [
 # and a user coming in are the same line - and a site-to-site VPN tunnel is
 # bidirectional by definition.
 AZURE_BIDIRECTIONAL_NODES = ["tv_azurerm_internet", "tv_azure_onprem"]
+
+# A NAT lets traffic out and nothing in, so its arrow to the internet is one-way
+AZURE_OUTBOUND_ONLY_NODES = ["azurerm_nat_gateway"]
 
 
 # What a type is, for the shared graph code (graphmaker._types_on_any_cloud)

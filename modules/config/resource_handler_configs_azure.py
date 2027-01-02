@@ -48,6 +48,15 @@ AZURE_AI_PLATFORM_TYPES = [
     "azurerm_cognitive_deployment",
 ]
 
+# What sends its outbound traffic through the NAT gateway of its subnet; part
+# of the type name, so "virtual_machine" covers Linux, Windows and scale sets
+AZURE_NAT_WORKLOADS = [
+    "virtual_machine",
+    "azurerm_kubernetes_cluster.",
+    "azurerm_container_app_environment.",
+    "azurerm_container_group.",
+]
+
 RESOURCE_HANDLER_CONFIGS = {
     "azurerm_virtual_network": {
         "description": "Pure Config-Driven: Draw each subnet in the virtual network its virtual_network_name refers to, and nowhere else",
@@ -99,6 +108,59 @@ RESOURCE_HANDLER_CONFIGS = {
                     "resource_pattern": "azurerm_network_interface_security_group_association."
                 },
             },
+        ],
+    },
+    # A NAT gateway is joined to its subnets and public IPs by association
+    # resources, which have no icon. What runs in a subnet sends its outbound
+    # traffic through the subnet's NAT gateway, even with a public IP of its own
+    "azurerm_nat_gateway": {
+        "description": "Pure Config-Driven: Point what runs in a subnet at the NAT gateway its association names, and drop the association resources",
+        "transformations": [
+            {
+                "operation": "link_peers_via_intermediary",
+                "params": {
+                    "intermediary_pattern": "azurerm_subnet.",
+                    "source_pattern": in_subnet,
+                    "target_pattern": "azurerm_subnet_nat_gateway_association.",
+                    "remove_intermediary": False,
+                },
+            }
+            for in_subnet in ("azurerm_network_interface.", *AZURE_NAT_WORKLOADS)
+        ]
+        + [
+            # A VM is in the subnet of its network interface
+            {
+                "operation": "create_transitive_links",
+                "params": {
+                    "source_pattern": "virtual_machine",
+                    "intermediate_pattern": "azurerm_network_interface.",
+                    "target_pattern": "azurerm_subnet_nat_gateway_association.",
+                    "remove_intermediate": False,
+                },
+            },
+        ]
+        + [
+            {
+                "operation": "create_transitive_links",
+                "params": {
+                    "source_pattern": workload,
+                    "intermediate_pattern": "azurerm_subnet_nat_gateway_association.",
+                    "target_pattern": "azurerm_nat_gateway.",
+                    "remove_intermediate": False,
+                },
+            }
+            for workload in AZURE_NAT_WORKLOADS
+        ]
+        + [
+            {
+                "operation": "delete_nodes",
+                "params": {"resource_pattern": f"azurerm_{association}."},
+            }
+            for association in (
+                "subnet_nat_gateway_association",
+                "nat_gateway_public_ip_association",
+                "nat_gateway_public_ip_prefix_association",
+            )
         ],
     },
     # Load balancers keep their own identity (external vs internal matters), so

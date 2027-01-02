@@ -179,6 +179,16 @@ GCP_AUTO_ANNOTATIONS = [
         "google_compute_address": {
             "link": ["tv_gcp_internet.internet"],
             "arrow": "forward",
+            "unless": {"address_type": ["INTERNAL"]},
+        }
+    },
+    # A private Cloud NAT translates between networks, not to the internet.
+    # Cloud Router gets no such link: it only exchanges routes
+    {
+        "google_compute_router_nat": {
+            "link": ["tv_gcp_internet.internet"],
+            "arrow": "forward",
+            "unless": {"type": ["PRIVATE"]},
         }
     },
     {
@@ -591,6 +601,9 @@ GCP_GROUP_LINKS = [
 # and a user coming in are the same line - and a site-to-site VPN tunnel is
 # bidirectional by definition.
 GCP_BIDIRECTIONAL_NODES = ["tv_gcp_internet"]
+
+# A NAT lets traffic out and nothing in, so its arrow to the internet is one-way
+GCP_OUTBOUND_ONLY_NODES = ["google_compute_router_nat"]
 
 
 # What a type is, for the shared graph code (graphmaker._types_on_any_cloud)
