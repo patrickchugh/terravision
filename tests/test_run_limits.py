@@ -5,6 +5,7 @@ nodes and the draw never finished. TV_MAX_NODES stops that before the copies
 are made, and TV_TIMEOUT_MINUTES stops any graph-building step that runs on.
 """
 
+import signal
 import time
 
 import pytest
@@ -68,3 +69,20 @@ def test_time_limit_zero_means_no_limit(monkeypatch):
     with limit:
         pass
     assert limit.timer is None
+
+
+def test_time_limit_works_where_interrupts_are_ignored(monkeypatch):
+    """A program a shell script starts with & ignores interrupts (issue #390)."""
+    monkeypatch.setenv("TV_TIMEOUT_MINUTES", "0.005")  # 0.3 seconds
+    before = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        with pytest.raises(helpers.TerravisionError):
+            with helpers.time_limit({"step": "slow"}):
+                signal.raise_signal(signal.SIGINT)  # Ctrl+C stays ignored
+                deadline = time.monotonic() + 10
+                while time.monotonic() < deadline:
+                    pass
+        assert time.monotonic() < deadline
+        assert signal.getsignal(signal.SIGINT) is signal.SIG_IGN
+    finally:
+        signal.signal(signal.SIGINT, before)

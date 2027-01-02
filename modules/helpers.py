@@ -219,6 +219,9 @@ class time_limit:
     interruption becomes a TerravisionError naming the step that was running
     (``progress["step"]``). Off outside the main thread, where Python cannot
     interrupt, and when TV_TIMEOUT_MINUTES is 0.
+
+    A program a shell script starts with ``&`` ignores interrupts, the timer's
+    too. There, only the timer's gets through while the block runs.
     """
 
     def __init__(self, progress: Dict[str, Any]) -> None:
@@ -227,13 +230,23 @@ class time_limit:
         self.timer: Optional[Any] = None
         self.fired = False
         self.active = False
+        self.ignored_interrupts = False
+
+    def _only_ours(self, signum: int, frame: Any) -> None:
+        """Interrupt for the timer; ignore Ctrl+C, as before the block."""
+        if self.fired:
+            raise KeyboardInterrupt
 
     def __enter__(self) -> "time_limit":
+        import signal
         import threading
 
         if self.minutes > 0 and threading.current_thread() is threading.main_thread():
             self.lock = threading.Lock()
             self.active = True
+            if signal.getsignal(signal.SIGINT) is signal.SIG_IGN:
+                self.ignored_interrupts = True
+                signal.signal(signal.SIGINT, self._only_ours)
             self.timer = threading.Timer(self.minutes * 60, self._fire)
             self.timer.daemon = True
             self.timer.start()
@@ -248,11 +261,15 @@ class time_limit:
                 _thread.interrupt_main()
 
     def __exit__(self, exc_type, exc, tb) -> bool:
+        import signal
+
         if self.timer is None:
             return False
         with self.lock:
             self.active = False
         self.timer.cancel()
+        if self.ignored_interrupts:
+            signal.signal(signal.SIGINT, signal.SIG_IGN)
         if exc_type is KeyboardInterrupt and self.fired:
             minutes = f"{self.minutes:g}"
             raise TerravisionError(
@@ -2238,53 +2255,57 @@ def list_of_parent_nodes(
     return parent_list
 
 
+def is_or_copies(node: str, resource: str) -> bool:
+    """Whether a node is a resource or one of its copies.
+
+    ``web`` has the copies ``web~1`` and ``web["a"]``; ``web_b`` is another
+    resource (issue #388).
+    """
+    return node == resource or node.startswith((f"{resource}~", f"{resource}["))
+
+
+def has_name(text: str, name: str) -> bool:
+    """Whether a text has a resource's name in it, and not just a longer one.
+
+    "aws_subnet.a" is in "${aws_subnet.a.id}", and not in "aws_subnet.a_private".
+    """
+    return name in text and bool(re.search(re.escape(name) + r"(?![\w-])", text))
+
+
 def _names_target(item: Any, target: str, exactmatch: bool) -> bool:
-    """Whether a connection is *target*, or without exactmatch starts like it."""
+    """Whether a connection is *target* or, without exactmatch, a copy of it.
+
+    A target that ends at a dot is a type: every resource of it matches.
+    """
     item_name = get_no_module_name(item)
     target_name = get_no_module_name(target)
     if exactmatch:
         return item_name == target_name
-    return item_name.startswith(target_name)
-
-
-def _count_attributes_with(attributes: Dict[str, Any], target: str) -> int:
-    """How many attributes have *target* in their name or value."""
-    return sum(target in str(v) or target in k for k, v in attributes.items())
-
-
-def _lists_target(connections: List[Any], target: str, exactmatch: bool) -> bool:
-    """Whether a list of connections has *target*, by either rule."""
-    named = [c for c in connections if c and _names_target(c, target, exactmatch)]
-    return bool(named) or target in connections
+    if target_name.endswith("."):
+        return item_name.startswith(target_name)
+    return is_or_copies(item_name, target_name)
 
 
 def list_of_parents(
-    searchdict: Dict[str, Any], target: str, exactmatch=False
+    searchdict: Dict[str, List[str]], target: str, exactmatch: bool = False
 ) -> List[str]:
-    """Find all keys that reference the target in their values.
+    """Nodes that list the target, or a copy of it, among their connections.
 
     Args:
-        searchdict: Dictionary to search
-        target: Target value to find
+        searchdict: Graph dictionary
+        target: Node to find, or every node of a type: "aws_subnet.*"
+        exactmatch: Leave out the target's numbered and keyed copies
 
     Returns:
-        List of keys that reference the target
+        List of nodes that link to or hold the target
     """
-    final_list = list()
-    for key, value in searchdict.items():
-        if isinstance(value, str):
-            if target in value:
-                final_list.append(key)
-        elif isinstance(value, dict):
-            # A key is listed once for each of its attributes that matches
-            final_list += [key] * _count_attributes_with(value, target)
-        elif isinstance(value, list):
-            if target not in value and ".*" in target:
-                target = target.replace("*", "")
-            if _lists_target(value, target, exactmatch):
-                final_list.append(key)
-
-    return final_list
+    wanted = target.replace("*", "") if ".*" in target else target
+    return [
+        node
+        for node, connections in searchdict.items()
+        if target in connections
+        or any(c and _names_target(c, wanted, exactmatch) for c in connections)
+    ]
 
 
 def any_parent_has_count(tfdata: Dict[str, Any], target_resource: str) -> bool:
@@ -2471,22 +2492,22 @@ def extract_terraform_resource(text: str) -> List[str]:
     results = []
 
     # Pattern for aws_resource.name (with or without quotes/spaces)
-    aws_pattern = r"(aws_\w+\.\w+)"
+    aws_pattern = r"(aws_\w+\.\w[\w-]*)"
     aws_matches = re.findall(aws_pattern, text)
     results.extend(aws_matches)
 
     # Pattern for Azure resources (azurerm_, azuread_, azapi_)
-    azure_pattern = r"((?:azurerm|azuread|azapi)_\w+\.\w+)"
+    azure_pattern = r"((?:azurerm|azuread|azapi)_\w+\.\w[\w-]*)"
     azure_matches = re.findall(azure_pattern, text)
     results.extend(azure_matches)
 
     # Pattern for GCP resources
-    gcp_pattern = r"(google_\w+\.\w+)"
+    gcp_pattern = r"(google_\w+\.\w[\w-]*)"
     gcp_matches = re.findall(gcp_pattern, text)
     results.extend(gcp_matches)
 
     # Pattern for module.name.resource.name[*].id
-    module_pattern = r"module\.(\w+)\.(\w+_\w+)\.(\w+)(?:\[\*?\])?(?:\.id)?"
+    module_pattern = r"module\.(\w[\w-]*)\.(\w+_\w+)\.(\w[\w-]*)(?:\[\*?\])?(?:\.id)?"
     module_matches = re.findall(module_pattern, text)
     for match in module_matches:
         results.append(f"module.{match[0]}.{match[1]}.{match[2]}")

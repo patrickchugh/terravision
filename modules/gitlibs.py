@@ -19,7 +19,7 @@ import zipfile
 from pathlib import Path
 from sys import exit
 from typing import Dict, List, NoReturn, Set, Tuple, Any, Optional
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 import click
 import requests
@@ -54,6 +54,7 @@ def _parse_version(version_str: str) -> Optional[Tuple[int, ...]]:
 # How a version must compare with the one a constraint names. Longer symbols
 # come first, so ">=" is not read as ">".
 _COMPARISONS = (
+    ("!=", operator.ne),
     (">=", operator.ge),
     ("<=", operator.le),
     (">", operator.gt),
@@ -95,7 +96,7 @@ def _satisfies(version: Tuple[int, ...], constraint: str) -> bool:
 def _resolve_version_constraint(constraint: str, versions: List[str]) -> Optional[str]:
     """Resolve a Terraform version constraint against available versions.
 
-    Supports ~>, >=, <=, >, <, = operators and comma-separated constraints.
+    Supports ~>, >=, <=, >, <, =, != operators and comma-separated constraints.
     Returns the latest version satisfying all constraints, or None.
     """
     constraint = constraint.strip()
@@ -510,11 +511,20 @@ def _split_subfolder(
 
 
 def _split_ref(address: str) -> Tuple[str, str]:
-    """Split an address at its ?ref=, the tag or branch it asks for."""
-    if "?ref" not in address:
-        return address, ""
-    parts = address.split("?ref=")
-    return parts[0], parts[1]
+    """Take the ?ref=, the tag or branch it asks for, out of an address.
+
+    Terraform reads ``ref``, ``depth`` and ``sshkey`` itself, in any order;
+    another option belongs to the address.
+    """
+    base, _, query = address.partition("?")
+    ref, others = "", []
+    for option in query.split("&") if query else []:
+        name, _, value = option.partition("=")
+        if name == "ref":
+            ref = unquote(value)
+        elif name not in ("depth", "sshkey"):
+            others.append(option)
+    return base + ("?" + "&".join(others) if others else ""), ref
 
 
 def _handle_git_prefix_url(sourceURL: str) -> Tuple[str, str, str]:
@@ -591,8 +601,6 @@ def _split_repository_path(sourceURL: str) -> Tuple[str, str]:
     if len(parts) > 3:
         # Non-HTTP URL: domain/owner/repo/subfolder
         return "https://" + "/".join(parts[:3]), "/".join(parts[3:])
-    if "http" in sourceURL:
-        return sourceURL, ""
     return "https://" + sourceURL, ""
 
 

@@ -384,6 +384,8 @@ class TestDownloadAndExtractArchive:
         ("1.2.0", "1.2.0"),
         ("> 2.0.0", None),
         ("~> latest", None),
+        ("!= 2.0.0", "1.10.0"),
+        (">= 1.2, != 2.0.0, != 1.10.0", "1.2.3"),
         ("", None),
     ],
 )
@@ -466,3 +468,34 @@ def test_a_registry_that_only_offers_archives(monkeypatch):
     assert asked == [
         "https://registry.terraform.io/v1/modules/ns/name/aws/1.4.0/download"
     ]
+
+
+@pytest.mark.parametrize(
+    "source, expected",
+    [
+        (
+            "git::https://github.com/o/r.git//sub?ref=v1&depth=1",
+            ("https://github.com/o/r.git", "sub", "v1"),
+        ),
+        (
+            "git::https://github.com/o/r.git//sub?depth=1&ref=v1",
+            ("https://github.com/o/r.git", "sub", "v1"),
+        ),
+        (
+            "git::https://github.com/o/r.git?depth=1&ref=release%2F1.2",
+            ("https://github.com/o/r.git", "", "release/1.2"),
+        ),
+        (
+            "git::https://example.com/r.git?team=a&ref=v1",
+            ("https://example.com/r.git?team=a", "", "v1"),
+        ),
+        ("github.com/o/http-api", ("https://github.com/o/http-api", "", "")),
+        (
+            "github.com/o/http-api//sub?ref=v2",
+            ("https://github.com/o/http-api", "sub", "v2"),
+        ),
+    ],
+)
+def test_addresses_with_options_or_http_in_the_name(source, expected):
+    """Issue #387."""
+    assert get_clone_url(source) == expected

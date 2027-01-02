@@ -70,9 +70,8 @@ def test_flow_colour_reaches_the_diagram_badges_and_label(tmp_path, monkeypatch)
     dot = _draw(tmp_path, monkeypatch, "dot")
     # Circles carry the flow's colour, for the draw.io export too
     assert '_flowcolors="#FFD600' in dot
-    # The label text takes the flow's colour, on a dark ground for light text
+    # The label text takes the flow's colour, which reads on the blue
     assert 'COLOR="#FFD600">Publishes order events' in dot
-    assert 'BGCOLOR="#2D3436"' in dot
 
 
 def test_drawio_circles_take_the_flow_colour(tmp_path, monkeypatch):

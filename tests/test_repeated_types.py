@@ -40,7 +40,7 @@ def _roles_and_functions(n):
     graph["aws_dynamodb_table.orders"] = []
     graph["aws_lambda_function.f0"].append("aws_sqs_queue.jobs")
     graph["aws_sqs_queue.jobs"] = []
-    return {"graphdict": graph, "hidden": []}
+    return {"graphdict": graph, "hidden": [], "meta_data": {}}
 
 
 def test_many_arrows_between_boxes_become_one_line(boxes):
@@ -68,6 +68,21 @@ def test_a_few_arrows_stay_as_they_are(boxes):
     tfdata = _roles_and_functions(2)
     drawing._plan_box_links(tfdata)
     assert tfdata["box_links"] == []
+
+
+@pytest.mark.parametrize("marked", ["label", "step"])
+def test_an_arrow_with_a_label_or_a_step_keeps_its_own_line(boxes, marked):
+    """One line for the whole box cannot show them: they used to vanish."""
+    tfdata = _roles_and_functions(4)
+    arrow = ("aws_lambda_function.f1", "aws_dynamodb_table.orders")
+    if marked == "label":
+        tfdata["meta_data"][arrow[0]] = {"edge_labels": [{arrow[1]: "Saves order"}]}
+    else:
+        tfdata["flow_edge_steps"] = {arrow: [1]}
+    drawing._plan_box_links(tfdata)
+    assert not drawing._in_box_link(tfdata, *arrow)
+    # The other three are still one line
+    assert ("aws_group.aws_lambda_function", arrow[1], 3) in tfdata["box_links"]
 
 
 def _simplify(graph):

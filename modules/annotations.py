@@ -357,6 +357,81 @@ def _apply_auto_annotation(
             tfdata["meta_data"][annotation_node] = dict()
 
 
+def _matching_rules(
+    tfdata: Dict[str, Any], auto_annotations: List[Dict[str, Any]]
+) -> List[Tuple[str, Dict[str, Any]]]:
+    """Each node in the graph with each auto-annotation rule for its type."""
+    return [
+        (node, rule)
+        for node in tfdata["graphdict"]
+        for auto_node in auto_annotations
+        for prefix, rule in auto_node.items()
+        if helpers.get_no_module_name(node).startswith(prefix)
+        and _attributes_allow(tfdata, node, rule)
+    ]
+
+
+def _attribute(metadata: Any, path: str) -> Any:
+    """An attribute by its dotted path; a nested block is read at its first."""
+    for name in path.split("."):
+        if isinstance(metadata, list):
+            metadata = metadata[0] if metadata else None
+        if not isinstance(metadata, dict):
+            return None
+        metadata = metadata.get(name)
+    return metadata
+
+
+def _attributes_allow(tfdata: Dict[str, Any], node: str, rule: Dict[str, Any]) -> bool:
+    """Whether the plan's values for a node pass a rule's conditions."""
+    if not (rule.get("only_if") or rule.get("unless")):
+        return True
+    plan = tfdata.get("original_metadata") or {}
+    metadata = plan.get(node) or plan.get(helpers.remove_numbered_suffix(node)) or {}
+    return all(
+        _attribute(metadata, path) in values
+        for path, values in rule.get("only_if", {}).items()
+    ) and not any(
+        _attribute(metadata, path) in values
+        for path, values in rule.get("unless", {}).items()
+    )
+
+
+def _is_called(node: str, tfdata: Dict[str, Any], hosts: List[str]) -> bool:
+    """Whether an icon points at the node, other than what it runs in."""
+    return any(
+        node in targets
+        and source != node
+        and not helpers.is_group(source)
+        and not helpers.get_no_module_name(source).startswith(tuple(hosts))
+        for source, targets in tfdata["graphdict"].items()
+    )
+
+
+def add_entry_points(tfdata: Dict[str, Any]) -> Dict[str, Any]:
+    """Draw who opens what nothing else in the diagram calls.
+
+    Applies the auto annotations marked ``unless_called``, such as users to a
+    web app. A load balancer or another app that calls it is the way in
+    instead, which shows only once every arrow has its direction, so this
+    runs after reverse_relations. A node that terravision.yml removes is not
+    drawn.
+    """
+    provider = tfdata["provider_detection"]["primary_provider"]
+    config = config_loader.load_config(provider)
+    hosts = getattr(config, f"{provider.upper()}_NOT_CALLERS", [])
+    removed = (tfdata.get("annotations") or {}).get("remove") or []
+    rules = _matching_rules(tfdata, _get_provider_auto_annotations(tfdata))
+    for node, rule in rules:
+        if (
+            rule.get("unless_called")
+            and not set(rule["link"]) & set(removed)
+            and not _is_called(node, tfdata, hosts)
+        ):
+            _apply_auto_annotation(tfdata, node, rule)
+    return tfdata
+
+
 def use_internal_names(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Accept the tv_ names of invented types in annotations of Terraform code.
 
@@ -393,12 +468,9 @@ def add_annotations(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     auto_annotations = _get_provider_auto_annotations(tfdata)
 
     # Apply automatic cloud provider annotations
-    for node in list(tfdata["graphdict"]):
-        for auto_node in auto_annotations:
-            node_prefix = str(list(auto_node.keys())[0])
-            # Check if current node matches annotation pattern
-            if helpers.get_no_module_name(node).startswith(node_prefix):
-                _apply_auto_annotation(tfdata, node, auto_node[node_prefix])
+    for node, rule in _matching_rules(tfdata, auto_annotations):
+        if not rule.get("unless_called"):
+            _apply_auto_annotation(tfdata, node, rule)
 
     # Apply user-defined annotations from terravision.yml if present.
     # AI-generated annotations are handled SEPARATELY by
@@ -672,14 +744,19 @@ def _add_node_metadata(
 
 
 def _add_edge_labels(
-    connect: Dict[str, Any], metadata: Dict[str, Dict[str, Any]]
+    connect: Dict[str, Any],
+    graphdict: Dict[str, List[str]],
+    metadata: Dict[str, Dict[str, Any]],
 ) -> None:
-    """Record each ``connect`` entry's targets and labels on its source node."""
-    for node in connect:
+    """Record each ``connect`` entry's targets and labels on its source node.
+
+    A node named in full keeps its own labels ahead of those of a wildcard.
+    """
+    for node in sorted(connect, key=lambda name: "*" in name):
         if "*" in node:
-            # Handle wildcard patterns for edge labels.
-            for key in helpers.list_of_dictkeys_containing(metadata, node):
-                metadata[key]["edge_labels"] = connect[node]
+            for key in _nodes_matching(graphdict, node):
+                own = metadata.setdefault(key, {}).get("edge_labels") or []
+                metadata[key]["edge_labels"] = [*own, *(connect[node] or [])]
         else:
             # Defensively initialise metadata for the source node if it does
             # not yet exist (can happen when modify_nodes has just appended
@@ -753,7 +830,7 @@ def modify_metadata(
     if annotations.get("add"):
         _add_node_metadata(annotations["add"], metadata)
     if annotations.get("connect"):
-        _add_edge_labels(annotations["connect"], metadata)
+        _add_edge_labels(annotations["connect"], graphdict, metadata)
     if annotations.get("update"):
         _update_node_metadata(annotations["update"], graphdict, metadata)
 

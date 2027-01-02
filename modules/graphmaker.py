@@ -316,9 +316,8 @@ def _find_associated_node(
         if "~" in node:
             continue
         node_type, node_base = _type_and_name(node)
-        if _one_holds_the_other(assoc_base, node_base) and _one_holds_the_other(
-            assoc_type, node_type
-        ):
+        same_name = helpers.is_or_copies(node_base, assoc_base.split("[")[0])
+        if same_name and _one_holds_the_other(assoc_type, node_type):
             _set_missing_count(meta_data, node, count)
 
 
@@ -515,6 +514,17 @@ def _first_prefix(name: str, prefixes: List[str]) -> Optional[int]:
     return None
 
 
+def _annotated_forward(
+    node: str, target: str, auto_annotations: List[Dict[str, Any]]
+) -> bool:
+    """Whether an auto annotation drew this arrow, from a VM to its logs, say."""
+    return any(
+        node.startswith(kind) and rule["arrow"] == "forward" and target in rule["link"]
+        for entry in auto_annotations
+        for kind, rule in entry.items()
+    )
+
+
 def _starts_at_target(
     node: str, target: str, forced_origin: List[str], auto_annotated: str
 ) -> bool:
@@ -574,7 +584,9 @@ def reverse_relations(tfdata: Dict[str, Any]) -> Dict[str, Any]:
         reverse_dest = _first_prefix(node, FORCED_DEST) is not None
 
         for c in list(connections):
-            if reverse_dest:
+            if reverse_dest and not _annotated_forward(
+                node, c, constants["AUTO_ANNOTATIONS"]
+            ):
                 _turn_around(tfdata, n, c)
             if _starts_at_target(node, c, FORCED_ORIGIN, auto_annotated):
                 _turn_around(tfdata, n, c)
@@ -613,7 +625,9 @@ def _match_indexed_reference(
     """Find the resources a parameter names by count index (resource[0])."""
     # First try the node name (without ~suffix) as a substring of param.
     # This is naturally precise and handles non-module cases.
-    matching = list(dict.fromkeys(s for s in nodes if s.split("~")[0] in param))
+    matching = list(
+        dict.fromkeys(s for s in nodes if helpers.has_name(param, s.split("~")[0]))
+    )
     if matching:
         return matching
 
@@ -635,7 +649,9 @@ def _match_indexed_reference(
             [
                 s
                 for s in nodes
-                if ref in s and s not in matching and s.startswith(module_prefix)
+                if helpers.has_name(s, ref)
+                and s not in matching
+                and s.startswith(module_prefix)
             ]
         )
     return matching
@@ -651,7 +667,11 @@ def _match_plain_reference(
         candidates = {
             s
             for s in nodes
-            if (r in s or helpers.cleanup_curlies(r) in s) and s not in matching
+            if (
+                helpers.has_name(s, r)
+                or helpers.has_name(s, helpers.cleanup_curlies(r))
+            )
+            and s not in matching
         }
         # A plain reference like aws_s3_bucket.this, written inside a module,
         # means the resource in that same module instance. Without scoping
@@ -1465,11 +1485,11 @@ def _add_data_source_edge(
 
     if head_ds:
         # Data source is the dependency; find managed resource (tail)
-        for node in [k for k in graph if k.startswith(tail)]:
+        for node in [k for k in graph if helpers.is_or_copies(k, tail)]:
             _link_once(graph, head_ds, node)
     if tail_ds:
         # Data source depends on a managed resource (head)
-        for node in [k for k in graph if k.startswith(head)]:
+        for node in [k for k in graph if helpers.is_or_copies(k, head)]:
             _link_once(graph, node, tail_ds)
 
 
@@ -2452,7 +2472,7 @@ def _number_sg_by_subnets(tfdata: Dict[str, Any], sg: str) -> None:
     # A child named before it was numbered stands for its copies, one a subnet
     children, copies = [], []
     for child in graph[sg]:
-        numbered = sorted(k for k in graph if k != child and k.startswith(child))
+        numbered = sorted(k for k in graph if k.startswith(child + "~"))
         if child not in graph and numbered:
             copies.append(numbered)
         else:

@@ -62,9 +62,12 @@ def _nodes(tmp_path, monkeypatch):
     for block in re.findall(r'^\t"[^"]+"\t\[(.*?)\];', dot.read_text(), re.M | re.S):
         pos = re.search(r'\bpos="([\d.]+),([\d.]+)!?"', block)
         height = re.search(r"\bheight=([\d.]+)", block)
+        width = re.search(r"\bwidth=\"?([\d.]+)", block)
         if pos and height:
             y, half = float(pos.group(2)), float(height.group(1)) * 72.0 / 2.0
-            nodes.append({"block": block, "top": y + half, "bottom": y - half})
+            x, across = float(pos.group(1)), float(width.group(1) if width else 0) * 36
+            node = {"block": block, "top": y + half, "bottom": y - half}
+            nodes.append({**node, "left": x - across, "right": x + across})
     return nodes
 
 
@@ -84,3 +87,14 @@ def test_footer_and_legend_start_below_every_node(tmp_path, monkeypatch):
         assert node["top"] < lowest
     # The two share a row: their tops line up
     assert abs(row[0]["top"] - row[1]["top"]) < 2.0
+
+
+def test_a_wide_legend_starts_where_the_footer_ends(tmp_path, monkeypatch):
+    """Long step texts make a legend wide enough to reach over the footer."""
+    flows = {"f": {"description": "F", "steps": [dict(ANNOTATIONS["flows"]["flow_0"]["steps"][0])]}}  # fmt: skip
+    flows["f"]["steps"][0]["detail"] = "A long description of the step " * 6
+    monkeypatch.setitem(ANNOTATIONS, "flows", flows)
+    nodes = _nodes(tmp_path, monkeypatch)
+    [legend] = [n for n in nodes if "_legendnode=1" in n["block"]]
+    [footer] = [n for n in nodes if "_footernode=1" in n["block"]]
+    assert legend["left"] > footer["right"]

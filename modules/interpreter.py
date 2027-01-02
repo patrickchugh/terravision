@@ -459,11 +459,10 @@ def _object_attribute_text(obj: Dict[str, Any], key: str) -> str:
 def _other_module_with(
     lookup: str, module: str, variable_map: Dict[str, Any]
 ) -> Optional[str]:
-    """Module whose variables mention *lookup*, the current one if it does."""
-    module_list = helpers.list_of_parents(variable_map, lookup)
-    if module in module_list:
-        return module
-    return module_list[0] if module_list else None
+    """Another module that has the variable *lookup*, or None."""
+    return next(
+        (m for m in variable_map if m != module and lookup in variable_map[m]), None
+    )
 
 
 def _substitute_known_var(

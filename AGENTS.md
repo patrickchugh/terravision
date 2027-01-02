@@ -181,12 +181,13 @@ Phase 3: Graph Enrichment (_enrich_graph_data)
 19. match_resources() → Match resources across providers/sources
 20. handle_numbered_resources() → Run the configs' `numbered_transformations` (Azure zone boxes)
 21. drop_links_to_unnumbered_names() → Remove links to a name that became `~1`, `~2`
-22. group_repeated_types() → Box any type with 10+ icons outside a network box (QR-007)
-23. place_annotation_groups() → Fill logical groups declared in terravision.yml (user groups beat automatic ones)
+22. add_entry_points()    → Draw who opens what nothing else calls (AUTO_ANNOTATIONS marked `unless_called`)
+23. group_repeated_types() → Box any type with 10+ icons outside a network box (QR-007)
+24. place_annotation_groups() → Fill logical groups declared in terravision.yml (user groups beat automatic ones)
 
 Phase 4: Output (draw command only)
-24. (Optional) generate_ai_annotations() → Write terravision.ai.yml with AI-suggested labels, titles, flows (--ai-annotate flag)
-25. render_diagram()  → Generate Graphviz output
+25. (Optional) generate_ai_annotations() → Write terravision.ai.yml with AI-suggested labels, titles, flows (--ai-annotate flag)
+26. render_diagram()  → Generate Graphviz output
 ```
 
 ### Key Modules
@@ -205,9 +206,11 @@ Phase 4: Output (draw command only)
 
 **drawing.py**: Renders final Graphviz diagram. Uses provider-specific icon libraries, applies styling, handles subgraphs (VPCs, availability zones).
 
+**arrow_labels.py**: Runs on the laid-out DOT where a provider sets `<PROVIDER>_EDGE_LABEL_COLORS` (Google Cloud): takes the white ground off arrow labels, colours each by the box it lies on and moves it off box edges.
+
 **annotations.py**: Processes custom YAML annotations (`terravision.yml`) to add/remove/update nodes and connections.
 
-**helpers.py**: Utility functions for node manipulation, JSON extraction, resource matching. To ask what a node is inside or connects to, use `is_group()`, `containers_of()`, `parent_of()`, `children_of()` and `connections_of()`; `list_of_parents()` also matches names that only start the same.
+**helpers.py**: Utility functions for node manipulation, JSON extraction, resource matching. To ask what a node is inside or connects to, use `is_group()`, `containers_of()`, `parent_of()`, `children_of()` and `connections_of()`; `list_of_parents()` also finds what holds a numbered copy (`web~1`, `web["a"]`). To find a name in a text or another name, use `has_name()` or `is_or_copies()`, never `in` or `startswith`: `web` is also in `web_private`.
 
 **mcp_service.py / mcp_server.py**: MCP server exposing TerraVision to AI agents (`terravision mcp`). `mcp_server.py` registers one tool per command — `generate_architecture_graph`, `generate_diagram`, `generate_interactive_html` — as thin wrappers over `mcp_service.py`, which reuses `compile_tfdata()`, `drawing.render_diagram()` and `html_renderer.render_html()` so tool output stays identical to the equivalent command.
 
@@ -523,8 +526,10 @@ GitHub Actions workflow (`.github/workflows/lint-and-test.yml`) runs on push/PR 
 - `IMPLIED_CONNECTIONS`: Keywords that imply connections
 - `REVERSE_ARROW_LIST`: Resources requiring reversed arrow direction
 - `FORCED_DEST/FORCED_ORIGIN`: Resources with fixed connection direction
-- `SHARED_SERVICES`: Resources shared across modules (IAM roles, etc.)
-- `AUTO_ANNOTATIONS`: Auto-applied labels
+- `SHARED_SERVICES`: Resources shared across modules (IAM roles, etc.). Arrows to them are left out, unless an icon would then float with no box and no arrow
+- `OUTERMOST_BOXES`: Boxes that hold most of a diagram (a resource group, a region), which do not count as a box for that
+- `EDGE_LABEL_COLORS`: Colours arrow labels may take when drawn without their white ground; unset keeps the ground
+- `AUTO_ANNOTATIONS`: Nodes and links the infrastructure implies. A rule can depend on the plan's values (`only_if`, `unless`) and on nothing else calling the node (`unless_called`, which ignores the types in `NOT_CALLERS`: what an app runs in)
 
 **Deprecated (Legacy)**:
 - `SPECIAL_RESOURCES`: Replaced by `RESOURCE_HANDLER_CONFIGS` in handler config files

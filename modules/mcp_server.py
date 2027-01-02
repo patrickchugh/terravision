@@ -105,8 +105,9 @@ _GRAPH_DOC = (
     "tv_aws_internet, tv_azurerm_users, tv_gcp_users_icon and others. Leaf "
     "nodes may be omitted as keys. One cloud provider per graph. Drawn as "
     "written: arrows to containers or to shared services (log groups, ECR, "
-    "Key Vault) are not drawn; list those in tv_aws_group.shared_services or "
-    'tv_azurerm_group.shared_services. Example: {"tv_aws_users.users": '
+    "Key Vault) are not drawn; list those in tv_aws_group.shared_services, "
+    "tv_azurerm_group.shared_services or tv_gcp_logical_group.shared_services. "
+    'Example: {"tv_aws_users.users": '
     '["aws_cloudfront_distribution.cdn"], "aws_vpc.main": ["aws_subnet.app"], '
     '"aws_subnet.app": ["aws_lambda_function.api"], "aws_lambda_function.api": '
     '["aws_dynamodb_table.orders"]}'

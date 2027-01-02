@@ -74,5 +74,8 @@
     "azurerm_log_analytics_workspace.agent",
     "azurerm_storage_account.documents",
     "azurerm_storage_account.tools"
+  ],
+  "tv_azurerm_users.users": [
+    "azurerm_container_app.web"
   ]
 }

@@ -514,6 +514,65 @@ BEG_G{
                     yOf(n.pos) + (badgeH * 72.0) / 2.0 - 30.0);
   }
 
+  // The provider logo that hangs from the cloud (Azure's) goes in the bottom
+  // left corner of the drawing: its foot level with the foot of the lowest
+  // card or box, or under whatever stands at the left where the logo goes.
+  // The image has white space around the logo: these are the distances from
+  // the image's centre to the edges of the logo itself.
+  double logoHalfW = 245.0, logoUp = 40.0, logoDown = 36.0, logoGap = 38.0;
+  double logoX, logoY, lowest, lowestLeft, leftmost;
+  node_t logoN;
+  graph_t outerG, boxG;
+  logoN = NULL;
+  for (n = fstnode($G); n; n = nxtnode(n)) {
+    if (hasAttr(n, "_clustertype") && n._clustertype == "AZUREGroup") logoN = n;
+  }
+  if (logoN != NULL) {
+    sscanf (logoN.pos, "%lf,%lf", &logoX, &logoY);
+    lowest = 999999.0;
+    lowestLeft = 999999.0;
+    // As far left as the leftmost card: the users, say, outside the cloud
+    leftmost = logoX - logoHalfW;
+    for (n = fstnode($G); n; n = nxtnode(n)) {
+      if (hasAttr(n, "_titlenode") && n._titlenode == "1") continue;
+      if (hasAttr(n, "_footernode") && n._footernode == "1") continue;
+      if (hasAttr(n, "_legendnode") && n._legendnode == "1") continue;
+      if (hasAttr(n, "_clusterlabel") && n._clusterlabel == "1") continue;
+      lx = xOf(n.pos) - (atof(n.width) * 72.0) / 2.0;
+      if (lx < leftmost) leftmost = lx;
+    }
+    logoX = leftmost + logoHalfW;
+    for (n = fstnode($G); n; n = nxtnode(n)) {
+      if (hasAttr(n, "_titlenode") && n._titlenode == "1") continue;
+      if (hasAttr(n, "_footernode") && n._footernode == "1") continue;
+      if (hasAttr(n, "_legendnode") && n._legendnode == "1") continue;
+      if (hasAttr(n, "_clusterlabel") && n._clusterlabel == "1") continue;
+      sscanf (n.pos, "%lf,%lf", &lx, &ly);
+      lw = (atof(n.width) * 72.0) / 2.0;
+      ly = ly - (atof(n.height) * 72.0) / 2.0;
+      if (ly < lowest) lowest = ly;
+      if (lx - lw < logoX + logoHalfW && lx + lw > logoX - logoHalfW && ly < lowestLeft) lowestLeft = ly;
+    }
+    // The boxes in the cloud, whose own border is not drawn, and beside it
+    for (outerG = fstsubg($G); outerG; outerG = nxtsubg(outerG)) {
+      if (match(outerG.name, "cluster") != 0) continue;
+      boxG = outerG;
+      if (hasAttr(outerG, "_cloudgroup") && outerG._cloudgroup == "1") boxG = fstsubg(outerG);
+      while (boxG != NULL) {
+        if (match(boxG.name, "cluster") == 0 && boxG.bb != "") {
+          sscanf (boxG.bb, "%lf,%lf,%lf,%lf", &kidMinX, &kidMinY, &kidMaxX, &kidMaxY);
+          if (kidMinY < lowest) lowest = kidMinY;
+          if (kidMinX < logoX + logoHalfW && kidMaxX > logoX - logoHalfW && kidMinY < lowestLeft) lowestLeft = kidMinY;
+        }
+        if (boxG == outerG) break;
+        boxG = nxtsubg(boxG);
+      }
+    }
+    logoY = lowest + logoDown;
+    if (lowestLeft - logoGap - logoUp < logoY) logoY = lowestLeft - logoGap - logoUp;
+    if (lowest < 999999.0) logoN.pos = sprintf("%.1f,%.1f!", logoX, logoY);
+  }
+
   // Find topmost and bottommost node positions (including outer nodes).
   // Also note whether a legend node exists so the footer can be centred
   // when it has to stand alone.
@@ -590,7 +649,11 @@ N[_footernode=="1"]{
   }
 }
 N[_legendnode=="1"]{
-  pos=sprintf("%.0f,%.0f!", cloudCenterX + 750,
+  // A legend with long step texts starts where the footer ends instead
+  double legendX;
+  legendX = cloudCenterX - 750 + 648 + 90 + (atof($.width) * 72.0) / 2.0;
+  if (legendX < cloudCenterX + 750) legendX = cloudCenterX + 750;
+  pos=sprintf("%.0f,%.0f!", legendX,
               bottomMostY - rowGap - (atof($.height) * 72.0) / 2.0);
 }
 

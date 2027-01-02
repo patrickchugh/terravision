@@ -184,6 +184,7 @@ def _enrich_graph_data(
         resource_handlers.match_resources,
         graphmaker.handle_numbered_resources,
         graphmaker.drop_links_to_unnumbered_names,
+        annotations.add_entry_points,
         graphmaker.group_repeated_types,
         graphmaker.place_annotation_groups,
     ]

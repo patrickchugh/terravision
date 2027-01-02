@@ -226,6 +226,66 @@ AZURE_AUTO_ANNOTATIONS = [
             "arrow": "reverse",
         }
     },
+    # Entry points: what nothing else in the diagram calls is opened by the
+    # users themselves. unless_called: these wait until the arrows have their
+    # directions, so a load balancer, gateway or app in front is the way in
+    # instead. An agent is usually called by the web app in front of it.
+    {
+        "azurerm_container_app.": {
+            "link": ["tv_azurerm_users.users"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+            "unless_called": True,
+            "only_if": {"ingress.external_enabled": [True]},
+        }
+    },
+    {
+        "azurerm_linux_web_app.": {
+            "link": ["tv_azurerm_users.users"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+            "unless_called": True,
+            "unless": {"public_network_access_enabled": [False]},
+        }
+    },
+    {
+        "azurerm_windows_web_app.": {
+            "link": ["tv_azurerm_users.users"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+            "unless_called": True,
+            "unless": {"public_network_access_enabled": [False]},
+        }
+    },
+    {
+        "azurerm_cognitive_account_project.": {
+            "link": ["tv_azurerm_users.users"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+            "unless_called": True,
+        }
+    },
+    {
+        "azurerm_ai_foundry_project.": {
+            "link": ["tv_azurerm_users.users"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+            "unless_called": True,
+        }
+    },
+]
+
+# Types whose arrow to an app says where it runs, not who calls it (see
+# unless_called in AZURE_AUTO_ANNOTATIONS)
+AZURE_NOT_CALLERS = [
+    "azurerm_ai_foundry",
+    "azurerm_app_service_plan",
+    "azurerm_cognitive_account",
+    "azurerm_container_app_environment",
+    "azurerm_container_registry",
+    "azurerm_service_plan",
+    "azurerm_user_assigned_identity",
+    "tv_azurerm_foundry",
 ]
 
 # Variant icons for the same service - matches keyword in meta data and changes resource type
@@ -322,6 +382,9 @@ AZURE_SHARED_SERVICES = [
     "azurerm_container_registry",
     "azurerm_storage_account",
 ]
+
+# Boxes that hold most of a diagram (see AWS_OUTERMOST_BOXES)
+AZURE_OUTERMOST_BOXES = ["tv_azurerm_region", "azurerm_resource_group"]
 
 AZURE_ALWAYS_DRAW_LINE = [
     "azurerm_load_balancer",

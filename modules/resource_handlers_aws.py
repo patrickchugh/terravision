@@ -380,8 +380,8 @@ def _put_groups_in_boxes(
 ) -> None:
     """Where a box holds a node, have it hold the node's security groups.
 
-    list_of_parents also matches names that start with the node's, which is
-    what finds the group of a numbered copy (``aws_instance.web~1``).
+    list_of_parents also matches numbered copies, which is what finds the
+    group of a numbered copy (``aws_instance.web~1``).
     """
     graph = tfdata["graphdict"]
     references = [
@@ -532,6 +532,13 @@ def _move_lb_parents(tfdata: Dict[str, Any], lb: str, variant: str) -> None:
         helpers.safe_remove_connection(tfdata, parent, lb)
 
 
+def _put_lb_in_subnets(tfdata: Dict[str, Any], lb: str, variant: str) -> None:
+    """Draw a load balancer in its subnets, also when it links to nothing."""
+    for subnet in _named_like(tfdata["graphdict"], "aws_subnet."):
+        if helpers.safe_remove_connection(tfdata, subnet, lb):
+            tfdata["graphdict"][subnet].append(variant)
+
+
 def aws_handle_lb(tfdata: Dict[str, Any]) -> Dict[str, Any]:
     """Handle load balancer type variants and connections.
 
@@ -568,6 +575,7 @@ def aws_handle_lb(tfdata: Dict[str, Any]) -> Dict[str, Any]:
                 helpers.safe_remove_connection(tfdata, lb, linked)
                 _raise_count(tfdata, variant, linked)
             _move_lb_parents(tfdata, lb, variant)
+        _put_lb_in_subnets(tfdata, lb, variant)
         # ELB service points TO ALB instances (correct direction)
         if variant not in graph.setdefault(lb, []):
             graph[lb].append(variant)
@@ -1487,6 +1495,7 @@ _PLACEMENT_ATTRIBUTES = (
     "subnet_id",
     "subnets",
     "subnet_ids",
+    "subnet_mapping",
     "network_configuration",
     "db_subnet_group_name",
     "name",

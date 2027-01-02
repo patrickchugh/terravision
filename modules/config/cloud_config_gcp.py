@@ -205,6 +205,72 @@ GCP_AUTO_ANNOTATIONS = [
             "arrow": "reverse",
         }
     },
+    # Entry points: what nothing else in the diagram calls is opened by the
+    # users themselves. unless_called: these wait until the arrows have their
+    # directions, so a load balancer, gateway or app in front is the way in
+    # instead. An agent is usually called by the web app in front of it,
+    # while people talk to a Dialogflow or CX Agent Studio agent themselves.
+    {
+        "google_cloud_run_v2_service.": {
+            "link": ["tv_gcp_users_icon.users"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+            "unless_called": True,
+            "unless": {
+                "ingress": [
+                    "INGRESS_TRAFFIC_INTERNAL_ONLY",
+                    "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER",
+                ]
+            },
+        }
+    },
+    {
+        "google_vertex_ai_reasoning_engine.": {
+            "link": ["tv_gcp_users_icon.users"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+            "unless_called": True,
+        }
+    },
+    {
+        "google_dialogflow_agent.": {
+            "link": ["tv_gcp_users_icon.users"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+            "unless_called": True,
+        }
+    },
+    {
+        "google_dialogflow_cx_agent.": {
+            "link": ["tv_gcp_users_icon.users"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+            "unless_called": True,
+        }
+    },
+    {
+        "google_ces_app.": {
+            "link": ["tv_gcp_users_icon.users"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+            "unless_called": True,
+        }
+    },
+    {
+        "google_discovery_engine_chat_engine.": {
+            "link": ["tv_gcp_users_icon.users"],
+            "arrow": "reverse",
+            "follow_forced_origin": True,
+            "unless_called": True,
+        }
+    },
+]
+
+# Types whose arrow to an app says where it runs, not who calls it (see
+# unless_called in GCP_AUTO_ANNOTATIONS)
+GCP_NOT_CALLERS = [
+    "google_artifact_registry_repository",
+    "google_container_registry",
 ]
 
 # Variant icons for the same service - matches keyword in meta data and changes resource type
@@ -275,6 +341,14 @@ GCP_SHARED_SERVICES = [
     "google_container_registry",
     "google_secret_manager_secret",
 ]
+
+# Boxes that hold most of a diagram (see AWS_OUTERMOST_BOXES)
+GCP_OUTERMOST_BOXES = ["tv_gcp_account", "google_project", "tv_gcp_region"]
+
+# Arrow labels have no white ground on Google Cloud's blue: each is drawn in its
+# flow's colour where that reads on the box behind it, else in whichever of
+# these does (white on the blue, dark blue on white and pale boxes)
+GCP_EDGE_LABEL_COLORS = ["#FFFFFF", "#174EA6"]
 
 GCP_ALWAYS_DRAW_LINE = [
     "google_compute_forwarding_rule",

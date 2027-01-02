@@ -21,7 +21,6 @@
     "aws_eks_cluster.main"
   ],
   "aws_iam_role.cluster_autoscaler": [
-    "aws_eks_cluster.main",
     "aws_iam_openid_connect_provider.eks",
     "aws_iam_policy.cluster_autoscaler"
   ],

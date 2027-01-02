@@ -597,7 +597,7 @@ def _type_from_class(node_name: str, shape_map: dict) -> str:
         return resource_type
     # Try automated match
     for alias in shape_map:
-        stripped = alias.replace("aws_", "").replace("tv_aws_", "")
+        stripped = alias.removeprefix("tv_").removeprefix("aws_")
         if stripped.replace("_", "").lower() == class_name.lower():
             return alias
     return class_name

@@ -29,6 +29,7 @@ try:
 except PackageNotFoundError:
     _TERRAVISION_VERSION = "dev"
 
+import modules.arrow_labels as arrow_labels
 import modules.config_loader as config_loader
 import modules.helpers as helpers
 from modules.provider_detector import (
@@ -215,6 +216,11 @@ SHARED_SERVICES = []
 PERMISSION_SOURCES = []
 GROUP_LINKS = []
 ALWAYS_DRAW_LINE = []
+OUTERMOST_BOXES = []
+
+# The colours arrow labels may take, drawn without a ground of their own; none
+# keeps the white ground. Set per provider from <PROVIDER>_EDGE_LABEL_COLORS.
+EDGE_LABEL_COLORS = []
 NEVER_DRAW_LINE = []
 
 
@@ -817,6 +823,14 @@ def _arrows_between_icons(tfdata: Dict[str, Any]) -> List[Tuple[str, str]]:
     ]
 
 
+def _has_label_or_step(tfdata: Dict[str, Any], source: str, target: str) -> bool:
+    """Whether the arrow source -> target carries a label or a flow step."""
+    if (source, target) in (tfdata.get("flow_edge_steps") or {}):
+        return True
+    labels = _origin_edge_labels(source, tfdata)
+    return bool(labels and _label_for_destination(labels, target))
+
+
 def _plan_box_links(tfdata: Dict[str, Any]) -> None:
     """Replace many arrows into or out of a box with one line from the box.
 
@@ -827,6 +841,8 @@ def _plan_box_links(tfdata: Dict[str, Any]) -> None:
     one other end, another such box or a single resource, become one line
     clipped at the box border. Other arrows are drawn as before, and which
     member uses which stays in the interactive HTML details (issue #314).
+    An arrow with a label or a flow step keeps its own line, which has to
+    show it.
     """
     member_box = _box_of_each_member(tfdata)
     pairs: Dict[Tuple[str, str], List[Tuple[str, str]]] = {}
@@ -835,6 +851,8 @@ def _plan_box_links(tfdata: Dict[str, Any]) -> None:
         head = member_box.get(target, target)
         # Only a box at one end at least, and never within one box
         if tail == head or (tail == source and head == target):
+            continue
+        if _has_label_or_step(tfdata, source, target):
             continue
         pairs.setdefault((tail, head), []).append((source, target))
     tfdata["box_links"] = []
@@ -1032,6 +1050,8 @@ def _load_provider_constants(tfdata: Dict[str, Any]) -> Dict[str, Any]:
         "EDGE_NODES": getattr(config, f"{provider_upper}_EDGE_NODES", []),
         "SHARED_SERVICES": getattr(config, f"{provider_upper}_SHARED_SERVICES", []),
         "ALWAYS_DRAW_LINE": getattr(config, f"{provider_upper}_ALWAYS_DRAW_LINE", []),
+        "OUTERMOST_BOXES": getattr(config, f"{provider_upper}_OUTERMOST_BOXES", []),
+        "EDGE_LABEL_COLORS": getattr(config, f"{provider_upper}_EDGE_LABEL_COLORS", []),
         "NEVER_DRAW_LINE": getattr(config, f"{provider_upper}_NEVER_DRAW_LINE", []),
         "GROUP_LINKS": getattr(config, f"{provider_upper}_GROUP_LINKS", []),
         "PERMISSION_SOURCES": getattr(
@@ -1275,7 +1295,11 @@ def _draw_arrow(
     origin_type = helpers.get_no_module_name(origin_resource).split(".")[0]
     dest_type = helpers.get_no_module_name(dest_resource).split(".")[0]
     permission = is_permission_edge(origin_resource, dest_resource, tfdata)
-    if not permission and not ok_to_connect(origin_type, dest_type):
+    if (
+        not permission
+        and not ok_to_connect(origin_type, dest_type)
+        and not {origin_resource, dest_resource} & tfdata["floating"]
+    ):
         return
     if _in_box_link(tfdata, origin_resource, dest_resource):
         return
@@ -1434,14 +1458,53 @@ def ok_to_connect(origin: str, destination: str) -> bool:
     Returns:
         True if connection is allowed, False otherwise
     """
-    if (
-        origin in SHARED_SERVICES
-        or destination in SHARED_SERVICES
-        and origin not in ALWAYS_DRAW_LINE
-        and destination not in ALWAYS_DRAW_LINE
-    ):
-        return False
-    return True
+    ends = (origin, destination)
+    return not any(end in SHARED_SERVICES for end in ends) or any(
+        end in ALWAYS_DRAW_LINE for end in ends
+    )
+
+
+def _type_of(node: str) -> str:
+    """A node's resource type, without its module."""
+    return helpers.get_no_module_name(node).split(".")[0]
+
+
+def _drawn_ends(node: str, links: List[str], tfdata: Dict[str, Any]) -> Set[str]:
+    """The icons that an icon's arrows join, leaving out shared services."""
+    joined = set()
+    for link in links:
+        drawn = _type_of(link) not in (*GROUP_NODES, *tfdata["hidden"])
+        if drawn and (
+            ok_to_connect(_type_of(node), _type_of(link))
+            or is_permission_edge(node, link, tfdata)
+        ):
+            joined.update((node, link))
+    return joined
+
+
+def _floating_icons(tfdata: Dict[str, Any]) -> Set[str]:
+    """Icons that would have neither a box nor an arrow without shared links.
+
+    Arrows to shared services are left out because their box stands for them.
+    A shared service outside that box needs its arrows, and so does an icon
+    that has no others.
+    """
+    graph = tfdata["graphdict"]
+    boxed, linked = set(), set()
+    for node, links in graph.items():
+        kind = _type_of(node)
+        if kind in tfdata["hidden"] or kind in OUTERMOST_BOXES:
+            continue
+        if kind in GROUP_NODES:
+            boxed.update(links)
+        else:
+            linked |= _drawn_ends(node, links, tfdata)
+    return {
+        node
+        for node in graph
+        if node not in boxed
+        and (_type_of(node) in SHARED_SERVICES or node not in linked)
+    }
 
 
 def create_cluster_label_node(cluster_obj: Cluster) -> None:
@@ -1952,7 +2015,7 @@ def _use_provider_constants(tfdata: Dict[str, Any]) -> None:
     global LOGICAL_GROUP_NODES
     global OUTER_NODES, AUTO_ANNOTATIONS, EDGE_NODES, SHARED_SERVICES
     global ALWAYS_DRAW_LINE, NEVER_DRAW_LINE, GROUP_LINKS, PERMISSION_SOURCES
-    global BOX_LINK_MINIMUM, BOX_LINK_SKIP
+    global BOX_LINK_MINIMUM, BOX_LINK_SKIP, OUTERMOST_BOXES, EDGE_LABEL_COLORS
 
     constants = _load_provider_constants(tfdata)
     CONSOLIDATED_NODES = constants["CONSOLIDATED_NODES"]
@@ -1965,6 +2028,8 @@ def _use_provider_constants(tfdata: Dict[str, Any]) -> None:
     EDGE_NODES = constants["EDGE_NODES"]
     SHARED_SERVICES = constants["SHARED_SERVICES"]
     ALWAYS_DRAW_LINE = constants["ALWAYS_DRAW_LINE"]
+    OUTERMOST_BOXES = constants["OUTERMOST_BOXES"]
+    EDGE_LABEL_COLORS = constants["EDGE_LABEL_COLORS"]
     NEVER_DRAW_LINE = constants["NEVER_DRAW_LINE"]
     GROUP_LINKS = constants["GROUP_LINKS"]
     PERMISSION_SOURCES = constants["PERMISSION_SOURCES"]
@@ -2158,6 +2223,7 @@ def _build_diagram(
     _plan_group_links(tfdata)
     _plan_box_links(tfdata)
     _hide_other_clouds(tfdata, provider)
+    tfdata["floating"] = _floating_icons(tfdata)
 
     _apply_size_overrides(tfdata)
 
@@ -2220,6 +2286,8 @@ def _build_diagram(
 
     # Apply label positioning script
     path_to_postdot = _run_gvpr_label_shift(path_to_predot, outfile)
+    if EDGE_LABEL_COLORS:
+        arrow_labels.color_by_background(path_to_postdot, EDGE_LABEL_COLORS)
 
     return myDiagram, path_to_predot, path_to_postdot
 

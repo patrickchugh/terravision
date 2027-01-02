@@ -525,6 +525,11 @@ AWS_SHARED_SERVICES = [
     "aws_secretsmanager",
 ]
 
+# Boxes that hold most of a diagram, so say nothing about one icon in them. An
+# icon in no other box still gets its arrows to and from shared services, which
+# are otherwise left out: without them it would float with no arrow at all.
+AWS_OUTERMOST_BOXES = ["tv_aws_region", "aws_account"]
+
 AWS_ALWAYS_DRAW_LINE = [
     "aws_lb",
     "aws_iam_role",
@@ -703,6 +708,14 @@ AWS_MULTI_INSTANCE_PATTERNS = [
         "also_expand_attributes": ["security_groups"],
         "resource_pattern": r"\$\{(aws_\w+\.\w+)",
         "description": "ALB/NLB spanning multiple subnets",
+    },
+    {
+        "resource_types": ["aws_lb", "aws_alb", "aws_nlb", "aws_gwlb"],
+        "trigger_attributes": ["subnet_mapping", "dynamic"],
+        "also_expand_attributes": ["security_groups"],
+        # Not the Elastic IP named beside each subnet
+        "resource_pattern": r"\$\{(aws_subnet\.\w+)",
+        "description": "NLB with its subnets in subnet_mapping blocks",
     },
     {
         "resource_types": ["aws_ecs_service"],

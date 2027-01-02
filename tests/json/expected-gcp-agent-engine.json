@@ -50,5 +50,9 @@
     "google_discovery_engine_search_engine.knowledge",
     "google_vertex_ai_endpoint_with_model_garden_deployment.reranker",
     "google_vertex_ai_reasoning_engine.support"
+  ],
+  "tv_gcp_users_icon.users": [
+    "google_cloud_run_v2_service.web",
+    "google_dialogflow_cx_agent.phone"
   ]
 }

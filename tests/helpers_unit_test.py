@@ -149,21 +149,24 @@ class TestListOfParentsRules(unittest.TestCase):
         "aws_az.three": ["aws_subnet.b"],
     }
 
-    def test_names_that_start_the_same_match_unless_exact(self):
+    def test_a_name_matches_itself_and_its_copies_only(self):
+        """Issue #388: aws_subnet.a_private is another subnet."""
+        graph = {
+            **self.GRAPH,
+            "aws_az.four": ["aws_subnet.a~2"],
+            "aws_az.five": ['aws_subnet.a["x"]'],
+        }
         self.assertEqual(
-            list_of_parents(self.GRAPH, "aws_subnet.a"), ["aws_az.one", "aws_az.two"]
+            list_of_parents(graph, "aws_subnet.a"),
+            ["aws_az.one", "aws_az.four", "aws_az.five"],
         )
         self.assertEqual(
-            list_of_parents(self.GRAPH, "aws_subnet.a", exactmatch=True),
+            list_of_parents(graph, "aws_subnet.a", exactmatch=True),
             ["aws_az.one"],
         )
 
     def test_wildcard_matches_the_type(self):
         self.assertEqual(list_of_parents(self.GRAPH, "aws_subnet.*"), list(self.GRAPH))
-
-    def test_a_metadata_entry_is_listed_once_per_matching_attribute(self):
-        metadata = {"n": {"id": "sub-1", "sub-1": 2, "x": 3}, "m": "a sub-1", "o": {}}
-        self.assertEqual(list_of_parents(metadata, "sub-1"), ["n", "n", "m"])
 
 
 class TestFindBetweenBranches(unittest.TestCase):

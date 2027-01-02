@@ -604,8 +604,11 @@ Agent platforms on Azure and Google Cloud are drawn the same way, from Terraform
 | Box | "Azure AI Foundry", inside the resource group: the AI account, its projects, model deployments, content filters and connections, and the older AI Foundry hubs | "Agent Platform": Vertex AI Agent Engine, Dialogflow, Customer Engagement Suite agents, Vertex AI Search apps and data stores, RAG corpora and model endpoints |
 | Drawn when | there is a hub, project or model deployment, and at least two parts. A speech or vision account alone gets no box | there is an agent, and at least two parts |
 | Arrows | the account to its projects, models and filters; a project to what it uses; a container app to the project or model it calls | an agent to its tools, data stores, models and the services it calls; a Cloud Run service to the agent it calls |
+| Users | they open a container app with external ingress, or a web app; they call a project directly when no app in the diagram does | they open a Cloud Run service that is not internal, and talk to Dialogflow and Customer Engagement Suite agents; they call an Agent Engine directly when no app in the diagram does |
 | Connections | a project connection becomes an arrow to the search service, database or storage it reaches. One to something outside your Terraform keeps its icon | |
 | Permissions | each role assignment is a dashed arrow labelled with the role | a grant to a service account on a Cloud Run service, secret, search app or agent is a dashed arrow labelled with the role. A grant to anyone else (`allUsers`) stays an icon |
+
+Users are only drawn at what nothing else in the diagram calls: with a load balancer, gateway or another app in front, that is the way in. To leave them out, list `tv_azurerm_users.users` or `tv_gcp_users_icon.users` under `remove:` in `terravision.yml`.
 
 An Azure AI account is drawn with the icon of its `kind`: Azure AI Foundry, Azure OpenAI, Speech, Document Intelligence, Content Safety, Language, Translator or Vision. Agents defined outside Terraform (in the Foundry portal, an SDK or an Agent Development Kit project) are not read.
 
